@@ -1,11 +1,12 @@
 /**
-- TITAN OS V6.1.2 — SUPPLY CHAIN & LOGISTICS ORCHESTRATOR
+- TITAN OS V6.1.3 — SUPPLY CHAIN & LOGISTICS ORCHESTRATOR
 - Module: inventory.js
-- Purpose: Full-Ledger (Unclipped 172+ SKU) AI Extraction, Multi-SKU Voice
--          Batching (SET / DEDUCT / RESTOCK), Actionable Low-Stock Snapshot,
--          Zero-UI Voice-to-Stock Ledger for Inventory & Equipment, Idempotent
--          Milestone BOM Depletion (Gates 2 Steel, 5 Glass, 7 Turf), Multi-Page
--          Airtable Pagination, 422 Auto-Healer, and Polymorphic Dispatch.
+- Purpose: Full-Ledger (Unclipped 172+ SKU) AI Extraction, Multi-SKU Inventory
+-          Batching (SET / DEDUCT / RESTOCK), Multi-Asset Equipment Relocation
+-          Batching (with Last Updated By), Category/Keyword FILTER Queries,
+-          Actionable Low-Stock Snapshot, Auto-Reorder Dark Matter Escalation,
+-          Idempotent Milestone BOM Depletion (Gates 2 Steel, 5 Glass, 7 Turf),
+-          Multi-Page Airtable Pagination, 422 Auto-Healer, and Polymorphic Dispatch.
  */
 
 if (typeof fetch === 'undefined') {
@@ -33,7 +34,7 @@ const CACHE_TTL_MS = 5 * 60 * 1000; // 5-minute TTL
 const processedBomGates = new Set(); // Key: `${siteId}_gate_${gateNumber}`
 
 // ====================================================================
-// 1. LOGISTICS CACHE HYDRATION & MULTI-PAGE AIRTABLE TRANSPORT
+// 1. LOGISTICS CACHE HYDRATION, AIRTABLE TRANSPORT & DARK MATTER SIGNAL
 // ====================================================================
 
 function resolveQtyFieldName(fields) {
@@ -54,6 +55,40 @@ function getItemQty(fields) {
     fields['Stock Level'] ??
     0
   );
+}
+
+function getReorderPoint(fields) {
+  if (!fields || typeof fields !== 'object') return 2;
+  const val = fields['Reorder Point'] ?? fields['Min Stock'] ?? fields['Minimum Stock'];
+  return (val !== undefined && val !== null && !isNaN(Number(val))) ? Number(val) : 2;
+}
+
+async function logLowStockToDarkMatter(config, itemName, newQty, reorderPt, actor, contextNote) {
+  const url = config?.supabase?.url || process.env.SUPABASE_URL;
+  const key = config?.supabase?.serviceRoleKey || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
+  const table = config?.supabase?.tableDarkMatter || 'dark_matter_vault';
+  if (!url || !key) return;
+
+  try {
+    await fetch(`${url}/rest/v1/${table}`, {
+      method: 'POST',
+      headers: {
+        'apikey': key,
+        'Authorization': `Bearer ${key}`,
+        'Content-Type': 'application/json',
+        'Prefer': 'return=minimal'
+      },
+      body: JSON.stringify({
+        site_name: 'Fleet Yard Inventory',
+        worker_name: actor || 'Titan OS',
+        category: 'INVENTORY_REORDER_ALERT',
+        raw_text: contextNote || `${itemName} reached ${newQty}`,
+        distilled_context: `LOW STOCK ALERT: "${itemName}" is at ${newQty} (reorder threshold: ${reorderPt}).`
+      })
+    });
+  } catch (err) {
+    console.warn('[Logistics Dark Matter Warning]:', err.message);
+  }
 }
 
 async function refreshLogisticsCache(config, tableName, force = false) {
@@ -123,7 +158,7 @@ async function writeAirtableLogistics(config, tableName, recordId, fields) {
   const url = `${endpoint}/${baseId}/${encodeURIComponent(tableName)}/${recordId}`;
   let currentPayload = { fields: { ...fields } };
 
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 4; attempt++) {
     try {
       if (Object.keys(currentPayload.fields).length === 0) return null;
 
@@ -145,7 +180,10 @@ async function writeAirtableLogistics(config, tableName, recordId, fields) {
       const errMsg = errData?.error?.message || '';
 
       if (res.status === 422) {
-        const match = errMsg.match(/field\s*["'\\]+([^"'\\]+)["'\\]+/i) || errMsg.match(/Unknown field name\s*["'\\]+([^"'\\]+)["'\\]+/i);
+        const match =
+          errMsg.match(/field\s*["'\\]+([^"'\\]+)["'\\]+/i) ||
+          errMsg.match(/Unknown field name\s*["'\\]+([^"'\\]+)["'\\]+/i) ||
+          errMsg.match(/Field\s+["'\\]+([^"'\\]+)["'\\]+/i);
         if (match && match[1]) {
           const badField = match[1];
           console.warn(`[Logistics Auto-Healer] Dropping incompatible field: "${badField}" from ${tableName}`);
@@ -156,7 +194,7 @@ async function writeAirtableLogistics(config, tableName, recordId, fields) {
 
       throw new Error(`Airtable write rejected (${res.status}): ${errMsg}`);
     } catch (err) {
-      if (attempt === 2) {
+      if (attempt === 3) {
         console.error(`[Logistics Write Error on ${tableName}]:`, err.message);
         return null;
       }
@@ -166,7 +204,7 @@ async function writeAirtableLogistics(config, tableName, recordId, fields) {
 }
 
 // ====================================================================
-// 2. CONVERSATIONAL LEDGER CARDS & UNCLIPPED MULTI-SKU GEMINI PARSER
+// 2. CONVERSATIONAL LEDGER CARDS & UNCLIPPED MULTI-ITEM GEMINI PARSER
 // ====================================================================
 
 function buildInventorySnapshotCard(items) {
@@ -193,7 +231,7 @@ function buildInventorySnapshotCard(items) {
     const qty = getItemQty(i.fields);
     const committed = Number(i.fields?.['Committed'] ?? 0);
     const avail = qty - committed;
-    const reorderPt = Number(i.fields?.['Reorder Point'] ?? i.fields?.['Min Stock'] ?? 2);
+    const reorderPt = getReorderPoint(i.fields);
     return avail > 0 && avail <= reorderPt;
   });
 
@@ -218,7 +256,7 @@ function buildInventorySnapshotCard(items) {
   if (lights.length > 0) card += `💡 *Lighting (${lights.length} SKUs):*\n${lights.slice(0, 2).map(formatLine).join('\n')}\n\n`;
   if (consumables.length > 0) card += `🧪 *Consumables (${consumables.length} SKUs):*\n${consumables.slice(0, 3).map(formatLine).join('\n')}\n\n`;
 
-  card += `──────────────────────────────\n_Ask for any SKU, or voice yard counts: "We have 14 panes of 12mm glass and 6 rolls of blue turf"_`;
+  card += `──────────────────────────────\n_Ask for any SKU/category, or voice yard counts: "We have 14 panes of 12mm glass and 6 rolls of blue turf"_`;
   return card.trim();
 }
 
@@ -244,14 +282,44 @@ function buildEquipmentSnapshotCard(equipment) {
     card += `🚛 *Trailers & Transport:*\n${trailers.map(formatLine).join('\n')}\n\n`;
   }
   if (lifts.length > 0) {
-    card += `🏗️ *Lifts & Heavy Machinery:*\n${lifts.map(formatLine).join('\n')}\n\n`;
+    card += `🏗️ *Glass Movers & Lifts:*\n${lifts.map(formatLine).join('\n')}\n\n`;
   }
   if (other.length > 0) {
-    card += `🔧 *Other Fleet Assets:*\n${other.slice(0, 6).map(formatLine).join('\n')}\n\n`;
+    card += `🔧 *Other Fleet Assets:*\n${other.slice(0, 8).map(formatLine).join('\n')}\n\n`;
   }
 
-  card += `──────────────────────────────\n_To update, voice: "Move the flatbed trailer to RCOR Court 1"_`;
+  card += `──────────────────────────────\n_Voice single or batch moves: "Flatbed trailer is at Austin and Auto glass mover one is at the yard"_`;
   return card.trim();
+}
+
+function buildFilteredListCard(matchedRecords, filterLabel, isEquipment) {
+  if (!matchedRecords || matchedRecords.length === 0) {
+    return isEquipment
+      ? `🚜 *TITAN OS | EQUIPMENT FILTER*\nNo fleet assets matched "${filterLabel}".`
+      : `📦 *TITAN OS | INVENTORY FILTER*\nNo SKUs matched "${filterLabel}".`;
+  }
+
+  const header = isEquipment
+    ? `🚜 *TITAN OS | EQUIPMENT: ${String(filterLabel || 'RESULTS').toUpperCase()} (${matchedRecords.length})*`
+    : `📦 *TITAN OS | INVENTORY: ${String(filterLabel || 'RESULTS').toUpperCase()} (${matchedRecords.length})*`;
+
+  const lines = matchedRecords.slice(0, 20).map(rec => {
+    const f = rec.fields || {};
+    if (isEquipment) {
+      const name = f['Asset Name'] || f['Name'] || 'Asset';
+      const loc = f['Current Location'] || 'Yard (Unassigned)';
+      return `• *${name}:* ${loc}`;
+    }
+    const name = f['Item Name'] || f['Name'] || 'Material';
+    const qty = getItemQty(f);
+    const committed = Number(f['Committed'] ?? 0);
+    const avail = Math.max(0, qty - committed);
+    const badge = avail <= 0 ? '🔴' : (avail <= getReorderPoint(f) ? '🟡' : '🟢');
+    return `${badge} *${name}:* ${avail} Avail / ${qty} On Hand`;
+  });
+
+  const overflowNote = matchedRecords.length > 20 ? `\n_...and ${matchedRecords.length - 20} more matching records._` : '';
+  return `${header}\n──────────────────────────────\n${lines.join('\n')}${overflowNote}`;
 }
 
 function buildTargetedCard(record, isEquipment) {
@@ -261,7 +329,8 @@ function buildTargetedCard(record, isEquipment) {
   if (isEquipment) {
     const loc = f['Current Location'] || 'Yard (Unassigned)';
     const lastNote = f['Last Note'] || 'No recent notes.';
-    return `🚜 *TITAN OS | ASSET TRACKER*\n──────────────────────────────\n🔧 *Asset:* ${name}\n📍 *Current Location:* ${loc}\n📝 *Status:* ${lastNote}\n──────────────────────────────\n_To relocate, voice: "Move ${name} to [Site]"_`;
+    const updatedBy = f['Last Updated By'] ? `\n👤 *Updated By:* ${f['Last Updated By']}` : '';
+    return `🚜 *TITAN OS | ASSET TRACKER*\n──────────────────────────────\n🔧 *Asset:* ${name}\n📍 *Current Location:* ${loc}${updatedBy}\n📝 *Status:* ${lastNote}\n──────────────────────────────\n_To relocate, voice: "Move ${name} to [Site]"_`;
   }
 
   const qty = getItemQty(f);
@@ -269,7 +338,7 @@ function buildTargetedCard(record, isEquipment) {
   const avail = Math.max(0, qty - committed);
   const unit = f['Unit'] || 'units';
   const category = f['Category'] || 'General';
-  const statusEmoji = avail <= 0 ? '🔴 Out of Stock' : (avail <= 2 ? '🟡 Low Buffer' : '🟢');
+  const statusEmoji = avail <= 0 ? '🔴 Out of Stock' : (avail <= getReorderPoint(f) ? '🟡 Low Buffer' : '🟢');
 
   return `📦 *TITAN OS | STOCK CHECK*\n──────────────────────────────\n🔧 *Material:* ${name}\n📂 *Category:* ${category}\n──────────────────────────────\n📊 *Available:* ${avail} ${unit} ${statusEmoji}\n📦 *On Hand:* ${qty} ${unit}\n🔒 *Committed:* ${committed} ${unit}\n──────────────────────────────\n_To adjust, voice: "Used 2 ${name}" or "Set ${name} to 10"_`;
 }
@@ -280,7 +349,7 @@ async function parseLogisticsAdjustmentWithAI(config, rawText, availableItems, i
 
   if (!geminiKey) return null;
 
-  // V6.1.2: Unclipped full-ledger list (all 172+ SKUs) in compact form for Gemini 2.5 Pro
+  // Unclipped full-ledger list (all 172+ SKUs or all Equipment assets) in compact form
   const listFormatted = availableItems.map(i => {
     if (isEquipment) {
       return {
@@ -298,8 +367,8 @@ async function parseLogisticsAdjustmentWithAI(config, rawText, availableItems, i
   });
 
   const schemaStr = isEquipment
-    ? `{"intent": "QUERY" | "ADJUST" | "GENERAL_SNAPSHOT" | "UNKNOWN", "record_id": "string or null", "asset_name": "string or null", "new_location": "string or null", "notes": "string or null"}`
-    : `{"intent": "QUERY" | "ADJUST" | "GENERAL_SNAPSHOT" | "UNKNOWN", "record_id": "string or null (for single SKU QUERY)", "adjustments": [{"record_id": "string", "item_name": "string", "adjustment_type": "SET" | "DEDUCT" | "RESTOCK", "quantity": number, "notes": "string"}]}`;
+    ? `{"intent": "QUERY" | "FILTER" | "ADJUST" | "GENERAL_SNAPSHOT" | "UNKNOWN", "record_id": "string or null (for single asset QUERY)", "filter_keyword": "string or null (for FILTER)", "matched_ids": ["string"], "adjustments": [{"record_id": "string", "asset_name": "string", "new_location": "string", "notes": "string"}]}`
+    : `{"intent": "QUERY" | "FILTER" | "ADJUST" | "GENERAL_SNAPSHOT" | "UNKNOWN", "record_id": "string or null (for single SKU QUERY)", "filter_keyword": "string or null (for FILTER)", "matched_ids": ["string"], "adjustments": [{"record_id": "string", "item_name": "string", "adjustment_type": "SET" | "DEDUCT" | "RESTOCK", "quantity": number, "notes": "string"}]}`;
 
   const prompt = `You are the Titan OS Logistics Copilot.
 User input: "${rawText}"
@@ -307,13 +376,14 @@ Active ${isEquipment ? 'Equipment' : 'Inventory'} Database (${listFormatted.leng
 ${JSON.stringify(listFormatted)}
 
 RULES:
-1. If the user asks for their general inventory/equipment list (e.g. "Can I have my inventory list?", "Show stock", "Check inventory"), return intent "GENERAL_SNAPSHOT".
-2. If the user asks about a specific SKU or asset (e.g. "How many glass panes do we have?", "Where is the glass mover?"), return intent "QUERY" and its exact "record_id".
-3. If the user reports yard counts, deliveries, or usage (single or multiple items in one message), return intent "ADJUST" and populate the "adjustments" array:
-   - Use "SET" when stating an absolute on-hand count (e.g. "We have 14 panes of glass", "Set blue turf to 6").
-   - Use "DEDUCT" when reporting usage/consumption (e.g. "Used 4 tubs of adhesive").
-   - Use "RESTOCK" when adding/receiving stock (e.g. "Received 20 bags of silica sand").
-4. Only use exact "record_id" values from the database above. Never invent IDs.
+1. GENERAL_SNAPSHOT: If the user asks for their general inventory/equipment list (e.g. "Can I have my inventory list?", "Where is all my equipment?", "Show stock"), return intent "GENERAL_SNAPSHOT".
+2. QUERY: If the user asks about ONE specific SKU or asset (e.g. "Where is the flatbed trailer?", "How many 12mm glass panes do we have?"), return intent "QUERY" and its exact "record_id".
+3. FILTER: If the user asks to list a category or group (e.g. "Where are all the trailers?", "Show me all glass", "List all turf"), return intent "FILTER", set "filter_keyword", and populate "matched_ids" with all matching record IDs.
+4. ADJUST: If the user reports counts, usage, restocks, or equipment relocations (SINGLE or MULTIPLE items in one voice note), return intent "ADJUST" and populate the "adjustments" array:
+   ${isEquipment
+     ? `- For each mentioned equipment asset, match its exact "record_id" and set "new_location" (e.g., "Austin", "Yard", "RCOR Court 1").`
+     : `- Use "SET" for absolute on-hand counts ("We have 14 panes of glass", "Set blue turf to 6").\n   - Use "DEDUCT" for usage/consumption ("Used 4 tubs of adhesive").\n   - Use "RESTOCK" for additions/deliveries ("Received 20 bags of silica sand").`}
+5. Only use exact "record_id" values from the database above. Never invent IDs.
 
 Output STRICTLY JSON: ${schemaStr}`;
 
@@ -380,11 +450,11 @@ async function handleSpokenLogisticsQuery(arg1, arg2, arg3, arg4, arg5, arg6, is
 
     const records = await refreshLogisticsCache(config, tableName);
 
-    // 1. Pure General Snapshot (slash commands or general "inventory list" voice asks)
+    // 1. Pure General Snapshot (slash commands or general list asks)
     const isPureGeneralQuery =
       !cleanText ||
       /^\/?(inv|inventory|stock|equipment)$/i.test(lText) ||
-      /^(can i have |give me |show me |check |get )?(my |the )?(full )?(inventory|stock|equipment)( list| snapshot| report)?\??$/i.test(lText);
+      /^(can i have |give me |show me |check |get |locate |where is )?(all )?(my |the )?(full )?(inventory|stock|equipment)( list| snapshot| report| locations?)?\??$/i.test(lText);
 
     if (isPureGeneralQuery) {
       const card = isEquipment ? buildEquipmentSnapshotCard(records) : buildInventorySnapshotCard(records);
@@ -401,7 +471,15 @@ async function handleSpokenLogisticsQuery(arg1, arg2, arg3, arg4, arg5, arg6, is
       return;
     }
 
-    // 3. Targeted Single-Record Query Branch
+    // 3. Category / Keyword Filter Branch
+    if (parsed.intent === 'FILTER' && Array.isArray(parsed.matched_ids) && parsed.matched_ids.length > 0) {
+      const idSet = new Set(parsed.matched_ids);
+      const matchedRecords = records.filter(r => idSet.has(r.id));
+      await sendWhatsAppMessage(config, dispatchTarget, buildFilteredListCard(matchedRecords, parsed.filter_keyword || cleanText, isEquipment));
+      return;
+    }
+
+    // 4. Targeted Single-Record Query Branch
     if (parsed.intent === 'QUERY' && parsed.record_id) {
       const targetRecord = records.find(r => r.id === parsed.record_id);
       if (targetRecord) {
@@ -410,44 +488,67 @@ async function handleSpokenLogisticsQuery(arg1, arg2, arg3, arg4, arg5, arg6, is
       }
     }
 
-    // 4. Execution Branch — Equipment Relocation
+    const dateStamp = new Date().toLocaleDateString('en-CA');
+    const actor = callerIdentity?.name || 'HQ';
+
+    // 5. Execution Branch — Multi-Asset Equipment Relocation (with Last Updated By)
     if (isEquipment) {
-      if (parsed.intent !== 'ADJUST' || !parsed.record_id) {
+      const adjustments = Array.isArray(parsed.adjustments) && parsed.adjustments.length > 0
+        ? parsed.adjustments
+        : (parsed.record_id ? [{ record_id: parsed.record_id, asset_name: parsed.asset_name, new_location: parsed.new_location, notes: parsed.notes }] : []);
+
+      if (parsed.intent !== 'ADJUST' || adjustments.length === 0) {
         await sendWhatsAppMessage(config, dispatchTarget, buildEquipmentSnapshotCard(records));
         return;
       }
 
-      const targetRecord = records.find(r => r.id === parsed.record_id);
-      if (!targetRecord) {
-        await sendWhatsAppMessage(config, dispatchTarget, `⚠️ Asset "${parsed.asset_name || 'Item'}" could not be reconciled in Airtable.`);
-        return;
+      const updatedLines = [];
+      const failedAssets = [];
+
+      for (const adj of adjustments) {
+        const targetRecord = records.find(r => r.id === adj.record_id);
+        if (!targetRecord) {
+          failedAssets.push(adj.asset_name || adj.record_id || 'Unknown Asset');
+          continue;
+        }
+
+        const newLoc = String(adj.new_location || 'Yard').trim();
+        const assetName = targetRecord.fields?.['Asset Name'] || targetRecord.fields?.['Name'] || adj.asset_name || 'Equipment';
+        const patchPayload = {
+          'Current Location': newLoc,
+          'Last Updated By': actor,
+          'Last Note': `[RELOCATED] Moved to ${newLoc} by ${actor} on ${dateStamp}${adj.notes ? ` — ${adj.notes}` : ''}`
+        };
+
+        const updated = await writeAirtableLogistics(config, 'Equipment', targetRecord.id, patchPayload);
+        if (updated) {
+          updatedLines.push(`• *${assetName}:* 📍 ${newLoc}`);
+        } else {
+          failedAssets.push(assetName);
+        }
       }
 
-      const newLoc = parsed.new_location || 'Yard';
-      const patchPayload = {
-        'Current Location': newLoc,
-        'Last Note': `[RELOCATED] Moved to ${newLoc} by ${callerIdentity?.name || 'Operative'} on ${new Date().toLocaleDateString('en-CA')}`
-      };
+      if (updatedLines.length > 0) {
+        await refreshLogisticsCache(config, 'Equipment', true);
+        let confirmCard =
+          `🚜 *TITAN OS | EQUIPMENT UPDATED (${updatedLines.length} Asset${updatedLines.length > 1 ? 's' : ''})*\n` +
+          `──────────────────────────────\n` +
+          `👤 *Operative:* ${actor}\n` +
+          `${updatedLines.join('\n')}\n` +
+          `──────────────────────────────\n` +
+          `✅ Master equipment ledger synced.`;
 
-      const updated = await writeAirtableLogistics(config, tableName, targetRecord.id, patchPayload);
-      if (updated) {
-        await refreshLogisticsCache(config, tableName, true);
-        const confirmCard =
-          `🚜 *TITAN OS | EQUIPMENT MOVED*\n` +
-          `──────────────────────────────\n` +
-          `👤 *Operative:* ${callerIdentity?.name || 'HQ'}\n` +
-          `🔧 *Asset:* ${targetRecord.fields['Asset Name'] || targetRecord.fields['Name']}\n` +
-          `📍 *New Location:* ${newLoc}\n` +
-          `──────────────────────────────\n` +
-          `✅ Master equipment ledger updated.`;
+        if (failedAssets.length > 0) {
+          confirmCard += `\n⚠️ *Could not update:* ${failedAssets.join(', ')}`;
+        }
         await sendWhatsAppMessage(config, dispatchTarget, confirmCard);
       } else {
-        await sendWhatsAppMessage(config, dispatchTarget, `❌ Failed to update equipment record in Airtable.`);
+        await sendWhatsAppMessage(config, dispatchTarget, `❌ Failed to update equipment records in Airtable.`);
       }
       return;
     }
 
-    // 5. Execution Branch — Multi-SKU Inventory Batching (SET / DEDUCT / RESTOCK)
+    // 6. Execution Branch — Multi-SKU Inventory Batching (SET / DEDUCT / RESTOCK + Reorder Alerts)
     const adjustments = Array.isArray(parsed.adjustments) && parsed.adjustments.length > 0
       ? parsed.adjustments
       : (parsed.record_id && parsed.quantity !== null && parsed.quantity !== undefined ? [parsed] : []);
@@ -458,9 +559,8 @@ async function handleSpokenLogisticsQuery(arg1, arg2, arg3, arg4, arg5, arg6, is
     }
 
     const updatedLines = [];
+    const reorderAlerts = [];
     const failedItems = [];
-    const dateStamp = new Date().toLocaleDateString('en-CA');
-    const actor = callerIdentity?.name || 'HQ';
 
     for (const adj of adjustments) {
       const targetRecord = records.find(r => r.id === adj.record_id);
@@ -506,6 +606,12 @@ async function handleSpokenLogisticsQuery(arg1, arg2, arg3, arg4, arg5, arg6, is
 
       if (updated) {
         updatedLines.push(`• *${itemName}:* ${actionLabel} ${unit}`);
+        const reorderPt = getReorderPoint(fields);
+        if (newQty <= reorderPt) {
+          const alertLabel = newQty <= 0 ? `🔴 ${itemName} (OUT OF STOCK)` : `🟡 ${itemName} (${newQty} left, min ${reorderPt})`;
+          reorderAlerts.push(alertLabel);
+          logLowStockToDarkMatter(config, itemName, newQty, reorderPt, actor, cleanText).catch(() => {});
+        }
       } else {
         failedItems.push(itemName);
       }
@@ -521,6 +627,9 @@ async function handleSpokenLogisticsQuery(arg1, arg2, arg3, arg4, arg5, arg6, is
         `──────────────────────────────\n` +
         `✅ Master stock ledger synced.`;
 
+      if (reorderAlerts.length > 0) {
+        confirmCard += `\n\n🚨 *REORDER ALERTS:*\n${reorderAlerts.map(a => `• ${a}`).join('\n')}`;
+      }
       if (failedItems.length > 0) {
         confirmCard += `\n⚠️ *Could not update:* ${failedItems.join(', ')}`;
       }
@@ -579,6 +688,7 @@ async function processMilestoneBOMDeduction(config, site, gateNumber) {
     const currentQty = getItemQty(fields);
     const newQty = Math.max(0, currentQty - bomSpec.qtyPerCourt);
     const siteName = site.fields?.['Site Name'] || site.id;
+    const itemName = fields['Item Name'] || fields['Name'] || bomSpec.label;
 
     const patchPayload = { [qtyFieldName]: newQty };
     if ('Notes' in fields) {
@@ -589,7 +699,12 @@ async function processMilestoneBOMDeduction(config, site, gateNumber) {
     if (updated) {
       processedBomGates.add(dedupKey);
       await refreshLogisticsCache(config, 'Inventory', true);
-      console.log(`[BOM Engine] ✅ Gate ${gateNumber} depleted "${fields['Item Name'] || bomSpec.label}" (${currentQty} -> ${newQty}) for ${siteName}.`);
+      console.log(`[BOM Engine] ✅ Gate ${gateNumber} depleted "${itemName}" (${currentQty} -> ${newQty}) for ${siteName}.`);
+
+      const reorderPt = getReorderPoint(fields);
+      if (newQty <= reorderPt) {
+        logLowStockToDarkMatter(config, itemName, newQty, reorderPt, 'BOM Engine', `Gate ${gateNumber} passed at ${siteName}`).catch(() => {});
+      }
       return true;
     }
     return false;
