@@ -1,11 +1,13 @@
 /**
-- TITAN OS V6.1.0 — HEADLESS ERP ORCHESTRATOR
+- TITAN OS V6.1.2 — HEADLESS ERP ORCHESTRATOR
 - Module: server.js
 - Purpose: Single-Threaded Atomic Boot, Native Meta Webhooks, Credential
 -          Sanitization, Rate-Limited Airtable Pacer & Linked-Record Resolver,
 -          Canonical 9-Gate Named Milestones (with Passive Gate 5 Silicone &
--          Conditional Gate 6 Lights Y/N Logic), Maintenance Service Mode Guard
--          & Two-Transition Joy Cannon Support, Indoor Site Weather Guard,
+-          Conditional Gate 6 Lights Y/N Logic), Maintenance Service Mode Guard,
+-          Zero-Swarm Maintenance Ticket Creation (Explicit Site Override +
+-          Scheduled Date Resolution), Fixed 3-Arg Inventory Transport + Direct
+-          /inventory & /equipment Slash Commands, Indoor Site Weather Guard,
 -          Schema-Exact Reports 2 & Sites Sync, Bilingual Forensic Pipeline,
 -          Large Video Gemini File API Ingestion (>12MB), Retroactive "Be Water"
 -          Media Binding Buffer, QBO Finance Copilot, Atomic Message
@@ -1729,7 +1731,7 @@ async function fetchDadJoke() {
 }
 
 async function evaluateWeatherTripwires(lat, lon, siteRecord = null) {
-  // V6.1.0 Indoor Site Weather Guard: skip outdoor holds for indoor courts
+  // Indoor Site Weather Guard: skip outdoor holds for indoor courts
   if (siteRecord && whatsapp && typeof whatsapp.isIndoorSite === 'function' && whatsapp.isIndoorSite(siteRecord)) {
     return { safe: true, telemetry: null, warnings: [], indoorBypass: true };
   }
@@ -1974,7 +1976,7 @@ async function handleInternalEmailRouting(emailPayload) {
   }
 }
 
-// V6.1.0 Native 2-Minute Gmail REST Background Poller (zero external triggers required)
+// Native 2-Minute Gmail REST Background Poller (zero external triggers required)
 async function pollUnreadInboundEmails() {
   const clientId = CONFIG?.gmail?.clientId || process.env.GMAIL_CLIENT_ID;
   const clientSecret = CONFIG?.gmail?.clientSecret || process.env.GMAIL_CLIENT_SECRET;
@@ -2284,6 +2286,68 @@ app.get('/webhook', (req, res) => {
   return res.sendStatus(403);
 });
 
+// Helper: Zero-Swarm Maintenance Ticket Creator (Explicit Site Override + Scheduled Date)
+async function handleMaintenanceTicketCreation(config, triage, rawText, allSites, activeBoundSite, lookupMaps, callerIdentity, speakerPhone, dispatchTarget, dM) {
+  try {
+    const explicitSiteHint = triage?.referenced_site_name && !/^(none|null|n\/a|unknown)$/i.test(String(triage.referenced_site_name).trim())
+      ? String(triage.referenced_site_name).trim()
+      : null;
+
+    // Explicit site name ALWAYS overrides geospatially bound site
+    const resolvedSite = explicitSiteHint
+      ? findMatchingSite(allSites, explicitSiteHint, activeBoundSite, lookupMaps)
+      : activeBoundSite;
+
+    const targetSiteName = resolvedSite
+      ? getSiteDisplayName(resolvedSite)
+      : (explicitSiteHint || 'Unbound Site');
+
+    const rawDate = String(triage?.scheduled_date || '').trim();
+    const isValidIsoDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate);
+    const scheduledDate = isValidIsoDate ? rawDate : new Date().toISOString().split('T')[0];
+
+    const issueSummary = triage?.structured_payload?.item || triage?.transcript_en || rawText || 'Scheduled Maintenance';
+
+    const ticketPayload = {
+      'Assignment Type': 'Service',
+      'Task Category': 'Maintenance',
+      'Date': scheduledDate,
+      'Status': 'Open',
+      'Priority': 'Normal',
+      'Notes': `[MAINTENANCE TICKET] Logged by ${callerIdentity.name} (${speakerPhone}) for ${targetSiteName} (Scheduled: ${scheduledDate}): ${issueSummary}`
+    };
+    if (resolvedSite?.id) {
+      ticketPayload['Sites'] = [resolvedSite.id];
+    }
+
+    const assignment = await airtableWriteWithAutoDrop('Daily Assignments', ticketPayload);
+    if (!assignment.success || !assignment.record?.id) {
+      return await dM(dispatchTarget, `⚠️ Failed to log maintenance ticket to Airtable.`);
+    }
+
+    await getCachedOpenAssignments(true);
+
+    const siteWarning = !resolvedSite && explicitSiteHint
+      ? `\n⚠️ _Note: "${explicitSiteHint}" was not auto-linked to a Sites record — verify site link in Airtable._`
+      : '';
+
+    const confirmCard =
+      `🛠️ *TITAN OS | MAINTENANCE TICKET LOGGED*\n` +
+      `──────────────────────────────\n` +
+      `🏟️ *Site:* ${targetSiteName}\n` +
+      `📅 *Scheduled:* ${scheduledDate}\n` +
+      `🔧 *Scope:* ${issueSummary}\n` +
+      `📋 *Status:* Open (Unassigned)\n` +
+      `──────────────────────────────\n` +
+      `✅ Added to *Daily Assignments* (no swarm sent). Assign crew in Airtable or via voice command.${siteWarning}`;
+
+    return await dM(dispatchTarget, confirmCard);
+  } catch (err) {
+    console.error('[Maintenance Ticket Error]:', err.message);
+    return await dM(dispatchTarget, `⚠️ Error creating maintenance ticket: ${err.message}`);
+  }
+}
+
 // Single-Threaded Atomic Deduplication Flow
 app.post('/webhook', async (req, res) => {
   res.sendStatus(200);
@@ -2383,6 +2447,9 @@ app.post('/webhook', async (req, res) => {
     } catch (e) {
       console.warn(`[Airtable Log] Failed to write to Inbound Messages 2: ${e.message}`);
     }
+
+    // Standard 3-argument sender for modules expecting (config, target, msg)
+    const send3Arg = (cfg, target, msg) => whatsapp.sendWhatsAppMessage(cfg || CONFIG, target, msg);
 
     // ------------------------------------------------------------------
     // ROUTE A: INTERACTIVE BUTTON CALLBACKS
@@ -2924,7 +2991,7 @@ app.post('/webhook', async (req, res) => {
         return;
       }
 
-      // V6.1.0 Large Video Ingestion: Route >12 MB media via Gemini File API (file_uri) to avoid 20 MB inline Base64 cap
+      // Large Video Ingestion: Route >12 MB media via Gemini File API (file_uri) to avoid 20 MB inline Base64 cap
       if (mediaBuffer.length > 12 * 1024 * 1024) {
         console.log(`[Media Ingress] Large ${message.type} (${(mediaBuffer.length / (1024 * 1024)).toFixed(1)} MB). Uploading to Gemini File API...`);
         mediaUri = await uploadMediaBufferToGeminiFileApi(CONFIG, mediaBuffer, mimeType, `titan_${mediaId}`);
@@ -3001,13 +3068,11 @@ app.post('/webhook', async (req, res) => {
                   const extractedOcr = String(parsedCheck.ocr_text || '');
                   let resolvedTargetEmail = parsedCheck.sender_email ? String(parsedCheck.sender_email).trim().toLowerCase() : null;
 
-                  // Extract email directly from OCR text if missed
                   if (!resolvedTargetEmail) {
                     const ocrEmailMatch = extractedOcr.match(/([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/i);
                     if (ocrEmailMatch) resolvedTargetEmail = ocrEmailMatch[1].toLowerCase();
                   }
 
-                  // V6.1.0 Automatic Contact Lookup on Screenshot Drafts
                   let candidateName = parsedCheck.sender_name ? String(parsedCheck.sender_name).trim() : '';
                   if (!candidateName) {
                     const greetingMatch = extractedOcr.match(/\b(?:From:|Hi|Hello|Dear|Hey)\s+([A-Z][a-z]{2,20})\b/);
@@ -3031,7 +3096,6 @@ app.post('/webhook', async (req, res) => {
                     }
                   }
 
-                  // Autonomously create a Daily Assignment for the Sales Lead and retain ticket ID
                   let salesTicketId = null;
                   try {
                     const assignmentPayload = {
@@ -3164,7 +3228,7 @@ app.post('/webhook', async (req, res) => {
 
         const spokenTriage = await whatsapp.triageSpokenOrTextNLP(CONFIG, '', registeredSiteNames, true, [{ buffer: audioBuffer, mimeType }], speakerPhone, activeBoundSite);
 
-        console.log(`[Audio Ingress] Spoken Intent: ${spokenTriage?.intent || 'UNKNOWN'} | Site: ${spokenTriage?.referenced_site_name || 'None'} | Client: ${spokenTriage?.qbo_customer_name || 'None'}`);
+        console.log(`[Audio Ingress] Spoken Intent: ${spokenTriage?.intent || 'UNKNOWN'} | Site: ${spokenTriage?.referenced_site_name || 'None'} | Date: ${spokenTriage?.scheduled_date || 'None'} | Client: ${spokenTriage?.qbo_customer_name || 'None'}`);
 
         if (spokenTriage) {
           const dM = (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m);
@@ -3192,6 +3256,11 @@ app.post('/webhook', async (req, res) => {
                 return await dM(dispatchTarget, `📧 I have your draft ready, but no email address is attached yet. Reply with *"Send to name@domain.com"* to dispatch it.`);
               }
             }
+          }
+
+          // V6.1.2: Zero-Swarm Maintenance Ticket Creation (Explicit Site Override + Scheduled Date)
+          if (spokenTriage.intent === 'CREATE_MAINTENANCE_TICKET') {
+            return await handleMaintenanceTicketCreation(CONFIG, spokenTriage, transcript, allSites, activeBoundSite, lookupMaps, callerIdentity, speakerPhone, dispatchTarget, dM);
           }
 
           if (spokenTriage.intent === 'LEDGER_QUERY') {
@@ -3222,13 +3291,15 @@ app.post('/webhook', async (req, res) => {
             return await finance.handleConversationalChangeOrder(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM, dB, callerIdentity);
           }
 
-          // VOICE NLP SWARM BROADCASTER (Field & Shop Dispatch)
+          // VOICE NLP SWARM BROADCASTER (Field & Shop Dispatch — Explicit Site Hint Overrides Bound Site)
           if (spokenTriage.intent === 'LOGISTICS_DISPATCH') {
             const requestedItem = spokenTriage.structured_payload?.item || spokenTriage.transcript_en || transcript || 'Logistics Items';
             const explicitSiteHint = spokenTriage.referenced_site_name && !/^(none|null|n\/a|unknown)$/i.test(String(spokenTriage.referenced_site_name).trim())
               ? spokenTriage.referenced_site_name
               : null;
-            const resolvedSite = activeBoundSite || (explicitSiteHint ? findMatchingSite(allSites, explicitSiteHint, null, lookupMaps) : null);
+            const resolvedSite = explicitSiteHint
+              ? findMatchingSite(allSites, explicitSiteHint, activeBoundSite, lookupMaps)
+              : activeBoundSite;
             const siteId = resolvedSite ? resolvedSite.id : null;
             const rawPin = whatsapp.lastDroppedCoordinates?.get(speakerPhone) || null;
 
@@ -3322,25 +3393,26 @@ app.post('/webhook', async (req, res) => {
             return await oracle.handleOracleQuery(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM);
           }
 
+          // V6.1.2: Fixed 3-Argument Transport Callback for Inventory & Equipment
           if (spokenTriage.intent === 'INVENTORY_QUERY' && inventory?.handleSpokenInventorySnapshot) {
             if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Inventory queries require Fabrication, Warehouse, or Admin roles.`);
             if (metrics && metrics.incrementMetric) metrics.incrementMetric('inventory_queries');
-            return await inventory.handleSpokenInventorySnapshot(CONFIG, transcript, dispatchTarget, dM, callerIdentity, airtableWriteWithAutoDrop);
+            return await inventory.handleSpokenInventorySnapshot(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
           }
 
           if (spokenTriage.intent === 'INVENTORY_UPDATE' && inventory?.handleSpokenInventoryUpdate) {
             if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Inventory mutations require Fabrication, Warehouse, or Admin roles.`);
-            return await inventory.handleSpokenInventoryUpdate(CONFIG, transcript, dispatchTarget, dM, callerIdentity, airtableWriteWithAutoDrop);
+            return await inventory.handleSpokenInventoryUpdate(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
           }
 
           if (spokenTriage.intent === 'EQUIPMENT_QUERY' && inventory?.handleSpokenEquipmentQuery) {
             if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Equipment queries require Fabrication, Warehouse, or Admin roles.`);
-            return await inventory.handleSpokenEquipmentQuery(CONFIG, transcript, dispatchTarget, dM, callerIdentity, airtableWriteWithAutoDrop);
+            return await inventory.handleSpokenEquipmentQuery(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
           }
 
           if (spokenTriage.intent === 'EQUIPMENT_UPDATE' && inventory?.handleSpokenEquipmentUpdate) {
             if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Equipment mutations require Fabrication, Warehouse, or Admin roles.`);
-            return await inventory.handleSpokenEquipmentUpdate(CONFIG, transcript, dispatchTarget, dM, callerIdentity, airtableWriteWithAutoDrop);
+            return await inventory.handleSpokenEquipmentUpdate(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
           }
 
           if (spokenTriage.intent === 'READINESS_QUERY') {
@@ -3526,14 +3598,41 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
           await getCachedWorkers(true);
           await getCachedContacts(true);
           await getCachedOpenAssignments(true);
+          if (inventory && inventory.refreshInventoryCache) {
+            await inventory.refreshInventoryCache(CONFIG, true);
+          }
           await hydrateQBOCache();
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `✅ *Titan OS RAM Hydrated.*\nSites (${memoryCache.sites?.length || 0}), Workers (${memoryCache.workers?.length || 0}), Contacts (${memoryCache.contacts?.length || 0}), Assignments, and QBO tokens refreshed.`);
+          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `✅ *Titan OS RAM Hydrated.*\nSites (${memoryCache.sites?.length || 0}), Workers (${memoryCache.workers?.length || 0}), Contacts (${memoryCache.contacts?.length || 0}), Inventory, Assignments, and QBO tokens refreshed.`);
         } catch (e) {
           return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Failed to rebuild cache: ${e.message}`);
         }
       }
 
-      // Active Executive Drafting Mode + V6.1.0 10-Minute Post-Draft Conversational Lock
+      // V6.1.2: Direct /inventory and /equipment Slash Commands (Avoids /inv collision with QBO invoicing)
+      if (lTxt === '/inventory' || lTxt === '/stock' || lTxt.startsWith('/inventory ') || lTxt.startsWith('/stock ')) {
+        if (!hasInventoryAccess) {
+          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Access Denied. Inventory queries require Fabrication, Warehouse, or Admin roles.`);
+        }
+        if (metrics && metrics.incrementMetric) metrics.incrementMetric('inventory_queries');
+        const subQuery = txt.replace(/^\/(?:inventory|stock)\s*/i, '').trim();
+        if (inventory?.handleSpokenInventorySnapshot) {
+          return await inventory.handleSpokenInventorySnapshot(CONFIG, subQuery, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
+        }
+        return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Inventory module offline.`);
+      }
+
+      if (lTxt === '/equipment' || lTxt.startsWith('/equipment ')) {
+        if (!hasInventoryAccess) {
+          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Access Denied. Equipment queries require Fabrication, Warehouse, or Admin roles.`);
+        }
+        const subQuery = txt.replace(/^\/equipment\s*/i, '').trim();
+        if (inventory?.handleSpokenEquipmentQuery) {
+          return await inventory.handleSpokenEquipmentQuery(CONFIG, subQuery, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
+        }
+        return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Equipment module offline.`);
+      }
+
+      // Active Executive Drafting Mode + 10-Minute Post-Draft Conversational Lock
       if (draftingSessions.has(speakerPhone) && !interactiveButtonId) {
         const session = draftingSessions.get(speakerPhone);
 
@@ -3589,7 +3688,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
                          `*👷 Field Installation & Maintenance*\n` +
                          `• Drop a 📍 Pin to check in.\n` +
                          `• Send photos/videos/receipts to log expenses, build milestones, or maintenance sweeps.\n` +
-                         `• Send voice notes to dynamically update court specs or maintenance subscribers.\n\n` +
+                         `• Voice: "Create a maintenance ticket at T10 Court 4 for Wednesday for glass replacement"\n\n` +
                          `*🏟️ Court Specs & Airtable Analytics*\n` +
                          `• "What court configuration does Weiss have?"\n` +
                          `• "Does Rosenberg's court have lights?"\n` +
@@ -3600,7 +3699,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
                          `• \`/readiness [Site Name]\` for audit matrix\n` +
                          `• \`/metrics\` for operational leverage telemetry\n\n` +
                          `*📦 Resources & 💰 Finance*\n` +
-                         `• "Check inventory" or "Where is the glass mover?"\n` +
+                         `• \`/inventory\`, \`/equipment\`, or voice yard counts\n` +
                          `• "What is my 30+ AR?"\n` +
                          `• "Create an estimate for [Client]..."`;
         return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, helpMenu);
@@ -3703,6 +3802,11 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
       const dB = (t, m, b) => whatsapp.sendWhatsAppButtons(CONFIG, t, m, b);
 
       if (triage) {
+        // V6.1.2: Zero-Swarm Maintenance Ticket Creation (Explicit Site Override + Scheduled Date)
+        if (triage.intent === 'CREATE_MAINTENANCE_TICKET') {
+          return await handleMaintenanceTicketCreation(CONFIG, triage, txt, allSites, boundSite, lookupMaps, callerIdentity, speakerPhone, dispatchTarget, dM);
+        }
+
         if (triage.intent === 'LEDGER_QUERY') {
           return await executeLedgerQuery(CONFIG, triage.transcript_en || txt, dispatchTarget);
         }
@@ -3731,13 +3835,15 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
           return await finance.handleConversationalChangeOrder(CONFIG, triage, dispatchTarget, getActiveOracleURIs(), dM, dB, callerIdentity);
         }
 
-        // TEXT NLP SWARM BROADCASTER (Field & Shop Dispatch)
+        // TEXT NLP SWARM BROADCASTER (Field & Shop Dispatch — Explicit Site Hint Overrides Bound Site)
         if (triage.intent === 'LOGISTICS_DISPATCH') {
           const requestedItem = triage.structured_payload?.item || triage.transcript_en || txt || 'Logistics Items';
           const explicitSiteHint = triage.referenced_site_name && !/^(none|null|n\/a|unknown)$/i.test(String(triage.referenced_site_name).trim())
             ? triage.referenced_site_name
             : null;
-          const resolvedSite = boundSite || (explicitSiteHint ? findMatchingSite(allSites, explicitSiteHint, null, lookupMaps) : null);
+          const resolvedSite = explicitSiteHint
+            ? findMatchingSite(allSites, explicitSiteHint, boundSite, lookupMaps)
+            : boundSite;
           const siteId = resolvedSite ? resolvedSite.id : null;
           const rawPin = whatsapp.lastDroppedCoordinates?.get(speakerPhone) || null;
 
@@ -3831,25 +3937,26 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
           return await oracle.handleOracleQuery(CONFIG, triage, dispatchTarget, getActiveOracleURIs(), dM);
         }
 
+        // V6.1.2: Fixed 3-Argument Transport Callback for Inventory & Equipment
         if (triage.intent === 'INVENTORY_QUERY' && inventory?.handleSpokenInventorySnapshot) {
           if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Inventory queries require Fabrication, Warehouse, or Admin roles.`);
           if (metrics && metrics.incrementMetric) metrics.incrementMetric('inventory_queries');
-          return await inventory.handleSpokenInventorySnapshot(CONFIG, txt, dispatchTarget, dM, callerIdentity, airtableWriteWithAutoDrop);
+          return await inventory.handleSpokenInventorySnapshot(CONFIG, txt, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
         }
 
         if (triage.intent === 'INVENTORY_UPDATE' && inventory?.handleSpokenInventoryUpdate) {
           if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Inventory mutations require Fabrication, Warehouse, or Admin roles.`);
-          return await inventory.handleSpokenInventoryUpdate(CONFIG, txt, dispatchTarget, dM, callerIdentity, airtableWriteWithAutoDrop);
+          return await inventory.handleSpokenInventoryUpdate(CONFIG, txt, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
         }
 
         if (triage.intent === 'EQUIPMENT_QUERY' && inventory?.handleSpokenEquipmentQuery) {
           if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Equipment queries require Fabrication, Warehouse, or Admin roles.`);
-          return await inventory.handleSpokenEquipmentQuery(CONFIG, txt, dispatchTarget, dM, callerIdentity, airtableWriteWithAutoDrop);
+          return await inventory.handleSpokenEquipmentQuery(CONFIG, txt, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
         }
 
         if (triage.intent === 'EQUIPMENT_UPDATE' && inventory?.handleSpokenEquipmentUpdate) {
           if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Equipment mutations require Fabrication, Warehouse, or Admin roles.`);
-          return await inventory.handleSpokenEquipmentUpdate(CONFIG, txt, dispatchTarget, dM, callerIdentity, airtableWriteWithAutoDrop);
+          return await inventory.handleSpokenEquipmentUpdate(CONFIG, txt, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
         }
 
         if (triage.intent === 'READINESS_QUERY') {
@@ -4127,7 +4234,7 @@ app.post('/api/sync-oracle', async (req, res) => {
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'healthy',
-    version: '6.1.0',
+    version: '6.1.2',
     oracleDocsLoaded: getActiveOracleURIs().length,
     sitesCached: Array.isArray(memoryCache.sites) ? memoryCache.sites.length : 0,
     sitesTableResolved: airtableSchemaCache.sitesTable,
@@ -4178,7 +4285,7 @@ if (!globalThis.__TITAN_SERVER_INITIALIZED__) {
     : 'MISSING';
 
   console.log(`====================================================================`);
-  console.log(`🚀 TITAN OS V6.1.0 SINGLE-THREADED ORCHESTRATOR RUNNING`);
+  console.log(`🚀 TITAN OS V6.1.2 SINGLE-THREADED ORCHESTRATOR RUNNING`);
   console.log(`🔑 Airtable Auth: ${keyFingerprint} | Base: ${CONFIG.airtable.baseId}`);
   console.log(`====================================================================`);
 
@@ -4199,7 +4306,7 @@ if (!globalThis.__TITAN_SERVER_INITIALIZED__) {
 
       startFridayNewsletterCron();
 
-      // V6.1.0 Native 2-Minute Gmail REST Background Poller
+      // Native 2-Minute Gmail REST Background Poller
       setTimeout(() => { pollUnreadInboundEmails(); }, 15000);
       setInterval(() => { pollUnreadInboundEmails(); }, 120000);
 
