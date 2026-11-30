@@ -1,12 +1,13 @@
 /**
-- TITAN OS V6.1.2 — HEADLESS ERP ORCHESTRATOR
+- TITAN OS V6.1.3 — HEADLESS ERP ORCHESTRATOR
 - Module: server.js
 - Purpose: Single-Threaded Atomic Boot, Native Meta Webhooks, Credential
 -          Sanitization, Rate-Limited Airtable Pacer & Linked-Record Resolver,
 -          Canonical 9-Gate Named Milestones (with Passive Gate 5 Silicone &
 -          Conditional Gate 6 Lights Y/N Logic), Maintenance Service Mode Guard,
--          Zero-Swarm Maintenance Ticket Creation (Explicit Site Override +
--          Scheduled Date Resolution), Fixed 3-Arg Inventory Transport + Direct
+-          Context-Aware Zero-Swarm Maintenance Ticket Creation (Idempotent
+-          Update + On-Site Auto-Start + Explicit Site Override + Scheduled
+-          Date Resolution), Fixed 3-Arg Inventory Transport + Direct
 -          /inventory & /equipment Slash Commands, Indoor Site Weather Guard,
 -          Schema-Exact Reports 2 & Sites Sync, Bilingual Forensic Pipeline,
 -          Large Video Gemini File API Ingestion (>12MB), Retroactive "Be Water"
@@ -14,8 +15,8 @@
 -          Deduplication, Voice Estimates, Full-Ledger Analytics, Court
 -          Configuration Inspector, IoT Telemetry, RBAC Bouncer, Zero-UI Site
 -          Provisioning, Virtual Readiness, Executive Drafting Mode (Screenshot
--          Contact Lookup + 10-Min Post-Draft Send Lock), Native 2-Min Gmail
--          REST Poller, and Field & Shop Swarm Dispatch.
+-          Contact Lookup + 10-Min Post-Draft Send Lock), Delegated Gmail
+-          Diagnostic & 2-Min Poller, and Field & Shop Swarm Dispatch.
  */
 
 // ====================================================================
@@ -1866,7 +1867,7 @@ async function evaluateVirtualSiteReadiness(config, siteNameStr, dispatchTarget)
 }
 
 // ====================================================================
-// 3B. EXECUTIVE DRAFTING MODE & NATIVE GMAIL OAUTH2 DISPATCH + POLLER
+// 3B. EXECUTIVE DRAFTING MODE & DELEGATED GMAIL OAUTH2 DISPATCH + POLLER
 // ====================================================================
 
 async function sendGmailViaOAuth(config, toEmail, subject, bodyText) {
@@ -1976,111 +1977,19 @@ async function handleInternalEmailRouting(emailPayload) {
   }
 }
 
-// Native 2-Minute Gmail REST Background Poller (zero external triggers required)
+// V6.1.3: Delegated Gmail Poller with Startup Scope Diagnostic (loud 403 / verified logging)
 async function pollUnreadInboundEmails() {
-  const clientId = CONFIG?.gmail?.clientId || process.env.GMAIL_CLIENT_ID;
-  const clientSecret = CONFIG?.gmail?.clientSecret || process.env.GMAIL_CLIENT_SECRET;
-  const refreshToken = CONFIG?.gmail?.refreshToken || process.env.GMAIL_REFRESH_TOKEN;
-
-  if (!clientId || !clientSecret || !refreshToken) return;
-
-  try {
-    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        client_id: clientId,
-        client_secret: clientSecret,
-        refresh_token: refreshToken,
-        grant_type: 'refresh_token'
-      })
-    });
-
-    if (!tokenRes.ok) {
-      console.warn('[Gmail Poller] OAuth token refresh failed:', tokenRes.status);
-      return;
+  if (gmail && typeof gmail.pollUnreadInboundEmails === 'function') {
+    if (!globalThis.__GMAIL_DIAGNOSTIC_RAN__ && typeof gmail.verifyGmailConnection === 'function') {
+      globalThis.__GMAIL_DIAGNOSTIC_RAN__ = true;
+      const ok = await gmail.verifyGmailConnection(CONFIG);
+      if (!ok) return;
     }
-    const tokenData = await tokenRes.json();
-    const accessToken = tokenData.access_token;
-    if (!accessToken) return;
-
-    const listRes = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages?q=is:unread%20in:inbox%20newer_than:1d&maxResults=10', {
-      headers: { 'Authorization': `Bearer ${accessToken}` }
-    });
-    if (!listRes.ok) return;
-
-    const listData = await listRes.json();
-    const messages = listData.messages || [];
-    if (messages.length === 0) return;
-
-    for (const msg of messages) {
-      if (processedGmailIds.has(msg.id)) continue;
-      processedGmailIds.add(msg.id);
-      if (processedGmailIds.size > 500) {
-        const oldest = processedGmailIds.values().next().value;
-        processedGmailIds.delete(oldest);
-      }
-
-      try {
-        const msgRes = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${msg.id}`, {
-          headers: { 'Authorization': `Bearer ${accessToken}` }
-        });
-        if (!msgRes.ok) continue;
-        const msgData = await msgRes.json();
-
-        // Mark as read to avoid reprocessing across Render restarts
-        await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${msg.id}/modify`, {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${accessToken}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({ removeLabelIds: ['UNREAD'] })
-        }).catch(() => {});
-
-        const headers = msgData.payload?.headers || [];
-        const getHeader = (name) => headers.find(h => h.name.toLowerCase() === name.toLowerCase())?.value || '';
-
-        const fromHeader = getHeader('From');
-        const toHeader = getHeader('To');
-        const ccHeader = getHeader('Cc');
-        const subjectHeader = getHeader('Subject') || 'Inbound Commercial Inquiry';
-
-        let bodyText = msgData.snippet || '';
-        const extractPlainPart = (parts) => {
-          if (!Array.isArray(parts)) return null;
-          for (const p of parts) {
-            if (p.mimeType === 'text/plain' && p.body?.data) {
-              return Buffer.from(p.body.data, 'base64').toString('utf-8');
-            }
-            if (p.parts) {
-              const nested = extractPlainPart(p.parts);
-              if (nested) return nested;
-            }
-          }
-          return null;
-        };
-
-        const extracted = extractPlainPart(msgData.payload?.parts);
-        if (extracted) {
-          bodyText = extracted;
-        } else if (msgData.payload?.body?.data) {
-          bodyText = Buffer.from(msgData.payload.body.data, 'base64').toString('utf-8');
-        }
-
-        await handleInternalEmailRouting({
-          from: fromHeader,
-          to: toHeader,
-          cc: ccHeader,
-          subject: subjectHeader,
-          text: bodyText
-        });
-      } catch (innerErr) {
-        console.warn(`[Gmail Poller] Error processing Gmail ID ${msg.id}:`, innerErr.message);
-      }
-    }
-  } catch (err) {
-    console.error('[Gmail Poller] Exception:', err.message);
+    return await gmail.pollUnreadInboundEmails(CONFIG, handleInternalEmailRouting, processedGmailIds);
+  }
+  if (!globalThis.__GMAIL_MODULE_WARNED__) {
+    globalThis.__GMAIL_MODULE_WARNED__ = true;
+    console.warn('[Gmail Poller] gmail.js module or pollUnreadInboundEmails() not loaded. Inbound polling skipped.');
   }
 }
 
@@ -2286,8 +2195,8 @@ app.get('/webhook', (req, res) => {
   return res.sendStatus(403);
 });
 
-// Helper: Zero-Swarm Maintenance Ticket Creator (Explicit Site Override + Scheduled Date)
-async function handleMaintenanceTicketCreation(config, triage, rawText, allSites, activeBoundSite, lookupMaps, callerIdentity, speakerPhone, dispatchTarget, dM) {
+// Helper: Context-Aware Zero-Swarm Maintenance Ticket Creator (Idempotent + On-Site Auto-Start + Explicit Site Override)
+async function handleMaintenanceTicketCreation(config, triage, rawText, allSites, activeBoundSite, lookupMaps, callerIdentity, worker, speakerPhone, dispatchTarget, dM) {
   try {
     const explicitSiteHint = triage?.referenced_site_name && !/^(none|null|n\/a|unknown)$/i.test(String(triage.referenced_site_name).trim())
       ? String(triage.referenced_site_name).trim()
@@ -2302,22 +2211,84 @@ async function handleMaintenanceTicketCreation(config, triage, rawText, allSites
       ? getSiteDisplayName(resolvedSite)
       : (explicitSiteHint || 'Unbound Site');
 
+    const todayIso = new Date().toISOString().split('T')[0];
+    const nowIso = new Date().toISOString();
     const rawDate = String(triage?.scheduled_date || '').trim();
     const isValidIsoDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate);
-    const scheduledDate = isValidIsoDate ? rawDate : new Date().toISOString().split('T')[0];
+    const scheduledDate = isValidIsoDate ? rawDate : todayIso;
+
+    const isOnSiteToday = Boolean(
+      resolvedSite &&
+      activeBoundSite &&
+      resolvedSite.id === activeBoundSite.id &&
+      scheduledDate === todayIso
+    );
 
     const issueSummary = triage?.structured_payload?.item || triage?.transcript_en || rawText || 'Scheduled Maintenance';
+
+    // Idempotency Check: Reuse existing Open / In Progress maintenance ticket on this site if present
+    if (resolvedSite?.id) {
+      const openAssignments = await getCachedOpenAssignments(true);
+      const existingTicket = openAssignments.find(a => {
+        const f = a.fields || {};
+        const linkedSites = f['Sites'] || f['Site'] || [];
+        const matchesSite = Array.isArray(linkedSites) && linkedSites.includes(resolvedSite.id);
+        const aType = String(f['Assignment Type'] || '').toLowerCase();
+        const tCat = String(f['Task Category'] || '').toLowerCase();
+        const isMaint = (aType === 'service' || aType === 'maintenance') && tCat !== 'logistics';
+        return matchesSite && isMaint;
+      });
+
+      if (existingTicket) {
+        const prevNotes = String(existingTicket.fields?.['Notes'] || '');
+        const appendLine = `[${nowIso}] ${callerIdentity.name} (${isOnSiteToday ? 'ON-SITE UPDATE' : 'NOTE'}): ${issueSummary}`;
+        const patchPayload = {
+          'Notes': prevNotes ? `${prevNotes}\n${appendLine}` : appendLine
+        };
+
+        if (isOnSiteToday) {
+          patchPayload['Status'] = 'In Progress';
+          if (worker?.id) patchPayload['Worker'] = [worker.id];
+          if (!existingTicket.fields?.['Start Time']) patchPayload['Start Time'] = nowIso;
+        }
+
+        const updated = await airtableWriteWithAutoDrop('Daily Assignments', patchPayload, existingTicket.id);
+        if (!updated.success) {
+          return await dM(dispatchTarget, `⚠️ Failed to update existing maintenance ticket on Airtable.`);
+        }
+
+        await getCachedOpenAssignments(true);
+        const statusLabel = isOnSiteToday ? `In Progress (${callerIdentity.name} on-site)` : (existingTicket.fields?.['Status'] || 'Open');
+
+        return await dM(
+          dispatchTarget,
+          `🛠️ *TITAN OS | MAINTENANCE TICKET UPDATED*\n` +
+          `──────────────────────────────\n` +
+          `🏟️ *Site:* ${targetSiteName}\n` +
+          `📅 *Scheduled:* ${existingTicket.fields?.['Date'] || scheduledDate}\n` +
+          `🔧 *Added Scope:* ${issueSummary}\n` +
+          `📋 *Status:* ${statusLabel}\n` +
+          `──────────────────────────────\n` +
+          `✅ Appended to existing ticket (no duplicate created).${isOnSiteToday ? ' Send your clean court photo/video when finished to close & fire Joy Cannon.' : ''}`
+        );
+      }
+    }
 
     const ticketPayload = {
       'Assignment Type': 'Service',
       'Task Category': 'Maintenance',
       'Date': scheduledDate,
-      'Status': 'Open',
+      'Status': isOnSiteToday ? 'In Progress' : 'Open',
       'Priority': 'Normal',
       'Notes': `[MAINTENANCE TICKET] Logged by ${callerIdentity.name} (${speakerPhone}) for ${targetSiteName} (Scheduled: ${scheduledDate}): ${issueSummary}`
     };
+
     if (resolvedSite?.id) {
       ticketPayload['Sites'] = [resolvedSite.id];
+    }
+    if (isOnSiteToday) {
+      if (worker?.id) ticketPayload['Worker'] = [worker.id];
+      ticketPayload['Start Time'] = nowIso;
     }
 
     const assignment = await airtableWriteWithAutoDrop('Daily Assignments', ticketPayload);
@@ -2331,15 +2302,22 @@ async function handleMaintenanceTicketCreation(config, triage, rawText, allSites
       ? `\n⚠️ _Note: "${explicitSiteHint}" was not auto-linked to a Sites record — verify site link in Airtable._`
       : '';
 
+    const statusLine = isOnSiteToday
+      ? `In Progress (${callerIdentity.name} — Auto-Started On-Site)`
+      : `Open (Unassigned)`;
+    const footerLine = isOnSiteToday
+      ? `✅ Shift started on *Daily Assignments*. Send a clean court photo/video when done to close & fire Joy Cannon.`
+      : `✅ Added to *Daily Assignments* (no swarm sent). Assign crew in Airtable or via voice command.`;
+
     const confirmCard =
       `🛠️ *TITAN OS | MAINTENANCE TICKET LOGGED*\n` +
       `──────────────────────────────\n` +
       `🏟️ *Site:* ${targetSiteName}\n` +
       `📅 *Scheduled:* ${scheduledDate}\n` +
       `🔧 *Scope:* ${issueSummary}\n` +
-      `📋 *Status:* Open (Unassigned)\n` +
+      `📋 *Status:* ${statusLine}\n` +
       `──────────────────────────────\n` +
-      `✅ Added to *Daily Assignments* (no swarm sent). Assign crew in Airtable or via voice command.${siteWarning}`;
+      `${footerLine}${siteWarning}`;
 
     return await dM(dispatchTarget, confirmCard);
   } catch (err) {
@@ -3258,9 +3236,9 @@ app.post('/webhook', async (req, res) => {
             }
           }
 
-          // V6.1.2: Zero-Swarm Maintenance Ticket Creation (Explicit Site Override + Scheduled Date)
+          // V6.1.3: Context-Aware Zero-Swarm Maintenance Ticket Creation (Idempotent + On-Site Auto-Start)
           if (spokenTriage.intent === 'CREATE_MAINTENANCE_TICKET') {
-            return await handleMaintenanceTicketCreation(CONFIG, spokenTriage, transcript, allSites, activeBoundSite, lookupMaps, callerIdentity, speakerPhone, dispatchTarget, dM);
+            return await handleMaintenanceTicketCreation(CONFIG, spokenTriage, transcript, allSites, activeBoundSite, lookupMaps, callerIdentity, worker, speakerPhone, dispatchTarget, dM);
           }
 
           if (spokenTriage.intent === 'LEDGER_QUERY') {
@@ -3393,7 +3371,7 @@ app.post('/webhook', async (req, res) => {
             return await oracle.handleOracleQuery(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM);
           }
 
-          // V6.1.2: Fixed 3-Argument Transport Callback for Inventory & Equipment
+          // Fixed 3-Argument Transport Callback for Inventory & Equipment
           if (spokenTriage.intent === 'INVENTORY_QUERY' && inventory?.handleSpokenInventorySnapshot) {
             if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Inventory queries require Fabrication, Warehouse, or Admin roles.`);
             if (metrics && metrics.incrementMetric) metrics.incrementMetric('inventory_queries');
@@ -3608,7 +3586,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         }
       }
 
-      // V6.1.2: Direct /inventory and /equipment Slash Commands (Avoids /inv collision with QBO invoicing)
+      // Direct /inventory and /equipment Slash Commands (Avoids /inv collision with QBO invoicing)
       if (lTxt === '/inventory' || lTxt === '/stock' || lTxt.startsWith('/inventory ') || lTxt.startsWith('/stock ')) {
         if (!hasInventoryAccess) {
           return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Access Denied. Inventory queries require Fabrication, Warehouse, or Admin roles.`);
@@ -3802,9 +3780,9 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
       const dB = (t, m, b) => whatsapp.sendWhatsAppButtons(CONFIG, t, m, b);
 
       if (triage) {
-        // V6.1.2: Zero-Swarm Maintenance Ticket Creation (Explicit Site Override + Scheduled Date)
+        // V6.1.3: Context-Aware Zero-Swarm Maintenance Ticket Creation (Idempotent + On-Site Auto-Start)
         if (triage.intent === 'CREATE_MAINTENANCE_TICKET') {
-          return await handleMaintenanceTicketCreation(CONFIG, triage, txt, allSites, boundSite, lookupMaps, callerIdentity, speakerPhone, dispatchTarget, dM);
+          return await handleMaintenanceTicketCreation(CONFIG, triage, txt, allSites, boundSite, lookupMaps, callerIdentity, worker, speakerPhone, dispatchTarget, dM);
         }
 
         if (triage.intent === 'LEDGER_QUERY') {
@@ -3937,7 +3915,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
           return await oracle.handleOracleQuery(CONFIG, triage, dispatchTarget, getActiveOracleURIs(), dM);
         }
 
-        // V6.1.2: Fixed 3-Argument Transport Callback for Inventory & Equipment
+        // Fixed 3-Argument Transport Callback for Inventory & Equipment
         if (triage.intent === 'INVENTORY_QUERY' && inventory?.handleSpokenInventorySnapshot) {
           if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Inventory queries require Fabrication, Warehouse, or Admin roles.`);
           if (metrics && metrics.incrementMetric) metrics.incrementMetric('inventory_queries');
@@ -4234,7 +4212,7 @@ app.post('/api/sync-oracle', async (req, res) => {
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'healthy',
-    version: '6.1.2',
+    version: '6.1.3',
     oracleDocsLoaded: getActiveOracleURIs().length,
     sitesCached: Array.isArray(memoryCache.sites) ? memoryCache.sites.length : 0,
     sitesTableResolved: airtableSchemaCache.sitesTable,
@@ -4285,7 +4263,7 @@ if (!globalThis.__TITAN_SERVER_INITIALIZED__) {
     : 'MISSING';
 
   console.log(`====================================================================`);
-  console.log(`🚀 TITAN OS V6.1.2 SINGLE-THREADED ORCHESTRATOR RUNNING`);
+  console.log(`🚀 TITAN OS V6.1.3 SINGLE-THREADED ORCHESTRATOR RUNNING`);
   console.log(`🔑 Airtable Auth: ${keyFingerprint} | Base: ${CONFIG.airtable.baseId}`);
   console.log(`====================================================================`);
 
@@ -4306,7 +4284,7 @@ if (!globalThis.__TITAN_SERVER_INITIALIZED__) {
 
       startFridayNewsletterCron();
 
-      // Native 2-Minute Gmail REST Background Poller
+      // Delegated 2-Minute Gmail REST Background Poller (runs startup scope diagnostic at 15s)
       setTimeout(() => { pollUnreadInboundEmails(); }, 15000);
       setInterval(() => { pollUnreadInboundEmails(); }, 120000);
 
