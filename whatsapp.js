@@ -1,7 +1,8 @@
 /**
-- TITAN OS V6.1.1 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
+- TITAN OS V6.1.2 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
 - Module: whatsapp.js
-- Purpose: Webhooks, Debouncing, NLP Intent Routing (Swarm & Fabrication),
+- Purpose: Webhooks, Debouncing, NLP Intent Routing (Swarm, Fabrication,
+-          & Zero-Swarm Maintenance Ticket Scheduling with ISO Date Resolution),
 -          10-Gate Forensic Vision, Large Video Gemini File API Support,
 -          AI-Guided Video Keyframe Splicing for Joy Cannon, International
 -          E.164 Phone Normalization (North America + Europe), Named Milestone
@@ -148,7 +149,7 @@ async function sendWhatsAppMessage(config, toTarget, messageBody, retries = 2) {
     if (!res || !res.ok) {
       const errData = res ? await res.text() : 'Network failure';
 
-      // V6.1.0: 24-Hour Customer Service Window Fallback (Meta Error 131047)
+      // 24-Hour Customer Service Window Fallback (Meta Error 131047)
       if (errData.includes('131047')) {
         console.warn(`[Meta 24h Guard] Window closed for ${cleanDestination}. Falling back to joy_cannon_update template.`);
         const flatSummary = String(messageBody || '').replace(/\n+/g, ' | ').slice(0, 950);
@@ -270,7 +271,7 @@ async function sendWhatsAppButtons(config, toTarget, textBody, buttons = []) {
     if (!res || !res.ok) {
       const errTxt = res ? await res.text() : 'Network failure';
 
-      // V6.1.0: 24-Hour Customer Service Window Fallback (Meta Error 131047)
+      // 24-Hour Customer Service Window Fallback (Meta Error 131047)
       if (errTxt.includes('131047')) {
         console.warn(`[Meta 24h Guard] Window closed for ${cleanDestination}. Falling back to joy_cannon_update template.`);
         const flatSummary = `${safeBodyText} (Reply to reopen session)`.replace(/\n+/g, ' | ').slice(0, 950);
@@ -334,7 +335,7 @@ async function sendWhatsAppTemplate(config, toTarget, templateName, variablesObj
     parameters: bodyParameters
   });
 
-  // V6.1.1: Self-Healing Meta Template Locale Resolver (handles Error 132001 automatically)
+  // Self-Healing Meta Template Locale Resolver (handles Error 132001 automatically)
   const cachedLang = resolvedTemplateLangCache.get(templateName);
   const langCandidates = cachedLang
     ? [cachedLang, ...['en_US', 'en_CA', 'en_GB', 'en'].filter(l => l !== cachedLang)]
@@ -767,8 +768,12 @@ function updateSessionContext(fromPhone, update) {
 async function triageSpokenOrTextNLP(config, rawInput, activeSitesList, isAudio = false, audioItems = [], fromPhone, boundSite = null) {
   const siteListStr = activeSitesList.join(', ');
   const boundSiteName = boundSite ? boundSite.fields['Site Name'] : 'None Bound';
+  const now = new Date();
+  const currentIsoDate = now.toISOString().split('T')[0];
+  const currentDayOfWeek = now.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'America/New_York' });
 
-  const intentPrompt = `You are the Titan OS Ambient Intelligence Scribe. Classify the intent of the message. 
+  const intentPrompt = `You are the Titan OS Ambient Intelligence Scribe. Classify the intent of the message.
+Current Date: ${currentIsoDate} (${currentDayOfWeek})
 Active Registry: [${siteListStr}]
 Currently Bound Site: ${boundSiteName}
 
@@ -776,21 +781,24 @@ Input: "${typeof rawInput === 'string' ? rawInput : 'Spoken Voice Memo'}"
 
 Respond STRICTLY with JSON:
 {
-  "intent": "CREATE_ESTIMATE|CONVERT_ESTIMATE|CREATE_INVOICE|CHANGE_ORDER|AR_LOOKUP|ORACLE_QUERY|INVENTORY_QUERY|INVENTORY_UPDATE|EQUIPMENT_QUERY|EQUIPMENT_UPDATE|READINESS_QUERY|NAVIGATION_QUERY|COURT_SPECS_QUERY|DYNAMIC_SITE_UPDATE|LOGISTICS_DISPATCH|LEDGER_QUERY|UNKNOWN",
-  "referenced_site_name": "string (extract the site name or street address if mentioned)",
+  "intent": "CREATE_MAINTENANCE_TICKET|CREATE_ESTIMATE|CONVERT_ESTIMATE|CREATE_INVOICE|CHANGE_ORDER|AR_LOOKUP|ORACLE_QUERY|INVENTORY_QUERY|INVENTORY_UPDATE|EQUIPMENT_QUERY|EQUIPMENT_UPDATE|READINESS_QUERY|NAVIGATION_QUERY|COURT_SPECS_QUERY|DYNAMIC_SITE_UPDATE|LOGISTICS_DISPATCH|LEDGER_QUERY|UNKNOWN",
+  "referenced_site_name": "string (extract the exact site name or street address if explicitly mentioned, else null)",
+  "scheduled_date": "YYYY-MM-DD or null (resolve relative dates like 'this coming Wednesday', 'tomorrow', or 'next Monday' using Current Date)",
   "qbo_customer_name": "string (extract the client name if mentioned for finance)",
   "transcript_en": "string (the english translation of the text or audio)",
-  "structured_payload": {"item": "string (for LOGISTICS_DISPATCH only: what is explicitly missing, wrong, or needed in the field)"}
+  "structured_payload": {"item": "string (for LOGISTICS_DISPATCH or CREATE_MAINTENANCE_TICKET: what is missing, needed, or the maintenance scope)"}
 }
 
 Rules:
-- If the user sends a command without explicit update data, DO NOT extract null values. Return an empty JSON object {} for the payload.
-- If the user asks about a specific site's court details, configuration, specifications, lights, turf color, steel color, glass, manufacturer, gate, status, or address (e.g., "Can I have the court details for 10 Highland Road", "Does Wise have lights?", "What turf does RCOR have?"), classify as COURT_SPECS_QUERY and extract the site name or street address into referenced_site_name.
-- If the user asks for directions, a map, pin, or address to drive to a site (e.g., "Can I have directions to Padel Park"), classify as NAVIGATION_QUERY.
-- If the user asks analytical questions across the fleet or database (e.g., "How many courts are scheduled?", "What is our capacity?"), classify as LEDGER_QUERY.
-- If the user asks to update site fields or set maintenance subscribers (e.g., "Set maintenance subscribers for Padel Park to 416-555-1234"), classify as DYNAMIC_SITE_UPDATE.
-- If the user states they are missing parts, need a delivery, require materials brought to the site, or report a fabrication/production mismatch (e.g., "We need two bags of sand", "You sent two right entrances, pick up the right and bring a left entrance", "The tabs are in the wrong place", "Missing an entrance plate", "Missing a piece of steel", or any steel, glass, light post, or turf supply/swap need), MUST classify as LOGISTICS_DISPATCH.
-- Only classify as READINESS_QUERY if they explicitly ask if a site is ready to mobilize or build.`;
+- If the user sends a command without explicit update data, DO NOT extract null values inside structured_payload. Return an empty JSON object {} for structured_payload.
+- CREATE_MAINTENANCE_TICKET: If the user asks to create, log, or schedule a maintenance ticket, service ticket, or daily assignment for court maintenance or repair (e.g., "Can you create a daily assignment for a maintenance ticket at T10 Court 4 for this coming Wednesday for a glass replacement", "Schedule maintenance at RCOR for turf seam grooming"), MUST classify as CREATE_MAINTENANCE_TICKET. Extract the explicit site into referenced_site_name, resolve any date into scheduled_date (YYYY-MM-DD), and put the maintenance scope into structured_payload.item. DO NOT classify scheduled maintenance tickets as LOGISTICS_DISPATCH.
+- LOGISTICS_DISPATCH: Only classify as LOGISTICS_DISPATCH when field crew actively need urgent parts/materials delivered to a build site or report a fabrication/production mismatch on an active install (e.g., "We need two bags of sand", "You sent two right entrances, pick up the right and bring a left entrance", "The tabs are in the wrong place", "Missing an entrance plate", "Missing a piece of steel").
+- COURT_SPECS_QUERY: If the user asks about a specific site's court details, configuration, specifications, lights, turf color, steel color, glass, manufacturer, gate, status, or address (e.g., "Can I have the court details for 10 Highland Road", "Does Wise have lights?", "What turf does RCOR have?"), classify as COURT_SPECS_QUERY and extract the site name or street address into referenced_site_name.
+- NAVIGATION_QUERY: If the user asks for directions, a map, pin, or address to drive to a site (e.g., "Can I have directions to Padel Park"), classify as NAVIGATION_QUERY.
+- LEDGER_QUERY: If the user asks analytical questions across the fleet or database (e.g., "How many courts are scheduled?", "What is our capacity?"), classify as LEDGER_QUERY.
+- DYNAMIC_SITE_UPDATE: If the user asks to update site fields or set maintenance subscribers (e.g., "Set maintenance subscribers for Padel Park to 416-555-1234"), classify as DYNAMIC_SITE_UPDATE.
+- INVENTORY_QUERY / INVENTORY_UPDATE: If the user asks for their inventory list, checks stock levels, or reports yard counts/usage (e.g., "Can I have my inventory list?", "We have 14 panes of glass and 6 rolls of blue turf", "Used 4 tubs of turf adhesive").
+- READINESS_QUERY: Only classify as READINESS_QUERY if they explicitly ask if a site is ready to mobilize or build.`;
 
   const contentParts = [{ text: intentPrompt }];
 
@@ -871,7 +879,7 @@ CRITICAL RULES:
   "summary": "string (concise, encouraging 2-sentence field summary describing the specific milestone achieved in target language)"
 }`;
 
-// V6.1.0: Maintenance-only nomenclature ("maintenance" instead of "repair") & active staging tolerance
+// Maintenance-only nomenclature ("maintenance" instead of "repair") & active staging tolerance
 const MAINTENANCE_TRIAGE_PROMPT = `You are the Lead Maintenance Inspector for Bounce Padel.
 Inspect the attached court photos/videos for active maintenance work, turf seam conditioning, sand grooming, glass alignment, net tension, lighting, rust, debris, or drainage issues.
 
@@ -1386,7 +1394,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 
     await airtableWriteWithAutoDrop('Sites', sitePatch, site.id);
 
-    // Stage 3B: V6.1.0 Maintenance Ticket Sync & Two-Transition Joy Cannon Trigger Detection
+    // Stage 3B: Maintenance Ticket Sync & Two-Transition Joy Cannon Trigger Detection
     let maintenanceTransition = null; // 'STARTED' | 'COMPLETED' | null
     let matchedMaintenanceTicket = null;
 
@@ -1517,7 +1525,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       }
     }
 
-    // FORMAT 3: EXTERNAL JOY CANNON BROADCAST (MAINTENANCE START / COMPLETE WATERFALL — OPTION A)
+    // FORMAT 3: EXTERNAL JOY CANNON BROADCAST (MAINTENANCE START / COMPLETE WATERFALL)
     if (workflowMode === 'MAINTENANCE' && maintenanceTransition) {
       const baseSubscribers =
         site.fields['Maintenance Subscribers'] ||
