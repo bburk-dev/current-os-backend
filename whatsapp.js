@@ -1,8 +1,9 @@
 /**
-- TITAN OS V6.1.2 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
+- TITAN OS V6.1.3 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
 - Module: whatsapp.js
 - Purpose: Webhooks, Debouncing, NLP Intent Routing (Swarm, Fabrication,
--          & Zero-Swarm Maintenance Ticket Scheduling with ISO Date Resolution),
+-          Zero-Swarm Maintenance Ticket Scheduling with ISO Date Resolution,
+-          & "Be Water" On-Site Maintenance Natural Narration Auto-Start),
 -          10-Gate Forensic Vision, Large Video Gemini File API Support,
 -          AI-Guided Video Keyframe Splicing for Joy Cannon, International
 -          E.164 Phone Normalization (North America + Europe), Named Milestone
@@ -767,7 +768,8 @@ function updateSessionContext(fromPhone, update) {
 
 async function triageSpokenOrTextNLP(config, rawInput, activeSitesList, isAudio = false, audioItems = [], fromPhone, boundSite = null) {
   const siteListStr = activeSitesList.join(', ');
-  const boundSiteName = boundSite ? boundSite.fields['Site Name'] : 'None Bound';
+  const boundSiteName = boundSite ? (boundSite.fields?.['Site Name'] || 'Bound Site') : 'None Bound';
+  const boundSiteMode = boundSite ? (boundSite.fields?.['Workflow Mode'] || 'UNKNOWN') : 'NONE';
   const now = new Date();
   const currentIsoDate = now.toISOString().split('T')[0];
   const currentDayOfWeek = now.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'America/New_York' });
@@ -776,6 +778,7 @@ async function triageSpokenOrTextNLP(config, rawInput, activeSitesList, isAudio 
 Current Date: ${currentIsoDate} (${currentDayOfWeek})
 Active Registry: [${siteListStr}]
 Currently Bound Site: ${boundSiteName}
+Currently Bound Site Mode: ${boundSiteMode}
 
 Input: "${typeof rawInput === 'string' ? rawInput : 'Spoken Voice Memo'}"
 
@@ -791,7 +794,10 @@ Respond STRICTLY with JSON:
 
 Rules:
 - If the user sends a command without explicit update data, DO NOT extract null values inside structured_payload. Return an empty JSON object {} for structured_payload.
-- CREATE_MAINTENANCE_TICKET: If the user asks to create, log, or schedule a maintenance ticket, service ticket, or daily assignment for court maintenance or repair (e.g., "Can you create a daily assignment for a maintenance ticket at T10 Court 4 for this coming Wednesday for a glass replacement", "Schedule maintenance at RCOR for turf seam grooming"), MUST classify as CREATE_MAINTENANCE_TICKET. Extract the explicit site into referenced_site_name, resolve any date into scheduled_date (YYYY-MM-DD), and put the maintenance scope into structured_payload.item. DO NOT classify scheduled maintenance tickets as LOGISTICS_DISPATCH.
+- CREATE_MAINTENANCE_TICKET:
+  1. Explicit Scheduling: If the user asks to create, log, or schedule a maintenance ticket, service ticket, or daily assignment for court maintenance or repair (e.g., "Can you create a daily assignment for a maintenance ticket at T10 Court 4 for this coming Wednesday for a glass replacement", "Schedule maintenance at RCOR for turf seam grooming"), MUST classify as CREATE_MAINTENANCE_TICKET. Extract the explicit site into referenced_site_name, resolve any date into scheduled_date (YYYY-MM-DD), and put the maintenance scope into structured_payload.item.
+  2. On-Site Natural Narration ("Be Water"): If Currently Bound Site Mode is "MAINTENANCE" and the technician speaks or texts naturally about arriving on-site, starting a shift, or performing maintenance work on the court (e.g., "Hey, I'm on site, we're re-seaming the turf and tightening the net", "Here at Court 2, brushing sand and checking the glass"), MUST classify as CREATE_MAINTENANCE_TICKET. Leave referenced_site_name null unless another site is explicitly named, set scheduled_date to "${currentIsoDate}", and put the described work scope into structured_payload.item.
+  - DO NOT classify maintenance tickets or on-site maintenance narration as LOGISTICS_DISPATCH.
 - LOGISTICS_DISPATCH: Only classify as LOGISTICS_DISPATCH when field crew actively need urgent parts/materials delivered to a build site or report a fabrication/production mismatch on an active install (e.g., "We need two bags of sand", "You sent two right entrances, pick up the right and bring a left entrance", "The tabs are in the wrong place", "Missing an entrance plate", "Missing a piece of steel").
 - COURT_SPECS_QUERY: If the user asks about a specific site's court details, configuration, specifications, lights, turf color, steel color, glass, manufacturer, gate, status, or address (e.g., "Can I have the court details for 10 Highland Road", "Does Wise have lights?", "What turf does RCOR have?"), classify as COURT_SPECS_QUERY and extract the site name or street address into referenced_site_name.
 - NAVIGATION_QUERY: If the user asks for directions, a map, pin, or address to drive to a site (e.g., "Can I have directions to Padel Park"), classify as NAVIGATION_QUERY.
