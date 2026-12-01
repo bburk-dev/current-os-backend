@@ -1,18 +1,21 @@
 /**
- * TITAN OS V6.1.3 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
+ * TITAN OS V6.1.4 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
  * Module: whatsapp.js
  * Purpose: Webhooks, Debouncing, NLP Intent Routing (Swarm, Fabrication,
  *          Zero-Swarm Maintenance Ticket Scheduling with ISO Date Resolution,
- *          & "Be Water" On-Site Maintenance Natural Narration Auto-Start),
- *          10-Gate Forensic Vision, Large Video Gemini File API Support,
- *          AI-Guided Video Keyframe Splicing for Joy Cannon, International
- *          E.164 Phone Normalization (North America + Europe), Named Milestone
- *          Alignment, Maintenance Service Mode & Two-Transition Joy Cannon
- *          Waterfall, Expanded Indoor Site Weather Guard, 24-Hour Meta Window
+ *          "Be Water" On-Site Maintenance Natural Narration Auto-Start, &
+ *          Autonomous Returnables Tracking for A-Frames & Steel Crates),
+ *          10-Gate Forensic Vision (Early-Stage Debris Tolerance), Large Video
+ *          Gemini File API Support, AI-Guided Video Keyframe Splicing for Joy
+ *          Cannon, Universal Multilingual -> English Client Translation
+ *          (Spanish, Punjabi, Hindi, etc.), International E.164 Phone
+ *          Normalization (North America + Europe), Named Milestone Alignment,
+ *          Maintenance Service Mode & Two-Transition Joy Cannon Waterfall,
+ *          Model-Type-Aware Indoor Site Weather Guard, 24-Hour Meta Window
  *          Template Fallback, Self-Healing Meta Template Locale Resolver
  *          (132001 Auto-Fallback), Time-Slice Stamping (Install Started/Completed),
- *          Supabase Private Vault Storage, BOM Triggers, Semantic Email Triage,
- *          Multi-Court Disambiguation, and Native Joy Cannon Templates.
+ *          Supabase Private Vault Storage, BOM Triggers, Context-Rich Semantic
+ *          Email Triage, Multi-Court Disambiguation, and Native Joy Cannon Templates.
  */
 
 const crypto = require('crypto');
@@ -441,13 +444,14 @@ async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText,
 }
 
 // ====================================================================
-// 3. GEOSPATIAL & METEOROLOGICAL TELEMETRY
+// 3. GEOSPATIAL, METEOROLOGICAL & RETURNABLES TELEMETRY
 // ====================================================================
 
 function isIndoorSite(site) {
   if (!site) return false;
   const fields = site.fields || site;
   const candidates = [
+    fields['Model Type'], // Critical: catches "Indoor Super Panoramic" (e.g. Courtside 1 & 2)
     fields['Indoor / Outdoor'],
     fields['Indoor/Outdoor'],
     fields['Environment'],
@@ -456,9 +460,113 @@ function isIndoorSite(site) {
     fields['Type'],
     fields['Foundation Type'],
     fields['Site Name'],
+    fields['Notes'],
     fields['Last Note']
   ];
   return candidates.some(v => String(v || '').toLowerCase().includes('indoor'));
+}
+
+function isOperationalOrExecutiveSite(site) {
+  if (!site) return false;
+  const fields = site.fields || site;
+  const mode = String(fields['Workflow Mode'] || '').trim().toUpperCase();
+  const readiness = String(fields['Build Readiness Gate'] || '').toUpperCase();
+  const name = String(fields['Site Name'] || '').trim().toLowerCase();
+  return mode === 'EXECUTIVE' || readiness.includes('OPERATIONAL') || name === 'factory';
+}
+
+function buildReturnablesTrackerCard(sites = []) {
+  try {
+    const safeSites = Array.isArray(sites) ? sites.filter(Boolean) : [];
+    const priorityPickup = [];
+    const activeStaging = [];
+
+    for (const site of safeSites) {
+      if (isOperationalOrExecutiveSite(site)) continue;
+      const f = site.fields || {};
+      const name = String(f['Site Name'] || 'Unnamed Court').trim();
+      const hasAFrames = String(f['A-Frames On Site'] || '').trim().toLowerCase() === 'yes';
+      const hasCrates = String(f['Steel Crates On Site'] || '').trim().toLowerCase() === 'yes';
+
+      if (!hasAFrames && !hasCrates) continue;
+
+      const tags = [];
+      if (hasAFrames) tags.push('A-Frame');
+      if (hasCrates) tags.push('Steel Crates');
+
+      const mode = String(f['Workflow Mode'] || '').trim().toUpperCase();
+      const status = String(f['Site Status'] || '').trim().toUpperCase();
+      const gateStr = String(f['Current Gate'] || '').toLowerCase();
+
+      const isReadyOrMaint =
+        mode === 'MAINTENANCE' ||
+        status === 'OPEN_FOR_PLAY' ||
+        gateStr.includes('ready for play');
+
+      const line = `• *${name}:* ${tags.join(' + ')}`;
+      if (isReadyOrMaint) {
+        priorityPickup.push(line);
+      } else {
+        activeStaging.push(line);
+      }
+    }
+
+    if (priorityPickup.length === 0 && activeStaging.length === 0) {
+      return (
+        `🏗️ *TITAN OS | A-FRAMES & STEEL CRATES*\n` +
+        `──────────────────────────────\n` +
+        `🟢 Zero A-frames or steel crates currently flagged on-site across the fleet.\n\n` +
+        `_Note: Courts automatically flag A-Frames & Crates = Yes on their first installation check-in._`
+      );
+    }
+
+    let card = `🏗️ *TITAN OS | RETURNABLES TRACKER*\n──────────────────────────────\n`;
+
+    if (priorityPickup.length > 0) {
+      card += `🚨 *READY FOR PLAY — PICKUP NEEDED (${priorityPickup.length}):*\n${priorityPickup.join('\n')}\n\n`;
+    } else {
+      card += `🟢 *Forgotten / Ready-to-Play Courts:* None\n\n`;
+    }
+
+    if (activeStaging.length > 0) {
+      card += `🚧 *ACTIVE INSTALLATIONS (${activeStaging.length}):*\n${activeStaging.join('\n')}\n\n`;
+    }
+
+    card += `──────────────────────────────\n_Drop a pin on pickup & voice: "Picked up A-frames and crates, heading to factory"_`;
+    return card.trim();
+  } catch (err) {
+    console.error('[Returnables Card Error]:', err?.message || err);
+    return `⚠️ Could not generate A-Frames & Steel Crates summary.`;
+  }
+}
+
+async function executeReturnablesPickup(config, site, workerName, rawNotes, airtableWriteWithAutoDrop) {
+  if (!site || !site.id || typeof airtableWriteWithAutoDrop !== 'function') return false;
+  try {
+    const text = String(rawNotes || '').toLowerCase();
+    const mentionsOnlyAFrame = /a[-\s]?frame/i.test(text) && !/crate/i.test(text);
+    const mentionsOnlyCrates = /crate/i.test(text) && !/a[-\s]?frame/i.test(text);
+
+    const patch = {
+      'Last Note': `[RETURNABLES PICKUP] ${workerName || 'Crew'} retrieved ${
+        mentionsOnlyAFrame ? 'A-Frame' : (mentionsOnlyCrates ? 'Steel Crates' : 'A-Frame & Steel Crates')
+      } on ${new Date().toLocaleDateString('en-CA')}.`
+    };
+
+    if (!mentionsOnlyCrates) {
+      patch['A-Frames On Site'] = 'No';
+      patch['A-Frames Retrieved'] = true;
+    }
+    if (!mentionsOnlyAFrame) {
+      patch['Steel Crates On Site'] = 'No';
+    }
+
+    await airtableWriteWithAutoDrop('Sites', patch, site.id);
+    return true;
+  } catch (err) {
+    console.error('[Returnables Pickup Error]:', err?.message || err);
+    return false;
+  }
 }
 
 async function geocodeAddressWithGoogle(config, addressString) {
@@ -637,9 +745,14 @@ async function resolveCoordinates(config, memoryCache, rawLocationOrSite, airtab
   let siteName = null;
 
   if (typeof rawLocationOrSite === 'object' && rawLocationOrSite !== null) {
+    // Never bind field crew check-ins to EXECUTIVE / OPERATIONAL yard records (e.g., Factory)
+    if (isOperationalOrExecutiveSite(rawLocationOrSite)) {
+      return null;
+    }
+
     const fields = rawLocationOrSite.fields || rawLocationOrSite;
     siteId = rawLocationOrSite.id || autoPersistSiteId;
-    siteName = fields['Site Name'] || null;
+    siteName = fields['Site Name'] ? String(fields['Site Name']).trim() : null;
 
     const siteLocationKey = Object.keys(fields).find(
       k => k.trim().toLowerCase() === 'site location'
@@ -700,7 +813,9 @@ async function resolveCoordinates(config, memoryCache, rawLocationOrSite, airtab
 
 function buildMultiCourtPrompt(candidates = [], radiusMeters = 800) {
   try {
-    const safeCandidates = Array.isArray(candidates) ? candidates.filter(Boolean) : [];
+    const safeCandidates = Array.isArray(candidates)
+      ? candidates.filter(s => s && !isOperationalOrExecutiveSite(s))
+      : [];
     if (safeCandidates.length === 0) {
       return `No courts found within ${radiusMeters}m. Reply with the exact court name or drop a WhatsApp location pin on-site.`;
     }
@@ -795,13 +910,15 @@ async function bindSiteContext(config, site, worker, callerIdentity, dispatchTar
     ? `🛠️ *Mode:* Maintenance`
     : `📊 *Gate Status:* ${site.fields['Current Gate'] || 'Active'}`;
 
+  const environmentLine = indoor ? `\n🏢 *Environment:* Indoor Climate-Controlled (Weather Holds Bypassed)` : '';
+
   let checkinCard = `📍 *TITAN OS | SITE CONTEXT BOUND*\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `🏟️ *Court:* ${site.fields['Site Name']}\n` +
+    `🏟️ *Court:* ${String(site.fields['Site Name'] || '').trim()}\n` +
     `👤 *Technician:* ${workerName}\n` +
     `📏 *Distance:* ${Math.round(distanceMeters)}m from court pin\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `${statusLine}\n` +
+    `${statusLine}${environmentLine}\n` +
     (arrivalWeather ? `\n🌤️ *Site Telemetry:*\n${arrivalWeather}\n` : '') +
     `\n👉 Ready for pre-work sweep, punch list updates, or supply requests.`;
 
@@ -838,14 +955,14 @@ function updateSessionContext(fromPhone, update) {
 // ====================================================================
 
 async function triageSpokenOrTextNLP(config, rawInput, activeSitesList, isAudio = false, audioItems = [], fromPhone, boundSite = null) {
-  const siteListStr = activeSitesList.join(', ');
-  const boundSiteName = boundSite ? (boundSite.fields?.['Site Name'] || 'Bound Site') : 'None Bound';
+  const siteListStr = activeSitesList.map(s => String(s || '').trim()).join(', ');
+  const boundSiteName = boundSite ? String(boundSite.fields?.['Site Name'] || 'Bound Site').trim() : 'None Bound';
   const boundSiteMode = boundSite ? (boundSite.fields?.['Workflow Mode'] || 'UNKNOWN') : 'NONE';
   const now = new Date();
   const currentIsoDate = now.toISOString().split('T')[0];
   const currentDayOfWeek = now.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'America/New_York' });
 
-  const intentPrompt = `You are the Titan OS Ambient Intelligence Scribe. Classify the intent of the message.
+  const intentPrompt = `You are the Titan OS Ambient Intelligence Scribe. Classify the intent of the message (supports English, Spanish, Punjabi, Hindi, and multilingual voice notes).
 Current Date: ${currentIsoDate} (${currentDayOfWeek})
 Active Registry: [${siteListStr}]
 Currently Bound Site: ${boundSiteName}
@@ -855,25 +972,29 @@ Input: "${typeof rawInput === 'string' ? rawInput : 'Spoken Voice Memo'}"
 
 Respond STRICTLY with JSON:
 {
-  "intent": "CREATE_MAINTENANCE_TICKET|CREATE_ESTIMATE|CONVERT_ESTIMATE|CREATE_INVOICE|CHANGE_ORDER|AR_LOOKUP|ORACLE_QUERY|INVENTORY_QUERY|INVENTORY_UPDATE|EQUIPMENT_QUERY|EQUIPMENT_UPDATE|READINESS_QUERY|NAVIGATION_QUERY|COURT_SPECS_QUERY|DYNAMIC_SITE_UPDATE|LOGISTICS_DISPATCH|LEDGER_QUERY|UNKNOWN",
+  "intent": "CREATE_MAINTENANCE_TICKET|CREATE_ESTIMATE|CONVERT_ESTIMATE|CREATE_INVOICE|CHANGE_ORDER|AR_LOOKUP|ORACLE_QUERY|INVENTORY_QUERY|INVENTORY_UPDATE|EQUIPMENT_QUERY|EQUIPMENT_UPDATE|RETURNABLES_QUERY|RETURNABLES_PICKUP|READINESS_QUERY|NAVIGATION_QUERY|COURT_SPECS_QUERY|DYNAMIC_SITE_UPDATE|LOGISTICS_DISPATCH|LEDGER_QUERY|UNKNOWN",
   "referenced_site_name": "string (extract the exact site name or street address if explicitly mentioned, else null)",
   "scheduled_date": "YYYY-MM-DD or null (resolve relative dates like 'this coming Wednesday', 'tomorrow', or 'next Monday' using Current Date)",
   "qbo_customer_name": "string (extract the client name if mentioned for finance)",
   "transcript_en": "string (the english translation of the text or audio)",
-  "structured_payload": {"item": "string (for LOGISTICS_DISPATCH or CREATE_MAINTENANCE_TICKET: what is missing, needed, or the maintenance scope)"}
+  "structured_payload": {}
 }
 
 Rules:
 - If the user sends a command without explicit update data, DO NOT extract null values inside structured_payload. Return an empty JSON object {} for structured_payload.
+- A-FRAMES & STEEL CRATES ("Be Water" Returnables):
+  1. Querying Returnables: If the user asks where the A-frames or steel crates are across sites (e.g., "Where are my A-frames?", "Which courts still have crates or A-frames?", "Did we leave any A-frames at finished sites?"), classify as LEDGER_QUERY (and set structured_payload to {"returnables_lookup": true}).
+  2. Picking Up / Dropping Off Returnables at a Court: If the user says they are picking up, retrieving, or taking A-frames and/or steel crates back to the factory/yard (e.g., "Picking up A-frames and taking back to factory", "Grabbed the crates and A-frame from Courtside 1"), classify as DYNAMIC_SITE_UPDATE, extract referenced_site_name if mentioned (else null to use Currently Bound Site), and set structured_payload to {"A-Frames On Site": "No", "Steel Crates On Site": "No", "A-Frames Retrieved": true} (or only the specific item if they explicitly say ONLY crates or ONLY A-frame). If they explicitly report leaving an A-frame or crate on site, set "Yes".
 - CREATE_MAINTENANCE_TICKET:
-  1. Explicit Scheduling: If the user asks to create, log, or schedule a maintenance ticket, service ticket, or daily assignment for court maintenance or repair (e.g., "Can you create a daily assignment for a maintenance ticket at T10 Court 4 for this coming Wednesday for a glass replacement", "Schedule maintenance at RCOR for turf seam grooming"), MUST classify as CREATE_MAINTENANCE_TICKET. Extract the explicit site into referenced_site_name, resolve any date into scheduled_date (YYYY-MM-DD), and put the maintenance scope into structured_payload.item.
-  2. On-Site Natural Narration ("Be Water"): If Currently Bound Site Mode is "MAINTENANCE" and the technician speaks or texts naturally about arriving on-site, starting a shift, or performing maintenance work on the court (e.g., "Hey, I'm on site, we're re-seaming the turf and tightening the net", "Here at Court 2, brushing sand and checking the glass"), MUST classify as CREATE_MAINTENANCE_TICKET. Leave referenced_site_name null unless another site is explicitly named, set scheduled_date to "${currentIsoDate}", and put the described work scope into structured_payload.item.
-  - DO NOT classify maintenance tickets or on-site maintenance narration as LOGISTICS_DISPATCH.
-- LOGISTICS_DISPATCH: Only classify as LOGISTICS_DISPATCH when field crew actively need urgent parts/materials delivered to a build site or report a fabrication/production mismatch on an active install (e.g., "We need two bags of sand", "You sent two right entrances, pick up the right and bring a left entrance", "The tabs are in the wrong place", "Missing an entrance plate", "Missing a piece of steel").
+  1. Explicit Scheduling: If the user asks to create, log, or schedule a maintenance ticket, service ticket, or daily assignment for court maintenance or repair (e.g., "Can you create a daily assignment for a maintenance ticket at T10 Court 4 for this coming Wednesday for a glass replacement", "Schedule maintenance at RCOR for turf seam grooming"), MUST classify as CREATE_MAINTENANCE_TICKET. Extract the explicit site into referenced_site_name, resolve any date into scheduled_date (YYYY-MM-DD), and put {"item": "maintenance scope"} into structured_payload.
+  2. On-Site Natural Narration ("Be Water"): If Currently Bound Site Mode is "MAINTENANCE" and the technician speaks or texts naturally about arriving on-site, starting a shift, or performing maintenance work on the court (e.g., "Hey, I'm on site, we're re-seaming the turf and tightening the net", "Here at Court 2, brushing sand and checking the glass"), MUST classify as CREATE_MAINTENANCE_TICKET. Leave referenced_site_name null unless another site is explicitly named, set scheduled_date to "${currentIsoDate}", and put {"item": "described work scope"} into structured_payload.
+  - DO NOT classify maintenance tickets, A-frame pickups, or on-site maintenance narration as LOGISTICS_DISPATCH.
+- LOGISTICS_DISPATCH: Only classify as LOGISTICS_DISPATCH when field crew actively need urgent parts/materials delivered to a build site or report a fabrication/production mismatch on an active install (e.g., "We need two bags of sand", "You sent two right entrances, pick up the right and bring a left entrance", "The tabs are in the wrong place", "Missing an entrance plate", "Missing a piece of steel"). Put {"item": "what is needed"} in structured_payload.
 - COURT_SPECS_QUERY: If the user asks about a specific site's court details, configuration, specifications, lights, turf color, steel color, glass, manufacturer, gate, status, or address (e.g., "Can I have the court details for 10 Highland Road", "Does Wise have lights?", "What turf does RCOR have?"), classify as COURT_SPECS_QUERY and extract the site name or street address into referenced_site_name.
 - NAVIGATION_QUERY: If the user asks for directions, a map, pin, or address to drive to a site (e.g., "Can I have directions to Padel Park"), classify as NAVIGATION_QUERY.
-- LEDGER_QUERY: If the user asks analytical questions across the fleet or database (e.g., "How many courts are scheduled?", "What is our capacity?"), classify as LEDGER_QUERY.
-- DYNAMIC_SITE_UPDATE: If the user asks to update site fields or set maintenance subscribers (e.g., "Set maintenance subscribers for Padel Park to 416-555-1234"), classify as DYNAMIC_SITE_UPDATE.
+- LEDGER_QUERY: If the user asks analytical questions across the fleet or database (e.g., "How many courts are scheduled?", "What is our capacity?", "Where are my A-frames?"), classify as LEDGER_QUERY.
+- DYNAMIC_SITE_UPDATE: If the user asks to update site fields, set maintenance subscribers, or update A-Frames/Steel Crates status on a site, classify as DYNAMIC_SITE_UPDATE.
+- EQUIPMENT_QUERY / EQUIPMENT_UPDATE: For serialized fleet trailers, glass movers, and forklifts (NOT A-frames or steel crates).
 - INVENTORY_QUERY / INVENTORY_UPDATE: If the user asks for their inventory list, checks stock levels, or reports yard counts/usage (e.g., "Can I have my inventory list?", "We have 14 panes of glass and 6 rolls of blue turf", "Used 4 tubs of turf adhesive").
 - READINESS_QUERY: Only classify as READINESS_QUERY if they explicitly ask if a site is ready to mobilize or build.`;
 
@@ -937,10 +1058,10 @@ Gate 6: Non-Gating Structural Silicone Application (Verify application of non-ga
 Gate 7: Artificial Turf Unrolling, Seaming & Adhesion (Turf arrives in 3 pre-lined rolls. Verify turf is laid, cut cleanly around the perimeter, and seams are joined with minimal visual gaps. Credit photos showing seam tape and adhesive applied as valid progress for this gate).
 Gate 8: Silica Sand Infill Application & Grooming (Verify silica sand is visibly present and evenly brushed across the turf. Flag any unbrushed swirls, heavy clumps, or isolated mounds of sand as blockers, as this indicates improper pouring or spreading without final brushing).
 Gate 9: Center Net Posts & Tensioned Net Assembly (Verify the physical presence of two center posts and the net strung tightly between them without excessive sagging. Ensure safety padding is visibly installed around both posts).
-Gate 10: Worksite Stewardship & Debris Mitigation (Verify general site cleanliness. Ensure construction debris, packaging, cardboard, tools, buckets, or brooms are actively managed. CRITICAL CONTEXT: Account for external trades or shared site environments; focus on maintaining an orderly, safe footprint directly attributable to the padel installation crew without unfairly penalizing shared trade congestion).
+Gate 10: Worksite Stewardship & Debris Mitigation (FINAL COMPLETION STAGE: Verify site cleanliness once the court build is nearing completion. CRITICAL ACTIVE-BUILD RULE: During early and mid-construction stages—Gates 0 through 7—staged crates, A-frames, cardboard, ladders, and active tools are normal construction workflow and MUST NOT be listed in "blockers_detected" as a Gate 10 failure; simply set "cleanliness_passed": false quietly until the court is finished and cleared for play).
 
 CRITICAL RULES:
-1. ADDITIVE INGESTION: Credit every gate clearly supported by visual evidence. Never punish missing angles; list unverified gates as pending adjustments.
+1. ADDITIVE INGESTION: Credit every gate clearly supported by visual evidence. Never punish missing angles or normal active-build staging during Gates 0–7. Only flag genuine physical defects, hazards, or quality issues in "blockers_detected".
 2. GATE 0 CONDITIONAL REQUIREMENT: Gate 0 must be rigorously verified before higher structural gates are credited.
 3. VISUAL TRUTH OVERRIDES AUDIO: If the provided captions or audio claim the court is clean, finished, or ready, you MUST ignore those claims and rely STRICTLY on the visual pixel evidence. Do not let user dictation override visual reality.
 4. NO HALLUCINATION: There are exactly 11 gates (0 through 10). DO NOT output gates 11, 12, or higher under any circumstances.
@@ -951,7 +1072,7 @@ CRITICAL RULES:
   "verified_gates": [number] (ONLY integers between 0 and 10),
   "cleanliness_passed": boolean,
   "best_frame_timestamp_sec": number (seconds into video for best still photo, default 1),
-  "blockers_detected": ["string"],
+  "blockers_detected": ["string (ONLY genuine defects/hazards; NEVER scold for staged tools/packaging during Gates 0-7)"],
   "field_observations": "string (concise material/hardware/friction notes for Dark Matter log)",
   "summary": "string (concise, encouraging 2-sentence field summary describing the specific milestone achieved in target language)"
 }`;
@@ -977,14 +1098,21 @@ Return STRICTLY JSON:
   "summary": "string (concise, professional 2-sentence maintenance update in target language using 'maintenance' rather than 'repair')"
 }`;
 
-async function translateSummaryToEnglishForClient(config, text) {
+async function translateSummaryToEnglishForClient(config, text, workerLang = 'English') {
   const raw = String(text || '').trim();
   if (!raw || !config?.gemini?.apiKey) return raw;
-  const looksSpanish = /[¡¿áéíóúñü]/i.test(raw) || /\b(el|la|los|las|está|están|pista|jaula|vidrio|luces|progreso|trabajo|instalación|completado|pendiente|con|para|del|por|sin|sobre|equipo|material|cancha|malla|césped|base)\b/i.test(raw);
-  if (!looksSpanish) return raw;
+
+  const langNorm = String(workerLang || 'english').trim().toLowerCase();
+  const hasNonAsciiScript = /[^\x00-\x7F]/.test(raw); // Catches Gurmukhi (Punjabi), Devanagari (Hindi), Spanish accents, etc.
+  const looksNonEnglish =
+    (langNorm && !langNorm.startsWith('en')) ||
+    hasNonAsciiScript ||
+    /\b(el|la|los|las|está|están|pista|jaula|vidrio|luces|progreso|trabajo|instalación|completado|pendiente|cancha|malla|césped)\b/i.test(raw);
+
+  if (!looksNonEnglish) return raw;
 
   try {
-    const prompt = `Translate the following padel court update into clear, warm, professional English for an executive client notification. Preserve technical accuracy and output ONLY the translated English text:\n\n${raw}`;
+    const prompt = `Translate the following padel court update into clear, warm, professional English for an executive client notification (if already in fluent English, return it unchanged). Preserve technical accuracy and output ONLY the English text:\n\n${raw}`;
     const res = await fetchWithExponentialBackoff(`${config.gemini.endpoint}?key=${config.gemini.apiKey}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1162,12 +1290,12 @@ async function inspectBlindVisualGroundTruth(config, mediaItem, batchText, dispa
   if (!mediaPart) return { is_padel_court: true, detected_scene: 'Bypassed on missing media part' };
 
   const payload = {
-    system_instruction: { parts: [{ text: `Classify the physical environment. Is this a padel court? (CRITICAL: A bare concrete foundation slab, earthworks, or pre-existing tennis court being prepped for construction MUST be classified as a valid padel court environment for Gate 1). Output JSON {"is_padel_court": boolean, "detected_scene": string}` }] },
+    system_instruction: { parts: [{ text: `Classify the physical environment. Is this a padel court? (CRITICAL: A bare concrete foundation slab, indoor warehouse slab, earthworks, crated court freight, or pre-existing tennis court being prepped for construction MUST be classified as a valid padel court environment for Gate 0/1). Output JSON {"is_padel_court": boolean, "detected_scene": string}` }] },
     contents: [
       {
         parts: [
           mediaPart,
-          { text: "Examine ONLY visual frames. Disregard any audio. Is this physically inside or at the apron of a padel court? Remember, a plain concrete foundation is a valid padel court environment for Gate 1." }
+          { text: "Examine ONLY visual frames. Disregard any audio. Is this physically inside or at the apron of a padel court or active padel court build zone? Remember, plain concrete slabs and offloaded court crates are valid padel court environments for Gate 0 and Gate 1." }
         ]
       }
     ],
@@ -1233,6 +1361,7 @@ async function evaluateCourtMediaBatch(config, items, cumulativeContext, mainten
             `Workflow Mode: ${cumulativeContext.workflowMode}. ` +
             `Site Status: ${cumulativeContext.siteStatus}. ` +
             `Manufacturer: ${cumulativeContext.manufacturer || 'Bounce Padel'}. ` +
+            `Model Type: ${cumulativeContext.modelType || 'Standard'}. ` +
             `Lights: ${cumulativeContext.hasLights || 'Unknown'}. ` +
             `Target language for the output receipt card: ${cumulativeContext.workerLanguage}. ` +
             `Captions provided: "${cumulativeContext.captions || 'None'}"`
@@ -1323,11 +1452,12 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
   }
 
   try {
-    const siteName = site.fields['Site Name'] || 'Active Court';
+    const siteName = String(site.fields['Site Name'] || 'Active Court').trim();
     const workflowMode = site.fields['Workflow Mode'] || 'INSTALLATION';
     const siteStatus = site.fields['Site Status'] || 'ACTIVE';
     const hasLights = site.fields['Lights'] || site.fields['Light'] || 'Unknown';
     const manufacturer = site.fields['Manufacturer'] || 'Bounce Padel';
+    const modelType = site.fields['Model Type'] || 'Standard';
 
     // Stage 1: Blind Visual Ground-Truth Verification (Cold Inspection)
     const firstVisual = items.find(i => i.type === 'image' || i.type === 'video');
@@ -1350,6 +1480,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       siteStatus,
       hasLights,
       manufacturer,
+      modelType,
       workerLanguage: workerLang,
       captions: combinedCaptions
     });
@@ -1380,6 +1511,16 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       verifiedGates = verifiedGates.filter(g => g !== 10);
     }
     const highestGate = verifiedGates.length > 0 ? Math.max(...verifiedGates) : (audit.highest_gate || 0);
+
+    // Filter out premature Gate 10 debris nagging during early/mid construction (Gates 0-7)
+    const filteredBlockers = Array.isArray(audit.blockers_detected)
+      ? audit.blockers_detected.filter(b => {
+          if (workflowMode === 'INSTALLATION' && highestGate < 8) {
+            return !/gate\s*10|scattered.*tools|construction\s*debris|packaging/i.test(String(b || ''));
+          }
+          return true;
+        })
+      : [];
 
     // Core Structural Gates Required for a complete court (Gates 1 through 9)
     const coreGates = [1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -1439,7 +1580,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       ? (audit.cleanliness_passed ? 'Maintenance Complete' : 'Maintenance in Progress')
       : (canonicalProgress ? canonicalProgress.currentGateLabel : `${latestMilestoneTitle} (${verifiedGates.length}/11 Verified)`);
 
-    // Stage 3: Ledger Mutation (Sites & Reports 2) + Time-Slice Stamps + Auto-Transition to Maintenance Mode
+    // Stage 3: Ledger Mutation (Sites & Reports 2) + Time-Slice Stamps + Autonomous Returnables Auto-Seed
     const auditNote = `[FORENSIC SWEEP] ${workerName}: ${gateLabel}. ${audit.summary || ''}${validLinks.length > 0 ? `\nVault: ${validLinks.join(', ')}` : ''}`;
 
     const sitePatch = {
@@ -1453,11 +1594,22 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       sitePatch['Latest Video Link'] = primarySiteMediaUrl;
     }
 
-    // Autonomous Build Time-Slice Stamps (Install Started -> Install Completed)
+    // Autonomous Build Time-Slice Stamps + "Be Water" First Check-In Returnables Seeding (A-Frames & Steel Crates)
     if (workflowMode === 'INSTALLATION') {
       if (!site.fields['Install Started'] && verifiedGates.some(g => g >= 1)) {
         sitePatch['Install Started'] = new Date().toISOString();
       }
+
+      // Auto-seed A-Frames On Site & Steel Crates On Site = 'Yes' on first verified installation sweep
+      if (verifiedGates.length > 0 && !site.fields['A-Frames Retrieved']) {
+        if (!site.fields['A-Frames On Site']) {
+          sitePatch['A-Frames On Site'] = 'Yes';
+        }
+        if (!site.fields['Steel Crates On Site']) {
+          sitePatch['Steel Crates On Site'] = 'Yes';
+        }
+      }
+
       if (isInstallationComplete) {
         sitePatch['Current Gate'] = gateLabel;
         sitePatch['Workflow Mode'] = 'MAINTENANCE';
@@ -1515,7 +1667,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 
     const reportPatch = {
       'Workflow Mode': isInstallationComplete ? 'MAINTENANCE' : workflowMode,
-      'Action Items': (audit.blockers_detected && audit.blockers_detected.length > 0) ? audit.blockers_detected.join('; ') : 'None',
+      'Action Items': filteredBlockers.length > 0 ? filteredBlockers.join('; ') : 'None',
       'Last Note': auditNote,
       'Site': [site.id]
     };
@@ -1545,12 +1697,19 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
     }
 
     // Stage 5: Asymmetric Stakeholder Output (Field Card + English Joy Cannon with Spliced Image)
-    const blockersBlock = (audit.blockers_detected && audit.blockers_detected.length > 0)
-      ? `\n⚠️ *Pending Adjustments:*\n${audit.blockers_detected.map(b => `• ${b}`).join('\n')}\n`
+    const blockersBlock = filteredBlockers.length > 0
+      ? `\n⚠️ *Pending Adjustments:*\n${filteredBlockers.map(b => `• ${b}`).join('\n')}\n`
       : '';
-    const cleanWarning = (audit.cleanliness_passed === false)
+
+    // Only surface Final Cleanup Pending during late-stage installation (Gate 8+) or active Maintenance
+    const showCleanWarning =
+      audit.cleanliness_passed === false &&
+      (workflowMode === 'MAINTENANCE' || highestGate >= 8);
+
+    const cleanWarning = showCleanWarning
       ? `\n🧹 *Final Cleanup Pending:* Tools, cords, or materials still visible on court.\n`
       : '';
+
     const completionNotice = isInstallationComplete
       ? `\n🔄 *Lifecycle Transition:* Court automatically flipped to *Maintenance Mode*.\n`
       : '';
@@ -1589,7 +1748,8 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       if (subscriberPhones) {
         const englishJoySummary = await translateSummaryToEnglishForClient(
           config,
-          audit.summary || 'Construction progressing on schedule.'
+          audit.summary || 'Construction progressing on schedule.',
+          workerLang
         );
         const templateVars = {
           projectName: siteName,
@@ -1623,7 +1783,8 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
           config,
           audit.summary || (maintenanceTransition === 'COMPLETED'
             ? 'Scheduled court maintenance is complete and the court is ready for play.'
-            : 'Our team is on-site and court maintenance is now in progress.')
+            : 'Our team is on-site and court maintenance is now in progress.'),
+          workerLang
         );
 
         const templateVars = {
@@ -1643,63 +1804,101 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 }
 
 // ====================================================================
-// 7. INBOUND EMAIL WEBHOOK & SEMANTIC AI GATEKEEPER
+// 7. INBOUND EMAIL WEBHOOK & CONTEXT-RICH SEMANTIC AI GATEKEEPER
 // ====================================================================
 
 async function handleInboundEmail(config, emailPayload, getCachedContacts) {
   try {
     const extractEmails = (str) => {
       const matches = String(str || '').match(/([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/gi);
-      return matches ? matches.map(e => e.toLowerCase().trim()) : [];
+      return matches ? matches.map((e) => e.toLowerCase().trim()) : [];
     };
 
-    const senderEmails = extractEmails(emailPayload.from);
-
+    const senderEmails = extractEmails(emailPayload?.from);
     if (senderEmails.length === 0) {
       console.warn('[Email Handler] No valid sender emails extracted.');
       return;
     }
 
-    const contacts = await getCachedContacts();
-    const knownNames = [];
+    let contacts = [];
+    if (typeof getCachedContacts === 'function') {
+      try {
+        contacts = (await getCachedContacts()) || [];
+      } catch (contactErr) {
+        console.warn('[Email Handler] Contact cache lookup failed, proceeding without contact match:', contactErr.message);
+      }
+    }
 
-    senderEmails.forEach(senderEmail => {
-      const contact = contacts.find(c => {
-        const contactEmail = String(c.fields['Email'] || '').toLowerCase().trim();
+    const knownNames = [];
+    senderEmails.forEach((senderEmail) => {
+      const contact = contacts.find((c) => {
+        const contactEmail = String(c?.fields?.['Email'] || '').toLowerCase().trim();
         return contactEmail === senderEmail;
       });
-
       if (contact) {
         knownNames.push(contact.fields['Full Name'] || contact.fields['First Name'] || senderEmail);
       }
     });
 
-    const targetPhones = [config.meta.targetVerifiedPhone];
+    const targetPhones = [config?.meta?.targetVerifiedPhone].filter(Boolean);
+    if (targetPhones.length === 0) {
+      console.warn('[Email Handler] Aborted: config.meta.targetVerifiedPhone is not configured.');
+      return;
+    }
 
-    const bodyText = String(emailPayload.text || emailPayload.html || '').substring(0, 4000);
+    // Extract clean readable text (strip HTML if falling back to html, and trim quoted reply chains)
+    const rawPlain = String(emailPayload?.text || '').trim();
+    const rawHtml = String(emailPayload?.html || '')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/p>/gi, '\n')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .trim();
+
+    const fullBodyText = (rawPlain || rawHtml).substring(0, 4000);
+
+    const latestReplyOnly = fullBodyText
+      .split(/\nOn\s.+wrote:\s*\n|\n-{2,}\s*Original Message\s*-{2,}|\nFrom:\s.+\nSent:\s/i)[0]
+      .replace(/\r/g, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+
+    const cleanExcerpt = (latestReplyOnly || fullBodyText)
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 280);
+
+    const subjectLine = String(emailPayload?.subject || '(No Subject)').trim();
+
     const triagePrompt = `You are the Commercial Triage Gatekeeper for Bounce Padel.
 Classify this inbound email and determine if it requires immediate executive attention on WhatsApp.
 
-From: ${emailPayload.from}
-Subject: "${emailPayload.subject}"
+From: ${emailPayload?.from}
+Subject: "${subjectLine}"
 Body:
 """
-${bodyText}
+${fullBodyText}
 """
 
 Categories:
 - COMMERCIAL_LEAD: New padel court inquiry, pricing request, RFP, club build, or turf/canopy quote.
 - MAINTENANCE_REQUEST: Court maintenance, glass replacement, turf grooming, lighting issue, or warranty service.
 - PARTNER_INTRO: Warm introduction, general contractor, architect, or strategic partner outreach.
-- ACTIVE_PROJECT: Direct client, supplier, or logistics coordination on an active build.
-- NOISE_SPAM_RECEIPT: Newsletters, automated billing/SaaS receipts, cold marketing/SEO spam, calendar auto-replies, or internal system notifications.
+- ACTIVE_PROJECT: Direct client, landlord, or site logistics coordination on an active padel court build or scheduled site visit.
+- NOISE_SPAM_RECEIPT: Newsletters, billing/SaaS receipts, cold marketing/SEO spam, general legal/immigration/HR/accounting admin unrelated to a court build, or routine automated notifications.
 
 Return STRICTLY JSON:
 {
   "category": "COMMERCIAL_LEAD|MAINTENANCE_REQUEST|PARTNER_INTRO|ACTIVE_PROJECT|NOISE_SPAM_RECEIPT",
   "is_critical": boolean (true ONLY for the first 4 categories; false for NOISE_SPAM_RECEIPT),
-  "reason": "1-sentence summary of why it was classified this way",
-  "draft_reply": "If is_critical is true, draft a warm, concise reply from Bob Burk (no subject line, sign off simply as 'Best regards, Bob Burk', mention availability via call/text/WhatsApp at 437-928-7172 if relevant). If false, return empty string."
+  "reason": "1 concise sentence summarizing the core ask or update",
+  "message_digest": "1-2 sentence verbatim-style summary of what the sender actually said in the email body so the executive has full context",
+  "draft_reply": "If is_critical is true, draft a warm, concise reply from Bob Burk (no subject line, sign off simply as 'Best regards, Bob Burk', mention availability via call/text/WhatsApp at 437-928-7172 if relevant). Keep under 320 characters. If false, return empty string."
 }`;
 
     const res = await fetchWithExponentialBackoff(`${config.gemini.endpoint}?key=${config.gemini.apiKey}`, {
@@ -1730,7 +1929,7 @@ Return STRICTLY JSON:
     }
 
     if (!triage.is_critical || triage.category === 'NOISE_SPAM_RECEIPT') {
-      console.log(`[Email Gatekeeper] 🛡️ Filtered non-critical email (${triage.category}): "${emailPayload.subject}" — ${triage.reason}`);
+      console.log(`[Email Gatekeeper] 🛡️ Filtered non-critical email (${triage.category}): "${subjectLine}" — ${triage.reason}`);
       return;
     }
 
@@ -1745,15 +1944,22 @@ Return STRICTLY JSON:
     const senderDisplay = knownNames.length > 0 ? `${knownNames[0]} (${senderEmails[0]})` : senderEmails[0];
     console.log(`[Email Gatekeeper] ✅ Routing ${triage.category} to HQ (${targetPhones.join(', ')})`);
 
-    const formattedDispatch = `📬 *TITAN OS | INBOUND EMAIL*\n` +
-                              `━━━━━━━━━━━━━━━━━━━━\n` +
-                              `*${badge}*\n` +
-                              `👤 *From:* ${senderDisplay}\n` +
-                              `📌 *Subject:* ${emailPayload.subject}\n` +
-                              `⚡ *Signal:* ${triage.reason}\n` +
-                              `━━━━━━━━━━━━━━━━━━━━\n` +
-                              `*Suggested Draft:*\n\n` +
-                              `${(triage.draft_reply || '').trim()}`;
+    const contextBlock = cleanExcerpt
+      ? `💬 *Message:* "${cleanExcerpt}${cleanExcerpt.length >= 280 ? '...' : ''}"`
+      : `💬 *Context:* ${triage.message_digest || triage.reason}`;
+
+    const draftText = String(triage.draft_reply || '').trim().slice(0, 360);
+
+    const formattedDispatch =
+      `📬 *TITAN OS | INBOUND EMAIL*\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n` +
+      `*${badge}*\n` +
+      `👤 *From:* ${senderDisplay}\n` +
+      `📌 *Subject:* ${subjectLine.slice(0, 90)}\n` +
+      `${contextBlock}\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n` +
+      `*Suggested Draft:*\n\n` +
+      `${draftText}`;
 
     const buttons = [{ id: `DRAFT_REPLY_${senderEmails[0]}`, title: 'Draft Reply' }];
 
@@ -1768,7 +1974,7 @@ Return STRICTLY JSON:
           'Assignment Type': triage.category === 'MAINTENANCE_REQUEST' ? 'Service' : 'Sales',
           'Status': 'Open',
           'Priority': 'High',
-          'Notes': `[${triage.category} - EMAIL] Follow up required with ${senderDisplay}.\n\nSubject: ${emailPayload.subject}\n\n${bodyText.slice(0, 500)}...`
+          'Notes': `[${triage.category} - EMAIL] Follow up required with ${senderDisplay}.\n\nSubject: ${subjectLine}\n\n${(latestReplyOnly || fullBodyText).slice(0, 500)}`
         };
 
         if (typeof config.airtableWriteWithAutoDrop === 'function') {
@@ -1776,14 +1982,14 @@ Return STRICTLY JSON:
           console.log(`[Email Handler] Autonomous ${assignmentFields['Assignment Type']} Assignment created for ${senderEmails[0]}.`);
         } else if (config.airtable?.apiKey && config.airtable?.baseId) {
           const writeUrl = `${config.airtable.endpoint || 'https://api.airtable.com/v0'}/${config.airtable.baseId}/Daily%20Assignments`;
-          await fetch(writeUrl, {
+          await fetchWithExponentialBackoff(writeUrl, {
             method: 'POST',
             headers: {
               'Authorization': `Bearer ${config.airtable.apiKey}`,
               'Content-Type': 'application/json'
             },
             body: JSON.stringify({ fields: assignmentFields })
-          });
+          }, 2);
           console.log(`[Email Handler] Autonomous ${assignmentFields['Assignment Type']} Assignment created for ${senderEmails[0]}.`);
         }
       } catch (assignErr) {
@@ -1806,15 +2012,18 @@ function normalizeSitePayload(rawPayload, cachedSiteRecord) {
 
   const normalized = {};
   const knownKeys = [...new Set([
-    ...Object.keys(cachedSiteRecord.fields || {}),
-    'Maintenance Subscribers'
+    ...Object.keys(cachedSiteRecord?.fields || {}),
+    'Maintenance Subscribers',
+    'A-Frames On Site',
+    'Steel Crates On Site',
+    'A-Frames Retrieved'
   ])];
 
   for (let [key, value] of Object.entries(rawPayload)) {
     let actualKey = knownKeys.find(k => k.toLowerCase() === key.toLowerCase());
 
     if (!actualKey) {
-      const keyParts = key.toLowerCase().split(/[_\s]+/);
+      const keyParts = key.toLowerCase().split(/[_\s-]+/);
       actualKey = knownKeys.find(k => {
         const kLower = k.toLowerCase();
         return keyParts.every(part => part.length > 2 && kLower.includes(part));
@@ -1823,6 +2032,17 @@ function normalizeSitePayload(rawPayload, cachedSiteRecord) {
 
     if (!actualKey) {
       console.warn(`[Schema Normalizer] Dropping unknown field: "${key}"`);
+      continue;
+    }
+
+    // Checkbox field handling ('A-Frames Retrieved' is a boolean checkbox in Airtable)
+    if (actualKey === 'A-Frames Retrieved') {
+      if (typeof value === 'boolean') {
+        normalized[actualKey] = value;
+      } else {
+        const vLower = String(value || '').trim().toLowerCase();
+        normalized[actualKey] = (vLower === 'true' || vLower === 'yes' || vLower === '1' || vLower === 'checked');
+      }
       continue;
     }
 
@@ -1856,6 +2076,9 @@ module.exports = {
   sendWhatsAppButtons,
   fanOutToSubscribers,
   isIndoorSite,
+  isOperationalOrExecutiveSite,
+  buildReturnablesTrackerCard,
+  executeReturnablesPickup,
   resolveCoordinates,
   haversineDistanceKm,
   buildMultiCourtPrompt,
