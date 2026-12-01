@@ -1,12 +1,12 @@
 /**
-- TITAN OS V6.1.3 — SUPPLY CHAIN & LOGISTICS ORCHESTRATOR
-- Module: inventory.js
-- Purpose: Full-Ledger (Unclipped 172+ SKU) AI Extraction, Multi-SKU Inventory
--          Batching (SET / DEDUCT / RESTOCK), Multi-Asset Equipment Relocation
--          Batching (with Last Updated By), Category/Keyword FILTER Queries,
--          Actionable Low-Stock Snapshot, Auto-Reorder Dark Matter Escalation,
--          Idempotent Milestone BOM Depletion (Gates 2 Steel, 5 Glass, 7 Turf),
--          Multi-Page Airtable Pagination, 422 Auto-Healer, and Polymorphic Dispatch.
+ * TITAN OS V6.1.3 — SUPPLY CHAIN & LOGISTICS ORCHESTRATOR
+ * Module: inventory.js
+ * Purpose: Full-Ledger (Unclipped 172+ SKU) AI Extraction, Multi-SKU Inventory
+ *          Batching (SET / DEDUCT / RESTOCK), Multi-Asset Equipment Relocation
+ *          Batching (with Last Updated By), Category/Keyword FILTER Queries,
+ *          Actionable Low-Stock Snapshot, Auto-Reorder Dark Matter Escalation,
+ *          Idempotent Milestone BOM Depletion (Gates 2 Steel, 5 Glass, 7 Turf),
+ *          Multi-Page Airtable Pagination, 422 Auto-Healer, and Polymorphic Dispatch.
  */
 
 if (typeof fetch === 'undefined') {
@@ -155,12 +155,20 @@ async function writeAirtableLogistics(config, tableName, recordId, fields) {
   const baseId = config?.airtable?.baseId || process.env.AIRTABLE_BASE_ID || 'apppNFEBAt2iQLVEP';
   const apiKey = config?.airtable?.apiKey || process.env.AIRTABLE_API_KEY || process.env.AIRTABLE_PERSONAL_ACCESS_TOKEN;
 
+  if (!apiKey || !recordId) {
+    console.error(`[Logistics Write Error on ${tableName}]: Missing Airtable API key or recordId (${recordId}).`);
+    return null;
+  }
+
   const url = `${endpoint}/${baseId}/${encodeURIComponent(tableName)}/${recordId}`;
-  let currentPayload = { fields: { ...fields } };
+  let currentPayload = { fields: { ...(fields || {}) } };
 
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
-      if (Object.keys(currentPayload.fields).length === 0) return null;
+      if (Object.keys(currentPayload.fields).length === 0) {
+        console.warn(`[Logistics Write on ${tableName}:${recordId}]: No writable fields left to patch.`);
+        return null;
+      }
 
       const res = await fetch(url, {
         method: 'PATCH',
@@ -177,25 +185,39 @@ async function writeAirtableLogistics(config, tableName, recordId, fields) {
       }
 
       const errData = await res.json().catch(() => ({}));
-      const errMsg = errData?.error?.message || '';
+      const errMsg = errData?.error?.message || `HTTP ${res.status}`;
+      console.warn(`[Logistics Write Attempt ${attempt + 1}] ${tableName}:${recordId} (${res.status}): ${errMsg}`);
 
       if (res.status === 422) {
         const match =
           errMsg.match(/field\s*["'\\]+([^"'\\]+)["'\\]+/i) ||
           errMsg.match(/Unknown field name\s*["'\\]+([^"'\\]+)["'\\]+/i) ||
           errMsg.match(/Field\s+["'\\]+([^"'\\]+)["'\\]+/i);
+
         if (match && match[1]) {
           const badField = match[1];
           console.warn(`[Logistics Auto-Healer] Dropping incompatible field: "${badField}" from ${tableName}`);
           delete currentPayload.fields[badField];
           continue;
         }
+
+        if ('Last Updated By' in currentPayload.fields) {
+          console.warn(`[Logistics Auto-Healer] Dropping "Last Updated By" on ${tableName} after 422 rejection.`);
+          delete currentPayload.fields['Last Updated By'];
+          continue;
+        }
+
+        if ('Last Note' in currentPayload.fields) {
+          console.warn(`[Logistics Auto-Healer] Dropping "Last Note" on ${tableName} after 422 rejection.`);
+          delete currentPayload.fields['Last Note'];
+          continue;
+        }
       }
 
       throw new Error(`Airtable write rejected (${res.status}): ${errMsg}`);
     } catch (err) {
+      console.error(`[Logistics Write Error on ${tableName}:${recordId} (attempt ${attempt + 1})]:`, err?.message || err);
       if (attempt === 3) {
-        console.error(`[Logistics Write Error on ${tableName}]:`, err.message);
         return null;
       }
     }
