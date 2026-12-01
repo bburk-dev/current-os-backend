@@ -3,10 +3,11 @@
  * Module: inventory.js
  * Purpose: Full-Ledger (Unclipped 172+ SKU) AI Extraction, Multi-SKU Inventory
  *          Batching (SET / DEDUCT / RESTOCK), Multi-Asset Equipment Relocation
- *          Batching (with Last Updated By), Category/Keyword FILTER Queries,
- *          Actionable Low-Stock Snapshot, Auto-Reorder Dark Matter Escalation,
- *          Idempotent Milestone BOM Depletion (Gates 2 Steel, 5 Glass, 7 Turf),
- *          Multi-Page Airtable Pagination, 422 Auto-Healer, and Polymorphic Dispatch.
+ *          Batching (with Linked Record resolution for Sites & Workers),
+ *          Category/Keyword FILTER Queries, Actionable Low-Stock Snapshot,
+ *          Auto-Reorder Dark Matter Escalation, Idempotent Milestone BOM
+ *          Depletion (Gates 2 Steel, 5 Glass, 7 Turf), Multi-Page Airtable
+ *          Pagination, Per-Table RAM Cache, 422 Auto-Healer, and Polymorphic Dispatch.
  */
 
 if (typeof fetch === 'undefined') {
@@ -25,16 +26,13 @@ try {
   metrics = null;
 }
 
-// In-memory Cache-Aside Storage for dual ledgers & BOM idempotency guard
-let inventoryCache = [];
-let equipmentCache = [];
-let lastInventoryFetch = 0;
-let lastEquipmentFetch = 0;
+// Per-table In-Memory Cache-Aside Storage (isolates Inventory, Equipment, Sites, Workers)
+const tableCaches = new Map(); // Key: tableName -> { records: [], fetchedAt: number }
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5-minute TTL
 const processedBomGates = new Set(); // Key: `${siteId}_gate_${gateNumber}`
 
 // ====================================================================
-// 1. LOGISTICS CACHE HYDRATION, AIRTABLE TRANSPORT & DARK MATTER SIGNAL
+// 1. LOGISTICS CACHE HYDRATION, LINKED RECORD RESOLVER & AIRTABLE TRANSPORT
 // ====================================================================
 
 function resolveQtyFieldName(fields) {
@@ -61,6 +59,34 @@ function getReorderPoint(fields) {
   if (!fields || typeof fields !== 'object') return 2;
   const val = fields['Reorder Point'] ?? fields['Min Stock'] ?? fields['Minimum Stock'];
   return (val !== undefined && val !== null && !isNaN(Number(val))) ? Number(val) : 2;
+}
+
+function formatLinkedFieldDisplay(rawValue, cachedLookupRecords = [], primaryFieldNames = ['Site Name', 'Full Name', 'Name'], fallback = 'Yard (Unassigned)') {
+  try {
+    if (rawValue === null || rawValue === undefined) return fallback;
+
+    const values = Array.isArray(rawValue) ? rawValue : [rawValue];
+    if (values.length === 0) return fallback;
+
+    const resolved = values.map((val) => {
+      const strVal = String(val || '').trim();
+      if (!strVal) return null;
+
+      if (strVal.startsWith('rec') && Array.isArray(cachedLookupRecords) && cachedLookupRecords.length > 0) {
+        const match = cachedLookupRecords.find((r) => r.id === strVal);
+        if (match && match.fields) {
+          for (const fieldName of primaryFieldNames) {
+            if (match.fields[fieldName]) return String(match.fields[fieldName]).trim();
+          }
+        }
+      }
+      return strVal;
+    }).filter(Boolean);
+
+    return resolved.length > 0 ? resolved.join(', ') : fallback;
+  } catch (err) {
+    return fallback;
+  }
 }
 
 async function logLowStockToDarkMatter(config, itemName, newQty, reorderPt, actor, contextNote) {
@@ -93,11 +119,10 @@ async function logLowStockToDarkMatter(config, itemName, newQty, reorderPt, acto
 
 async function refreshLogisticsCache(config, tableName, force = false) {
   const now = Date.now();
-  const isInventory = tableName === 'Inventory';
+  const cached = tableCaches.get(tableName);
 
-  if (!force) {
-    if (isInventory && inventoryCache.length > 0 && (now - lastInventoryFetch < CACHE_TTL_MS)) return inventoryCache;
-    if (!isInventory && equipmentCache.length > 0 && (now - lastEquipmentFetch < CACHE_TTL_MS)) return equipmentCache;
+  if (!force && cached && cached.records.length > 0 && (now - cached.fetchedAt < CACHE_TTL_MS)) {
+    return cached.records;
   }
 
   const endpoint = config?.airtable?.endpoint || process.env.AIRTABLE_ENDPOINT || 'https://api.airtable.com/v0';
@@ -106,7 +131,7 @@ async function refreshLogisticsCache(config, tableName, force = false) {
 
   if (!apiKey) {
     console.warn(`[Logistics Engine] Airtable API credentials missing for ${tableName}.`);
-    return isInventory ? inventoryCache : equipmentCache;
+    return cached ? cached.records : [];
   }
 
   try {
@@ -134,19 +159,52 @@ async function refreshLogisticsCache(config, tableName, force = false) {
       offset = data.offset || null;
     } while (offset);
 
-    if (isInventory) {
-      inventoryCache = allRecords;
-      lastInventoryFetch = now;
-    } else {
-      equipmentCache = allRecords;
-      lastEquipmentFetch = now;
-    }
-
+    tableCaches.set(tableName, { records: allRecords, fetchedAt: now });
     console.log(`[Logistics Engine] Successfully cached ${allRecords.length} items from ${tableName} into RAM`);
     return allRecords;
   } catch (err) {
     console.error(`❌ [Logistics Engine] Failed to cache ${tableName}:`, err.message);
-    return isInventory ? inventoryCache : equipmentCache;
+    return cached ? cached.records : [];
+  }
+}
+
+async function resolveLinkedRecordId(config, tableName, primaryFieldNames, searchValue) {
+  if (!searchValue) return null;
+  try {
+    const records = await refreshLogisticsCache(config, tableName);
+    if (!Array.isArray(records) || records.length === 0) return null;
+
+    const target = String(searchValue).trim().toLowerCase();
+    if (!target) return null;
+
+    const getLabel = (rec) => {
+      for (const fieldName of primaryFieldNames) {
+        if (rec.fields && rec.fields[fieldName]) {
+          return String(rec.fields[fieldName]).trim().toLowerCase();
+        }
+      }
+      return '';
+    };
+
+    // 1. Exact match
+    const exact = records.find((r) => getLabel(r) === target);
+    if (exact) return exact.id;
+
+    // 2. Substring / token match (e.g., "Courtside Court 1" -> "Courtside Burlington 1")
+    const tokens = target.split(/\s+/).filter((t) => t.length > 0 && t !== 'court' && t !== 'site');
+    const partial = records.find((r) => {
+      const label = getLabel(r);
+      return label && (
+        label.includes(target) ||
+        target.includes(label) ||
+        (tokens.length > 0 && tokens.every((t) => label.includes(t)))
+      );
+    });
+
+    return partial ? partial.id : null;
+  } catch (err) {
+    console.warn(`[Logistics Link Resolver] Failed resolving "${searchValue}" in ${tableName}:`, err.message);
+    return null;
   }
 }
 
@@ -161,7 +219,29 @@ async function writeAirtableLogistics(config, tableName, recordId, fields) {
   }
 
   const url = `${endpoint}/${baseId}/${encodeURIComponent(tableName)}/${recordId}`;
-  let currentPayload = { fields: { ...(fields || {}) } };
+  let currentPayload = { fields: { ...(fields || {}) }, typecast: true };
+
+  // Pre-resolve Linked Record fields on Equipment table so Airtable receives valid record ID arrays
+  if (tableName === 'Equipment') {
+    if (typeof currentPayload.fields['Current Location'] === 'string') {
+      const siteId = await resolveLinkedRecordId(config, 'Sites', ['Site Name', 'Name'], currentPayload.fields['Current Location']);
+      if (siteId) {
+        currentPayload.fields['Current Location'] = [siteId];
+      } else {
+        // Non-site location (e.g., "Yard"): clear linked field and keep location recorded in Last Note
+        delete currentPayload.fields['Current Location'];
+      }
+    }
+
+    if (typeof currentPayload.fields['Last Updated By'] === 'string') {
+      const workerId = await resolveLinkedRecordId(config, 'Workers', ['Full Name', 'Name'], currentPayload.fields['Last Updated By']);
+      if (workerId) {
+        currentPayload.fields['Last Updated By'] = [workerId];
+      } else {
+        delete currentPayload.fields['Last Updated By'];
+      }
+    }
+  }
 
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
@@ -194,7 +274,7 @@ async function writeAirtableLogistics(config, tableName, recordId, fields) {
           errMsg.match(/Unknown field name\s*["'\\]+([^"'\\]+)["'\\]+/i) ||
           errMsg.match(/Field\s+["'\\]+([^"'\\]+)["'\\]+/i);
 
-        if (match && match[1]) {
+        if (match && match[1] && match[1] in currentPayload.fields) {
           const badField = match[1];
           console.warn(`[Logistics Auto-Healer] Dropping incompatible field: "${badField}" from ${tableName}`);
           delete currentPayload.fields[badField];
@@ -204,6 +284,12 @@ async function writeAirtableLogistics(config, tableName, recordId, fields) {
         if ('Last Updated By' in currentPayload.fields) {
           console.warn(`[Logistics Auto-Healer] Dropping "Last Updated By" on ${tableName} after 422 rejection.`);
           delete currentPayload.fields['Last Updated By'];
+          continue;
+        }
+
+        if ('Current Location' in currentPayload.fields) {
+          console.warn(`[Logistics Auto-Healer] Dropping "Current Location" on ${tableName} after 422 rejection.`);
+          delete currentPayload.fields['Current Location'];
           continue;
         }
 
@@ -243,13 +329,13 @@ function buildInventorySnapshotCard(items) {
     return `• *${name}:* ${avail} Avail / ${qty} On Hand`;
   };
 
-  const outOfStock = items.filter(i => {
+  const outOfStock = items.filter((i) => {
     const qty = getItemQty(i.fields);
     const committed = Number(i.fields?.['Committed'] ?? 0);
     return (qty - committed) <= 0;
   });
 
-  const lowStock = items.filter(i => {
+  const lowStock = items.filter((i) => {
     const qty = getItemQty(i.fields);
     const committed = Number(i.fields?.['Committed'] ?? 0);
     const avail = qty - committed;
@@ -257,11 +343,11 @@ function buildInventorySnapshotCard(items) {
     return avail > 0 && avail <= reorderPt;
   });
 
-  const turf = items.filter(i => /turf/i.test(i.fields?.['Category'] || i.fields?.['Item Name'] || ''));
-  const glass = items.filter(i => /glass/i.test(i.fields?.['Category'] || i.fields?.['Item Name'] || ''));
-  const steel = items.filter(i => /steel|mesh|frame|entrance/i.test(i.fields?.['Category'] || i.fields?.['Item Name'] || ''));
-  const lights = items.filter(i => /light|led/i.test(i.fields?.['Category'] || i.fields?.['Item Name'] || ''));
-  const consumables = items.filter(i => /consumable|fastener|hardware|adhesive|glue|sand|silicone/i.test(i.fields?.['Category'] || i.fields?.['Item Name'] || ''));
+  const turf = items.filter((i) => /turf/i.test(i.fields?.['Category'] || i.fields?.['Item Name'] || ''));
+  const glass = items.filter((i) => /glass/i.test(i.fields?.['Category'] || i.fields?.['Item Name'] || ''));
+  const steel = items.filter((i) => /steel|mesh|frame|entrance/i.test(i.fields?.['Category'] || i.fields?.['Item Name'] || ''));
+  const lights = items.filter((i) => /light|led/i.test(i.fields?.['Category'] || i.fields?.['Item Name'] || ''));
+  const consumables = items.filter((i) => /consumable|fastener|hardware|adhesive|glue|sand|silicone/i.test(i.fields?.['Category'] || i.fields?.['Item Name'] || ''));
 
   let card = `📦 *TITAN OS | YARD & FLEET INVENTORY (${items.length} SKUs)*\n──────────────────────────────\n`;
 
@@ -282,7 +368,7 @@ function buildInventorySnapshotCard(items) {
   return card.trim();
 }
 
-function buildEquipmentSnapshotCard(equipment) {
+function buildEquipmentSnapshotCard(equipment, cachedSites = []) {
   if (!equipment || equipment.length === 0) {
     return `🚜 *TITAN OS | FLEET EQUIPMENT*\n──────────────────────────────\nNo equipment records located in the master ledger.`;
   }
@@ -290,13 +376,13 @@ function buildEquipmentSnapshotCard(equipment) {
   const formatLine = (rec) => {
     const f = rec.fields || {};
     const name = f['Asset Name'] || f['Name'] || 'Equipment';
-    const loc = f['Current Location'] || 'Yard (Unassigned)';
+    const loc = formatLinkedFieldDisplay(f['Current Location'], cachedSites, ['Site Name', 'Name'], 'Yard (Unassigned)');
     return `• *${name}:* ${loc}`;
   };
 
-  const trailers = equipment.filter(e => /trailer/i.test(e.fields?.['Asset Name'] || ''));
-  const lifts = equipment.filter(e => /glass mover|lift|forklift/i.test(e.fields?.['Asset Name'] || ''));
-  const other = equipment.filter(e => !trailers.includes(e) && !lifts.includes(e));
+  const trailers = equipment.filter((e) => /trailer/i.test(e.fields?.['Asset Name'] || ''));
+  const lifts = equipment.filter((e) => /glass mover|lift|forklift/i.test(e.fields?.['Asset Name'] || ''));
+  const other = equipment.filter((e) => !trailers.includes(e) && !lifts.includes(e));
 
   let card = `🚜 *TITAN OS | EQUIPMENT TRACKER (${equipment.length} Assets)*\n──────────────────────────────\n`;
 
@@ -314,7 +400,7 @@ function buildEquipmentSnapshotCard(equipment) {
   return card.trim();
 }
 
-function buildFilteredListCard(matchedRecords, filterLabel, isEquipment) {
+function buildFilteredListCard(matchedRecords, filterLabel, isEquipment, cachedSites = []) {
   if (!matchedRecords || matchedRecords.length === 0) {
     return isEquipment
       ? `🚜 *TITAN OS | EQUIPMENT FILTER*\nNo fleet assets matched "${filterLabel}".`
@@ -325,11 +411,11 @@ function buildFilteredListCard(matchedRecords, filterLabel, isEquipment) {
     ? `🚜 *TITAN OS | EQUIPMENT: ${String(filterLabel || 'RESULTS').toUpperCase()} (${matchedRecords.length})*`
     : `📦 *TITAN OS | INVENTORY: ${String(filterLabel || 'RESULTS').toUpperCase()} (${matchedRecords.length})*`;
 
-  const lines = matchedRecords.slice(0, 20).map(rec => {
+  const lines = matchedRecords.slice(0, 20).map((rec) => {
     const f = rec.fields || {};
     if (isEquipment) {
       const name = f['Asset Name'] || f['Name'] || 'Asset';
-      const loc = f['Current Location'] || 'Yard (Unassigned)';
+      const loc = formatLinkedFieldDisplay(f['Current Location'], cachedSites, ['Site Name', 'Name'], 'Yard (Unassigned)');
       return `• *${name}:* ${loc}`;
     }
     const name = f['Item Name'] || f['Name'] || 'Material';
@@ -344,14 +430,15 @@ function buildFilteredListCard(matchedRecords, filterLabel, isEquipment) {
   return `${header}\n──────────────────────────────\n${lines.join('\n')}${overflowNote}`;
 }
 
-function buildTargetedCard(record, isEquipment) {
+function buildTargetedCard(record, isEquipment, cachedSites = [], cachedWorkers = []) {
   const f = record.fields || {};
   const name = isEquipment ? (f['Asset Name'] || f['Name'] || 'Equipment') : (f['Item Name'] || f['Name'] || 'Material');
 
   if (isEquipment) {
-    const loc = f['Current Location'] || 'Yard (Unassigned)';
+    const loc = formatLinkedFieldDisplay(f['Current Location'], cachedSites, ['Site Name', 'Name'], 'Yard (Unassigned)');
     const lastNote = f['Last Note'] || 'No recent notes.';
-    const updatedBy = f['Last Updated By'] ? `\n👤 *Updated By:* ${f['Last Updated By']}` : '';
+    const updatedByVal = formatLinkedFieldDisplay(f['Last Updated By'], cachedWorkers, ['Full Name', 'Name'], '');
+    const updatedBy = updatedByVal ? `\n👤 *Updated By:* ${updatedByVal}` : '';
     return `🚜 *TITAN OS | ASSET TRACKER*\n──────────────────────────────\n🔧 *Asset:* ${name}\n📍 *Current Location:* ${loc}${updatedBy}\n📝 *Status:* ${lastNote}\n──────────────────────────────\n_To relocate, voice: "Move ${name} to [Site]"_`;
   }
 
@@ -365,19 +452,19 @@ function buildTargetedCard(record, isEquipment) {
   return `📦 *TITAN OS | STOCK CHECK*\n──────────────────────────────\n🔧 *Material:* ${name}\n📂 *Category:* ${category}\n──────────────────────────────\n📊 *Available:* ${avail} ${unit} ${statusEmoji}\n📦 *On Hand:* ${qty} ${unit}\n🔒 *Committed:* ${committed} ${unit}\n──────────────────────────────\n_To adjust, voice: "Used 2 ${name}" or "Set ${name} to 10"_`;
 }
 
-async function parseLogisticsAdjustmentWithAI(config, rawText, availableItems, isEquipment) {
+async function parseLogisticsAdjustmentWithAI(config, rawText, availableItems, isEquipment, cachedSites = []) {
   const geminiEndpoint = config?.gemini?.endpoint || 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent';
   const geminiKey = config?.gemini?.apiKey || process.env.GEMINI_API_KEY;
 
   if (!geminiKey) return null;
 
   // Unclipped full-ledger list (all 172+ SKUs or all Equipment assets) in compact form
-  const listFormatted = availableItems.map(i => {
+  const listFormatted = availableItems.map((i) => {
     if (isEquipment) {
       return {
         id: i.id,
         name: i.fields?.['Asset Name'] || i.fields?.['Name'] || 'Equipment',
-        loc: i.fields?.['Current Location'] || 'Yard'
+        loc: formatLinkedFieldDisplay(i.fields?.['Current Location'], cachedSites, ['Site Name', 'Name'], 'Yard')
       };
     }
     return {
@@ -471,6 +558,8 @@ async function handleSpokenLogisticsQuery(arg1, arg2, arg3, arg4, arg5, arg6, is
     const tableName = isEquipment ? 'Equipment' : 'Inventory';
 
     const records = await refreshLogisticsCache(config, tableName);
+    const cachedSites = isEquipment ? await refreshLogisticsCache(config, 'Sites') : [];
+    const cachedWorkers = isEquipment ? await refreshLogisticsCache(config, 'Workers') : [];
 
     // 1. Pure General Snapshot (slash commands or general list asks)
     const isPureGeneralQuery =
@@ -479,33 +568,33 @@ async function handleSpokenLogisticsQuery(arg1, arg2, arg3, arg4, arg5, arg6, is
       /^(can i have |give me |show me |check |get |locate |where is )?(all )?(my |the )?(full )?(inventory|stock|equipment)( list| snapshot| report| locations?)?\??$/i.test(lText);
 
     if (isPureGeneralQuery) {
-      const card = isEquipment ? buildEquipmentSnapshotCard(records) : buildInventorySnapshotCard(records);
+      const card = isEquipment ? buildEquipmentSnapshotCard(records, cachedSites) : buildInventorySnapshotCard(records);
       await sendWhatsAppMessage(config, dispatchTarget, card);
       return;
     }
 
     // 2. AI Evaluation across all cached records
     await sendWhatsAppMessage(config, dispatchTarget, `⏳ Reconciling ${tableName.toLowerCase()} ledger (${records.length} records)...`);
-    const parsed = await parseLogisticsAdjustmentWithAI(config, cleanText, records, isEquipment);
+    const parsed = await parseLogisticsAdjustmentWithAI(config, cleanText, records, isEquipment, cachedSites);
 
     if (!parsed || parsed.intent === 'GENERAL_SNAPSHOT') {
-      await sendWhatsAppMessage(config, dispatchTarget, isEquipment ? buildEquipmentSnapshotCard(records) : buildInventorySnapshotCard(records));
+      await sendWhatsAppMessage(config, dispatchTarget, isEquipment ? buildEquipmentSnapshotCard(records, cachedSites) : buildInventorySnapshotCard(records));
       return;
     }
 
     // 3. Category / Keyword Filter Branch
     if (parsed.intent === 'FILTER' && Array.isArray(parsed.matched_ids) && parsed.matched_ids.length > 0) {
       const idSet = new Set(parsed.matched_ids);
-      const matchedRecords = records.filter(r => idSet.has(r.id));
-      await sendWhatsAppMessage(config, dispatchTarget, buildFilteredListCard(matchedRecords, parsed.filter_keyword || cleanText, isEquipment));
+      const matchedRecords = records.filter((r) => idSet.has(r.id));
+      await sendWhatsAppMessage(config, dispatchTarget, buildFilteredListCard(matchedRecords, parsed.filter_keyword || cleanText, isEquipment, cachedSites));
       return;
     }
 
     // 4. Targeted Single-Record Query Branch
     if (parsed.intent === 'QUERY' && parsed.record_id) {
-      const targetRecord = records.find(r => r.id === parsed.record_id);
+      const targetRecord = records.find((r) => r.id === parsed.record_id);
       if (targetRecord) {
-        await sendWhatsAppMessage(config, dispatchTarget, buildTargetedCard(targetRecord, isEquipment));
+        await sendWhatsAppMessage(config, dispatchTarget, buildTargetedCard(targetRecord, isEquipment, cachedSites, cachedWorkers));
         return;
       }
     }
@@ -513,14 +602,14 @@ async function handleSpokenLogisticsQuery(arg1, arg2, arg3, arg4, arg5, arg6, is
     const dateStamp = new Date().toLocaleDateString('en-CA');
     const actor = callerIdentity?.name || 'HQ';
 
-    // 5. Execution Branch — Multi-Asset Equipment Relocation (with Last Updated By)
+    // 5. Execution Branch — Multi-Asset Equipment Relocation (with Linked Record Resolution)
     if (isEquipment) {
       const adjustments = Array.isArray(parsed.adjustments) && parsed.adjustments.length > 0
         ? parsed.adjustments
         : (parsed.record_id ? [{ record_id: parsed.record_id, asset_name: parsed.asset_name, new_location: parsed.new_location, notes: parsed.notes }] : []);
 
       if (parsed.intent !== 'ADJUST' || adjustments.length === 0) {
-        await sendWhatsAppMessage(config, dispatchTarget, buildEquipmentSnapshotCard(records));
+        await sendWhatsAppMessage(config, dispatchTarget, buildEquipmentSnapshotCard(records, cachedSites));
         return;
       }
 
@@ -528,7 +617,7 @@ async function handleSpokenLogisticsQuery(arg1, arg2, arg3, arg4, arg5, arg6, is
       const failedAssets = [];
 
       for (const adj of adjustments) {
-        const targetRecord = records.find(r => r.id === adj.record_id);
+        const targetRecord = records.find((r) => r.id === adj.record_id);
         if (!targetRecord) {
           failedAssets.push(adj.asset_name || adj.record_id || 'Unknown Asset');
           continue;
@@ -585,7 +674,7 @@ async function handleSpokenLogisticsQuery(arg1, arg2, arg3, arg4, arg5, arg6, is
     const failedItems = [];
 
     for (const adj of adjustments) {
-      const targetRecord = records.find(r => r.id === adj.record_id);
+      const targetRecord = records.find((r) => r.id === adj.record_id);
       if (!targetRecord) {
         failedItems.push(adj.item_name || adj.record_id || 'Unknown SKU');
         continue;
@@ -650,7 +739,7 @@ async function handleSpokenLogisticsQuery(arg1, arg2, arg3, arg4, arg5, arg6, is
         `✅ Master stock ledger synced.`;
 
       if (reorderAlerts.length > 0) {
-        confirmCard += `\n\n🚨 *REORDER ALERTS:*\n${reorderAlerts.map(a => `• ${a}`).join('\n')}`;
+        confirmCard += `\n\n🚨 *REORDER ALERTS:*\n${reorderAlerts.map((a) => `• ${a}`).join('\n')}`;
       }
       if (failedItems.length > 0) {
         confirmCard += `\n⚠️ *Could not update:* ${failedItems.join(', ')}`;
@@ -693,7 +782,7 @@ async function processMilestoneBOMDeduction(config, site, gateNumber) {
     const items = await refreshLogisticsCache(config, 'Inventory');
     if (!items || items.length === 0) return false;
 
-    const matchedSku = items.find(i => {
+    const matchedSku = items.find((i) => {
       const name = String(i.fields?.['Item Name'] || i.fields?.['Name'] || '');
       const cat = String(i.fields?.['Category'] || '');
       return bomSpec.matchRegex.test(name) || bomSpec.matchRegex.test(cat);
