@@ -1,18 +1,18 @@
 /**
-- TITAN OS V6.1.3 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
-- Module: whatsapp.js
-- Purpose: Webhooks, Debouncing, NLP Intent Routing (Swarm, Fabrication,
--          Zero-Swarm Maintenance Ticket Scheduling with ISO Date Resolution,
--          & "Be Water" On-Site Maintenance Natural Narration Auto-Start),
--          10-Gate Forensic Vision, Large Video Gemini File API Support,
--          AI-Guided Video Keyframe Splicing for Joy Cannon, International
--          E.164 Phone Normalization (North America + Europe), Named Milestone
--          Alignment, Maintenance Service Mode & Two-Transition Joy Cannon
--          Waterfall, Expanded Indoor Site Weather Guard, 24-Hour Meta Window
--          Template Fallback, Self-Healing Meta Template Locale Resolver
--          (132001 Auto-Fallback), Time-Slice Stamping (Install Started/Completed),
--          Supabase Private Vault Storage, BOM Triggers, Semantic Email Triage,
--          and Native Joy Cannon Templates.
+ * TITAN OS V6.1.3 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
+ * Module: whatsapp.js
+ * Purpose: Webhooks, Debouncing, NLP Intent Routing (Swarm, Fabrication,
+ *          Zero-Swarm Maintenance Ticket Scheduling with ISO Date Resolution,
+ *          & "Be Water" On-Site Maintenance Natural Narration Auto-Start),
+ *          10-Gate Forensic Vision, Large Video Gemini File API Support,
+ *          AI-Guided Video Keyframe Splicing for Joy Cannon, International
+ *          E.164 Phone Normalization (North America + Europe), Named Milestone
+ *          Alignment, Maintenance Service Mode & Two-Transition Joy Cannon
+ *          Waterfall, Expanded Indoor Site Weather Guard, 24-Hour Meta Window
+ *          Template Fallback, Self-Healing Meta Template Locale Resolver
+ *          (132001 Auto-Fallback), Time-Slice Stamping (Install Started/Completed),
+ *          Supabase Private Vault Storage, BOM Triggers, Semantic Email Triage,
+ *          Multi-Court Disambiguation, and Native Joy Cannon Templates.
  */
 
 const crypto = require('crypto');
@@ -49,31 +49,36 @@ async function fetchWithExponentialBackoff(url, options = {}, retries = 2) {
 }
 
 function normalizeE164Phone(raw) {
-  if (raw === null || raw === undefined) return '';
-  const str = String(raw).trim();
-  if (!str) return '';
+  try {
+    if (raw === null || raw === undefined) return '';
+    const str = String(raw).trim();
+    if (!str) return '';
 
-  const hasExplicitPlus = str.startsWith('+');
-  const hasDoubleZeroPrefix = !hasExplicitPlus && str.startsWith('00');
+    const hasExplicitPlus = str.startsWith('+');
+    const hasDoubleZeroPrefix = !hasExplicitPlus && str.startsWith('00');
 
-  let digits = str.replace(/\D/g, '');
-  if (!digits) return '';
+    let digits = str.replace(/\D/g, '');
+    if (!digits) return '';
 
-  // Strip international '00' exit prefix (e.g., 0034 612 345 678 -> 34612345678)
-  if (hasDoubleZeroPrefix && digits.startsWith('00')) {
-    digits = digits.slice(2);
+    // Strip international '00' exit prefix (e.g., 0034 612 345 678 -> 34612345678)
+    if (hasDoubleZeroPrefix && digits.startsWith('00')) {
+      digits = digits.slice(2);
+    }
+
+    // Strip domestic trunk '0' accidentally retained after European country codes (e.g., +44 (0) 7700... -> 447700...)
+    digits = digits.replace(/^(44|33|49|31|32|41|43|46|48|351|353|358)0(\d{7,11})$/, '$1$2');
+
+    // Prepend North American '1' ONLY when 10 digits AND no explicit '+' or '00' international prefix was provided
+    // (Protects 10-digit European E.164 numbers such as Denmark +45XXXXXXXX and Norway +47XXXXXXXX)
+    if (!hasExplicitPlus && !hasDoubleZeroPrefix && digits.length === 10) {
+      digits = '1' + digits;
+    }
+
+    return digits;
+  } catch (err) {
+    console.warn('[Phone Normalizer] Fallback on invalid input:', err?.message || err);
+    return '';
   }
-
-  // Strip domestic trunk '0' accidentally retained after European country codes (e.g., +44 (0) 7700... -> 447700...)
-  digits = digits.replace(/^(44|33|49|31|32|41|43|46|48|351|353|358)0(\d{7,11})$/, '$1$2');
-
-  // Prepend North American '1' ONLY when 10 digits AND no explicit '+' or '00' international prefix was provided
-  // (Protects 10-digit European E.164 numbers such as Denmark +45XXXXXXXX and Norway +47XXXXXXXX)
-  if (!hasExplicitPlus && !hasDoubleZeroPrefix && digits.length === 10) {
-    digits = '1' + digits;
-  }
-
-  return digits;
 }
 
 // ====================================================================
@@ -91,7 +96,7 @@ const resolvedTemplateLangCache = new Map();
 // ====================================================================
 
 async function sendWhatsAppReaction(config, toTarget, messageId, emoji = '⚡') {
-  if (!toTarget || !messageId || !config.meta.phoneNumberId) return false;
+  if (!toTarget || !messageId || !config?.meta?.phoneNumberId) return false;
   const cleanDestination = normalizeE164Phone(toTarget);
   if (!cleanDestination) return false;
 
@@ -119,7 +124,7 @@ async function sendWhatsAppReaction(config, toTarget, messageId, emoji = '⚡') 
 }
 
 async function sendWhatsAppMessage(config, toTarget, messageBody, retries = 2) {
-  if (!toTarget || !config.meta.phoneNumberId) {
+  if (!toTarget || !config?.meta?.phoneNumberId) {
     console.warn(`[Meta Outbound] Aborted: Target missing.`);
     return false;
   }
@@ -179,7 +184,7 @@ async function sendWhatsAppMessage(config, toTarget, messageBody, retries = 2) {
 }
 
 async function sendWhatsAppImage(config, toTarget, imageUrl, captionText = '', retries = 2) {
-  if (!toTarget || !imageUrl || !config.meta.phoneNumberId) {
+  if (!toTarget || !imageUrl || !config?.meta?.phoneNumberId) {
     console.warn(`[Meta Outbound Media] Aborted: Target or URL missing.`);
     return false;
   }
@@ -225,7 +230,7 @@ async function sendWhatsAppImage(config, toTarget, imageUrl, captionText = '', r
 }
 
 async function sendWhatsAppButtons(config, toTarget, textBody, buttons = []) {
-  if (!toTarget || !buttons || buttons.length === 0 || !config.meta.phoneNumberId) return false;
+  if (!toTarget || !buttons || buttons.length === 0 || !config?.meta?.phoneNumberId) return false;
 
   const cleanDestination = normalizeE164Phone(toTarget);
   if (!cleanDestination) return false;
@@ -291,18 +296,18 @@ async function sendWhatsAppButtons(config, toTarget, textBody, buttons = []) {
       }
 
       console.warn(`[Meta Buttons] Rejected: ${errTxt}. Falling back to text.`);
-      const fallbackText = `${safeBodyText}\n\n` + buttons.map(b => `👉 ${b.title}`).join('\n');
+      const fallbackText = `${safeBodyText}\n\n` + buttons.map(b => `• ${b.title}`).join('\n');
       return await sendWhatsAppMessage(config, cleanDestination, fallbackText);
     }
     return true;
   } catch (err) {
-    const fallbackText = `${safeBodyText}\n\n` + buttons.map(b => `👉 ${b.title}`).join('\n');
+    const fallbackText = `${safeBodyText}\n\n` + buttons.map(b => `• ${b.title}`).join('\n');
     return await sendWhatsAppMessage(config, cleanDestination, fallbackText);
   }
 }
 
 async function sendWhatsAppTemplate(config, toTarget, templateName, variablesObj, headerImageUrl = null) {
-  if (!toTarget || !config.meta.phoneNumberId) return false;
+  if (!toTarget || !config?.meta?.phoneNumberId) return false;
 
   const cleanDestination = normalizeE164Phone(toTarget);
   if (!cleanDestination) return false;
@@ -484,12 +489,17 @@ function getGoogleMapsLinks(lat, lon) {
 }
 
 function haversineDistanceKm(lat1, lon1, lat2, lon2) {
-  const R = 6371;
-  const dLat = (lat2 - lat1) * Math.PI / 180;
-  const dLon = (lon2 - lon1) * Math.PI / 180;
-  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
+  try {
+    const R = 6371;
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLon = (lon2 - lon1) * Math.PI / 180;
+    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return R * c;
+  } catch (err) {
+    console.warn('[Geo] Haversine km fallback:', err?.message || err);
+    return Infinity;
+  }
 }
 
 async function getHyperlocalWeather(lat, lon) {
@@ -686,6 +696,67 @@ async function resolveCoordinates(config, memoryCache, rawLocationOrSite, airtab
   }
 
   return null;
+}
+
+function buildMultiCourtPrompt(candidates = [], radiusMeters = 800) {
+  try {
+    const safeCandidates = Array.isArray(candidates) ? candidates.filter(Boolean) : [];
+    if (safeCandidates.length === 0) {
+      return `No courts found within ${radiusMeters}m. Reply with the exact court name or drop a WhatsApp location pin on-site.`;
+    }
+
+    const lines = safeCandidates.map((site, idx) => {
+      const name = String(site?.fields?.['Site Name'] || site?.siteName || site?.name || site?.id || `Court ${idx + 1}`).trim();
+      const rawDist = site?.distanceMeters ?? (typeof site?.distanceKm === 'number' ? site.distanceKm * 1000 : null);
+      const dist = Number.isFinite(Number(rawDist)) ? ` (${Math.round(Number(rawDist))}m)` : '';
+      return `${idx + 1}. ${name}${dist}`;
+    });
+
+    return [
+      `Multiple courts found within ${radiusMeters}m. Reply with the number or exact court name:`,
+      ...lines
+    ].join('\n');
+  } catch (err) {
+    console.error('[Multi-Court Prompt] Failed building prompt:', err?.message || err);
+    return 'Multiple courts nearby. Reply with the exact court name to set your active site.';
+  }
+}
+
+function resolveCourtSelection(replyText, candidates = []) {
+  try {
+    const raw = String(replyText || '').trim();
+    const list = Array.isArray(candidates) ? candidates.filter(Boolean) : [];
+    if (!raw || list.length === 0) return null;
+
+    const numMatch = raw.match(/^#?(\d{1,2})$/);
+    if (numMatch) {
+      const idx = Number(numMatch[1]) - 1;
+      if (idx >= 0 && idx < list.length) return list[idx];
+    }
+
+    const normalizedReply = raw.toLowerCase().replace(/\s+/g, ' ');
+    const exactMatch = list.find((site) => {
+      const candidateName = String(site?.fields?.['Site Name'] || site?.siteName || site?.name || '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, ' ');
+      return candidateName && candidateName === normalizedReply;
+    });
+    if (exactMatch) return exactMatch;
+
+    const partialMatches = list.filter((site) => {
+      const candidateName = String(site?.fields?.['Site Name'] || site?.siteName || site?.name || '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, ' ');
+      return candidateName && (candidateName.includes(normalizedReply) || normalizedReply.includes(candidateName));
+    });
+
+    return partialMatches.length === 1 ? partialMatches[0] : null;
+  } catch (err) {
+    console.error('[Multi-Court Selection] Failed resolving reply:', err?.message || err);
+    return null;
+  }
 }
 
 async function bindSiteContext(config, site, worker, callerIdentity, dispatchTarget, fromPhone, distanceMeters, userLat, userLon, airtableWriteWithAutoDrop, generateMorningEasterEgg, overriddenWeatherStr = '') {
@@ -1787,6 +1858,8 @@ module.exports = {
   isIndoorSite,
   resolveCoordinates,
   haversineDistanceKm,
+  buildMultiCourtPrompt,
+  resolveCourtSelection,
   getHyperlocalWeather,
   evaluateWeatherTripwires,
   bindSiteContext,
