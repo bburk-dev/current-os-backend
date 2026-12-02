@@ -1,60 +1,206 @@
-async function handleInboundEmail(config, emailPayload, getCachedContacts) {
+/**
+ * TITAN OS V6.1.9 — GMAIL TRANSPORT, THREADING & INBOUND POLLER
+ * Module: gmail.js
+ * Purpose: Headless outbound email dispatch with CC & RFC-2822 thread
+ *          continuity (threadId, In-Reply-To, References), RAM-cached OAuth2
+ *          token rotation, startup scope verification, and resilient 2-minute
+ *          inbound commercial email polling via Gmail REST API.
+ */
+
+const DEFAULT_SELF_EMAIL = 'bburk@bouncepadelcourts.com';
+const GMAIL_HTTP_TIMEOUT_MS = 15000;
+
+// In-memory OAuth2 access token cache (avoids 720 redundant token refreshes/day)
+const tokenState = {
+  accessToken: null,
+  expiresAt: 0
+};
+
+/**
+ * Defensive fetch wrapper with AbortController timeout so a stalled Google
+ * socket never blocks the single-threaded orchestrator.
+ */
+async function gmailFetchWithTimeout(url, options = {}, timeoutMs = GMAIL_HTTP_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const extractEmails = (str) => {
-      const matches = String(str || '').match(/([a-zA-Z0-9._+-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/gi);
-      return matches ? [...new Set(matches.map((e) => e.toLowerCase().trim()))] : [];
-    };
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
-    const replyToEmails = extractEmails(emailPayload?.replyTo);
-    const fromEmails = extractEmails(emailPayload?.from);
-    const primaryReplyEmail = replyToEmails[0] || fromEmails[0] || '';
+/**
+ * Fetches or reuses a valid short-lived OAuth2 access token using the
+ * long-lived refresh token stored in Render environment variables.
+ */
+async function refreshGmailToken(config, forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && tokenState.accessToken && now < tokenState.expiresAt - 60000) {
+    return tokenState.accessToken;
+  }
 
-    if (!primaryReplyEmail) {
-      console.warn('[Email Handler] No valid sender emails extracted.');
-      return;
-    }
+  const clientId = String(config?.gmail?.clientId || process.env.GMAIL_CLIENT_ID || '').trim();
+  const clientSecret = String(config?.gmail?.clientSecret || process.env.GMAIL_CLIENT_SECRET || '').trim();
+  const refreshToken = String(config?.gmail?.refreshToken || process.env.GMAIL_REFRESH_TOKEN || '').trim();
 
-    const selfEmail = String(config?.gmail?.authenticatedEmail || 'bburk@bouncepadelcourts.com').toLowerCase().trim();
-    const ccRecipients = [...new Set([
-      ...fromEmails,
-      ...extractEmails(emailPayload?.to),
-      ...extractEmails(emailPayload?.cc)
-    ])].filter(addr =>
-      addr &&
-      addr !== primaryReplyEmail &&
-      addr !== selfEmail &&
-      !/^(?:no-?reply|donotreply|mailer-daemon|postmaster)@/i.test(addr)
-    );
+  if (!clientId || !clientSecret || !refreshToken) {
+    console.warn('[Gmail Transport] Missing GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, or GMAIL_REFRESH_TOKEN in Render.');
+    return null;
+  }
 
-    let contacts = [];
-    if (typeof getCachedContacts === 'function') {
-      try {
-        contacts = (await getCachedContacts()) || [];
-      } catch (contactErr) {
-        console.warn('[Email Handler] Contact cache lookup failed, proceeding without contact match:', contactErr.message);
-      }
-    }
-
-    const knownNames = [];
-    fromEmails.forEach((senderEmail) => {
-      const contact = contacts.find((c) => {
-        const contactEmail = String(c?.fields?.['Email'] || '').toLowerCase().trim();
-        return contactEmail === senderEmail;
-      });
-      if (contact) {
-        knownNames.push(contact.fields['Full Name'] || contact.fields['First Name'] || senderEmail);
-      }
+  try {
+    const res = await gmailFetchWithTimeout('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: refreshToken,
+        grant_type: 'refresh_token'
+      })
     });
 
-    const targetPhones = [config?.meta?.targetVerifiedPhone].filter(Boolean);
-    if (targetPhones.length === 0) {
-      console.warn('[Email Handler] Aborted: config.meta.targetVerifiedPhone is not configured.');
-      return;
+    if (!res.ok) {
+      const errText = await res.text().catch(() => 'Unknown error');
+      tokenState.accessToken = null;
+      tokenState.expiresAt = 0;
+      throw new Error(`Gmail token refresh failed (${res.status}): ${errText}`);
     }
 
-    // Extract clean readable text (strip HTML if falling back to html)
-    const rawPlain = String(emailPayload?.text || '').trim();
-    const rawHtml = String(emailPayload?.html || '')
+    const data = await res.json();
+    if (!data || !data.access_token) {
+      return null;
+    }
+
+    const ttlSec = Number(data.expires_in) || 3500;
+    tokenState.accessToken = data.access_token;
+    tokenState.expiresAt = Date.now() + ttlSec * 1000;
+    return tokenState.accessToken;
+  } catch (err) {
+    console.error('[Gmail Transport] Auth Error:', err.message);
+    return null;
+  }
+}
+
+/**
+ * Startup diagnostic: verifies OAuth2 token validity, caches authenticated
+ * inbox address for Reply-All self-filtering, and verifies inbox scopes.
+ */
+async function verifyGmailConnection(config) {
+  const accessToken = await refreshGmailToken(config, true);
+  if (!accessToken) {
+    console.error('❌ [Gmail Diagnostic] Token refresh failed. Inbound email polling is offline.');
+    return false;
+  }
+
+  try {
+    const profileRes = await gmailFetchWithTimeout('https://gmail.googleapis.com/gmail/v1/users/me/profile', {
+      headers: { 'Authorization': `Bearer ${accessToken}` }
+    });
+
+    if (!profileRes.ok) {
+      const errText = await profileRes.text().catch(() => '');
+      if (profileRes.status === 403) {
+        console.error(`❌ [Gmail Diagnostic] HTTP 403 INSUFFICIENT SCOPE. Your GMAIL_REFRESH_TOKEN only has send scope. Regenerate it with "https://www.googleapis.com/auth/gmail.modify" in Google OAuth Playground.`);
+      } else {
+        console.error(`❌ [Gmail Diagnostic] Profile check failed (${profileRes.status}): ${errText}`);
+      }
+      return false;
+    }
+
+    const profile = await profileRes.json();
+    if (profile?.emailAddress && config?.gmail) {
+      config.gmail.authenticatedEmail = String(profile.emailAddress).toLowerCase().trim();
+    }
+    console.log(`✅ [Gmail Diagnostic] Inbound & Outbound Gmail API verified for: ${profile.emailAddress}`);
+    return true;
+  } catch (err) {
+    console.error('❌ [Gmail Diagnostic] Network Exception:', err.message);
+    return false;
+  }
+}
+
+/**
+ * Extracts clean lowercase email addresses from any RFC-2822 header string or array.
+ */
+function parseEmailAddressList(rawInput) {
+  if (!rawInput) return [];
+  const joined = Array.isArray(rawInput) ? rawInput.join(', ') : String(rawInput);
+  const matches = joined.match(/([a-zA-Z0-9._+-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/gi);
+  if (!matches) return [];
+  return [...new Set(matches.map(e => e.toLowerCase().trim()))];
+}
+
+/**
+ * Computes deduplicated CC list for Reply-All, excluding primary recipient & self inbox.
+ */
+function computeReplyAllCcList(emailPayload, primaryRecipient, selfEmail = DEFAULT_SELF_EMAIL) {
+  const selfNorm = String(selfEmail || DEFAULT_SELF_EMAIL).toLowerCase().trim();
+  const primaryNorm = String(primaryRecipient || '').toLowerCase().trim();
+
+  const allCandidates = [
+    ...parseEmailAddressList(emailPayload?.from),
+    ...parseEmailAddressList(emailPayload?.to),
+    ...parseEmailAddressList(emailPayload?.cc)
+  ];
+
+  return [...new Set(allCandidates)].filter(addr => {
+    if (!addr) return false;
+    if (addr === primaryNorm || addr === selfNorm) return false;
+    if (/^(?:no-?reply|donotreply|mailer-daemon|postmaster)@/i.test(addr)) return false;
+    return true;
+  });
+}
+
+/**
+ * Recursively extracts both plain-text and raw HTML bodies from Gmail MIME parts
+ * so downstream gatekeepers can parse HTML-only vendor/client emails cleanly.
+ */
+function extractEmailBodies(payload) {
+  if (!payload) return { plainText: '', htmlText: '' };
+
+  const decodeB64Url = (data) => {
+    if (!data) return '';
+    try {
+      const normalized = String(data).replace(/-/g, '+').replace(/_/g, '/');
+      return Buffer.from(normalized, 'base64').toString('utf-8');
+    } catch (err) {
+      return '';
+    }
+  };
+
+  const findPart = (parts, targetMime) => {
+    if (!Array.isArray(parts)) return '';
+    for (const p of parts) {
+      if (String(p.mimeType || '').toLowerCase() === targetMime && p.body?.data) {
+        const decoded = decodeB64Url(p.body.data);
+        if (decoded) return decoded;
+      }
+      if (Array.isArray(p.parts) && p.parts.length > 0) {
+        const nested = findPart(p.parts, targetMime);
+        if (nested) return nested;
+      }
+    }
+    return '';
+  };
+
+  let plainText = findPart(payload.parts, 'text/plain');
+  let htmlText = findPart(payload.parts, 'text/html');
+
+  // Top-level single-part message fallback
+  if (!plainText && !htmlText && payload.body?.data) {
+    const rootDecoded = decodeB64Url(payload.body.data);
+    if (String(payload.mimeType || '').toLowerCase().includes('html')) {
+      htmlText = rootDecoded;
+    } else {
+      plainText = rootDecoded;
+    }
+  }
+
+  // Fallback plain-text stripping if email is HTML-only
+  if (!plainText && htmlText) {
+    plainText = htmlText
       .replace(/<style[\s\S]*?<\/style>/gi, ' ')
       .replace(/<script[\s\S]*?<\/script>/gi, ' ')
       .replace(/<br\s*\/?>/gi, '\n')
@@ -64,160 +210,251 @@ async function handleInboundEmail(config, emailPayload, getCachedContacts) {
       .replace(/&amp;/gi, '&')
       .replace(/&lt;/gi, '<')
       .replace(/&gt;/gi, '>')
+      .replace(/[ \t]+/g, ' ')
       .trim();
+  }
 
-    const fullBodyText = (rawPlain || rawHtml).substring(0, 4000);
-    const cleanExcerpt = cleanEmailPreviewText(fullBodyText);
-    const subjectLine = String(emailPayload?.subject || '(No Subject)').trim();
-    const isForwarded = /-{2,}\s*Forwarded message\s*-{2,}|^Fwd:/i.test(subjectLine + '\n' + fullBodyText);
+  return { plainText: plainText.trim(), htmlText: htmlText.trim() };
+}
 
-    const triagePrompt = `You are the Commercial Triage Gatekeeper for Bounce Padel.
-Classify this inbound email and determine if it requires immediate executive attention on WhatsApp.
+/**
+ * Legacy single-string helper retained for backward compatibility.
+ */
+function extractEmailBody(payload) {
+  const { plainText } = extractEmailBodies(payload);
+  return plainText;
+}
 
-From: ${emailPayload?.from}
-To: ${emailPayload?.to || ''}
-Cc: ${emailPayload?.cc || ''}
-Subject: "${subjectLine}"
-Body:
-"""
-${fullBodyText}
-"""
+/**
+ * Polls unread inbox emails from the last 24 hours and routes them through
+ * Titan OS's semantic gatekeeper callback with full CC & thread metadata.
+ */
+async function pollUnreadInboundEmails(config, onEmailCallback, processedGmailIds) {
+  if (typeof onEmailCallback !== 'function') return;
 
-Categories:
-- COMMERCIAL_LEAD: New padel court inquiry, pricing request, RFP, club build, or turf/canopy quote.
-- MAINTENANCE_REQUEST: Court maintenance, glass replacement, turf grooming, lighting issue, or warranty service.
-- PARTNER_INTRO: Warm introduction, general contractor, architect, or strategic partner outreach.
-- ACTIVE_PROJECT: Direct client, team, vendor COD/freight invoice, landlord, or site logistics coordination on an active padel court build or scheduled pickup/visit.
-- NOISE_SPAM_RECEIPT: Newsletters, automated SaaS billing receipts (Google Workspace, Intuit auto-replies), cold marketing/SEO spam, general legal/immigration/HR admin unrelated to a court build, or routine automated notifications.
+  let accessToken = await refreshGmailToken(config, false);
+  if (!accessToken) return;
 
-Return STRICTLY JSON:
-{
-  "category": "COMMERCIAL_LEAD|MAINTENANCE_REQUEST|PARTNER_INTRO|ACTIVE_PROJECT|NOISE_SPAM_RECEIPT",
-  "is_critical": boolean (true ONLY for the first 4 categories; false for NOISE_SPAM_RECEIPT),
-  "reason": "1 concise sentence summarizing the core ask or update",
-  "message_digest": "2-sentence executive summary capturing BOTH the sender's top note AND any key numbers/vendors/dates inside any forwarded message below it (omit email signatures)",
-  "draft_reply": "If is_critical is true, draft a warm, concise reply from Bob Burk (no subject line, sign off simply as 'Best regards, Bob Burk', mention availability via call/text/WhatsApp at 437-928-7172 if external client). Keep under 320 characters. If false, return empty string."
-}`;
+  try {
+    let listRes = await gmailFetchWithTimeout(
+      'https://gmail.googleapis.com/gmail/v1/users/me/messages?q=is:unread%20in:inbox%20newer_than:1d&maxResults=10',
+      { headers: { 'Authorization': `Bearer ${accessToken}` } }
+    );
 
-    const res = await callGeminiFastJson(config, {
-      contents: [{ role: 'user', parts: [{ text: triagePrompt }] }],
-      generationConfig: {
-        temperature: 0.0,
-        responseMimeType: 'application/json'
+    // Self-heal expired cached token on HTTP 401
+    if (listRes.status === 401) {
+      accessToken = await refreshGmailToken(config, true);
+      if (!accessToken) return;
+      listRes = await gmailFetchWithTimeout(
+        'https://gmail.googleapis.com/gmail/v1/users/me/messages?q=is:unread%20in:inbox%20newer_than:1d&maxResults=10',
+        { headers: { 'Authorization': `Bearer ${accessToken}` } }
+      );
+    }
+
+    if (!listRes.ok) {
+      const errText = await listRes.text().catch(() => '');
+      if (listRes.status === 403) {
+        console.error(`❌ [Gmail Poller] HTTP 403 INSUFFICIENT SCOPE: Regenerate GMAIL_REFRESH_TOKEN with "https://www.googleapis.com/auth/gmail.modify".`);
+      } else {
+        console.error(`❌ [Gmail Poller] List messages failed (${listRes.status}): ${errText}`);
       }
-    }, 2, 25000);
-
-    if (!res || !res.ok) {
-      console.error('[Email Handler] Gemini triage failed:', res ? await res.text() : 'Network timeout');
       return;
     }
 
-    const data = await res.json();
-    const rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-    let triage;
-    try {
-      triage = JSON.parse(rawJson.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
-    } catch (parseErr) {
-      console.error('[Email Gatekeeper] Failed to parse Gemini JSON:', parseErr.message);
-      return;
-    }
+    const listData = await listRes.json();
+    const messages = Array.isArray(listData?.messages) ? listData.messages : [];
+    if (messages.length === 0) return;
 
-    if (!triage.is_critical || triage.category === 'NOISE_SPAM_RECEIPT') {
-      console.log(`[Email Gatekeeper] 🛡️ Filtered non-critical email (${triage.category}): "${subjectLine}" — ${triage.reason}`);
-      return;
-    }
+    console.log(`[Gmail Poller] Found ${messages.length} unread inbox message(s). Inspecting...`);
 
-    // Only overwrite HQ's active email context when an email actually passes the gatekeeper!
-    if (typeof config.registerCriticalEmailSession === 'function') {
-      config.registerCriticalEmailSession({
-        from: emailPayload?.from || '',
-        primaryReplyEmail,
-        ccRecipients,
-        subject: subjectLine,
-        bodyText: fullBodyText,
-        suggestedDraft: String(triage.draft_reply || '').trim(),
-        threadId: emailPayload?.threadId || null,
-        messageIdHeader: emailPayload?.messageIdHeader || null,
-        referencesHeader: emailPayload?.referencesHeader || null
-      });
-    }
+    for (const msg of messages) {
+      if (!msg?.id) continue;
+      if (processedGmailIds && processedGmailIds.has(msg.id)) continue;
 
-    const badgeMap = {
-      COMMERCIAL_LEAD: '💰 COMMERCIAL LEAD',
-      MAINTENANCE_REQUEST: '🛠️ MAINTENANCE REQUEST',
-      PARTNER_INTRO: '🤝 PARTNER INTRO',
-      ACTIVE_PROJECT: '🏗️ ACTIVE PROJECT'
-    };
-    const badge = badgeMap[triage.category] || '📧 PRIORITY EMAIL';
+      if (processedGmailIds) {
+        processedGmailIds.add(msg.id);
+        if (processedGmailIds.size > 500) {
+          const oldest = processedGmailIds.values().next().value;
+          processedGmailIds.delete(oldest);
+        }
+      }
 
-    const senderDisplay = knownNames.length > 0 ? `${knownNames[0]} (${primaryReplyEmail})` : primaryReplyEmail;
-    console.log(`[Email Gatekeeper] ✅ Routing ${triage.category} to HQ (${targetPhones.join(', ')})`);
-
-    const summaryLine = (isForwarded && triage.message_digest)
-      ? triage.message_digest
-      : (cleanExcerpt || triage.message_digest || triage.reason);
-
-    const ccDisplayLine = ccRecipients.length > 0
-      ? `\n👥 *CC (${ccRecipients.length}):* ${ccRecipients.join(', ').slice(0, 140)}`
-      : '';
-
-    const contextBlock = `💬 *Summary:* ${String(summaryLine).slice(0, 320)}`;
-    const draftText = String(triage.draft_reply || '').trim().slice(0, 340);
-
-    const formattedDispatch =
-      `📬 *TITAN OS | INBOUND EMAIL*\n` +
-      `━━━━━━━━━━━━━━━━━━━━\n` +
-      `*${badge}*\n` +
-      `👤 *From:* ${senderDisplay}${ccDisplayLine}\n` +
-      `📌 *Subject:* ${subjectLine.slice(0, 90)}\n` +
-      `${contextBlock}\n` +
-      `━━━━━━━━━━━━━━━━━━━━\n` +
-      `*Suggested Draft:*\n\n` +
-      `${draftText}`;
-
-    const buttons = ccRecipients.length > 0
-      ? [
-          { id: `DRAFT_SONLY_${primaryReplyEmail}`, title: 'Reply Sender' },
-          { id: `DRAFT_RALL_${primaryReplyEmail}`, title: `Reply All (+${ccRecipients.length})` }
-        ]
-      : [{ id: `DRAFT_REPLY_${primaryReplyEmail}`, title: 'Draft Reply' }];
-
-    for (const phone of targetPhones) {
-      await sendWhatsAppButtons(config, phone, formattedDispatch, buttons);
-    }
-
-    // Autonomous Daily Assignment Creation for Commercial Leads & Maintenance Requests (Single-Pass)
-    if (triage.category === 'COMMERCIAL_LEAD' || triage.category === 'MAINTENANCE_REQUEST') {
       try {
-        const assignmentFields = {
-          'Assignment Type': triage.category === 'MAINTENANCE_REQUEST' ? 'Service' : 'Sales',
-          'Status': 'Open',
-          'Priority': 'High',
-          'Notes': `[${triage.category} - EMAIL] Follow up required with ${senderDisplay}${ccRecipients.length > 0 ? ` (CC: ${ccRecipients.join(', ')})` : ''}.\n\nSubject: ${subjectLine}\n\n${(triage.message_digest || cleanExcerpt || fullBodyText).slice(0, 500)}`
+        const msgRes = await gmailFetchWithTimeout(
+          `https://gmail.googleapis.com/gmail/v1/users/me/messages/${msg.id}?format=full`,
+          { headers: { 'Authorization': `Bearer ${accessToken}` } }
+        );
+
+        if (!msgRes.ok) {
+          console.warn(`[Gmail Poller] Failed to fetch message ${msg.id} (${msgRes.status})`);
+          if (processedGmailIds) processedGmailIds.delete(msg.id);
+          continue;
+        }
+
+        const msgData = await msgRes.json();
+        const headers = Array.isArray(msgData?.payload?.headers) ? msgData.payload.headers : [];
+        const getHeader = (name) => {
+          const target = name.toLowerCase();
+          const found = headers.find(h => String(h?.name || '').toLowerCase() === target);
+          return found?.value ? String(found.value).trim() : '';
         };
 
-        if (typeof config.airtableWriteWithAutoDrop === 'function') {
-          await config.airtableWriteWithAutoDrop('Daily Assignments', assignmentFields);
-          console.log(`[Email Handler] Autonomous ${assignmentFields['Assignment Type']} Assignment created for ${primaryReplyEmail}.`);
-        } else if (config.airtable?.apiKey && config.airtable?.baseId) {
-          const writeUrl = `${config.airtable.endpoint || 'https://api.airtable.com/v0'}/${config.airtable.baseId}/Daily%20Assignments`;
-          await fetchWithExponentialBackoff(writeUrl, {
+        const fromHeader = getHeader('From');
+        const replyToHeader = getHeader('Reply-To');
+        const toHeader = getHeader('To');
+        const ccHeader = getHeader('Cc');
+        const subjectHeader = getHeader('Subject') || 'Inbound Commercial Inquiry';
+        const messageIdHeader = getHeader('Message-ID') || getHeader('Message-Id') || '';
+        const referencesHeader = getHeader('References') || '';
+
+        const { plainText, htmlText } = extractEmailBodies(msgData.payload);
+        const bodyText = plainText || String(msgData.snippet || '').trim();
+
+        await onEmailCallback({
+          from: fromHeader,
+          replyTo: replyToHeader,
+          to: toHeader,
+          cc: ccHeader,
+          subject: subjectHeader,
+          text: bodyText,
+          html: htmlText,
+          threadId: msgData.threadId || null,
+          messageIdHeader: messageIdHeader || null,
+          referencesHeader: referencesHeader || null
+        });
+
+        // Mark as read only after routing callback completes cleanly
+        await gmailFetchWithTimeout(
+          `https://gmail.googleapis.com/gmail/v1/users/me/messages/${msg.id}/modify`,
+          {
             method: 'POST',
             headers: {
-              'Authorization': `Bearer ${config.airtable.apiKey}`,
+              'Authorization': `Bearer ${accessToken}`,
               'Content-Type': 'application/json'
             },
-            body: JSON.stringify({ fields: assignmentFields })
-          }, 2, 15000);
-          console.log(`[Email Handler] Autonomous ${assignmentFields['Assignment Type']} Assignment created for ${primaryReplyEmail}.`);
-        }
-      } catch (assignErr) {
-        console.error('[Email Handler] Failed to create assignment:', assignErr.message);
+            body: JSON.stringify({ removeLabelIds: ['UNREAD'] })
+          }
+        ).catch(modErr => console.warn(`[Gmail Poller] Could not mark ${msg.id} read:`, modErr.message));
+      } catch (innerErr) {
+        if (processedGmailIds) processedGmailIds.delete(msg.id);
+        console.warn(`[Gmail Poller] Error processing Gmail ID ${msg.id}:`, innerErr.message);
       }
     }
-
-    console.log(`[Email Handler] Dispatched priority relay card to HQ.`);
   } catch (err) {
-    console.error('[Email Handler Exception]:', err.message);
+    console.error('[Gmail Poller] Exception:', err.message);
   }
 }
+
+/**
+ * Constructs an RFC-2822 MIME-compliant email (with optional CC & Gmail thread
+ * continuity) and dispatches it via the Gmail REST API.
+ */
+async function sendOutboundEmail(config, toEmail, subject, bodyText, options = {}) {
+  let accessToken = await refreshGmailToken(config, false);
+  if (!accessToken) {
+    console.error('[Gmail Transport] Failed to retrieve valid access token. Aborting dispatch.');
+    return false;
+  }
+
+  const primaryTo = parseEmailAddressList(toEmail)[0] || String(toEmail || '').trim();
+  if (!primaryTo) {
+    console.error('[Gmail Transport] Missing primary To recipient.');
+    return false;
+  }
+
+  const selfEmail = String(config?.gmail?.authenticatedEmail || DEFAULT_SELF_EMAIL).toLowerCase().trim();
+  const cleanCcList = parseEmailAddressList(options?.cc).filter(
+    addr => addr && addr !== primaryTo.toLowerCase() && addr !== selfEmail
+  );
+
+  const cleanSubject = String(subject || 'Re: Bounce Padel Commercial Inquiry').replace(/[\r\n]+/g, ' ').trim();
+  const utf8Subject = `=?utf-8?B?${Buffer.from(cleanSubject, 'utf-8').toString('base64')}?=`;
+
+  const messageParts = [`To: ${primaryTo}`];
+  if (cleanCcList.length > 0) {
+    messageParts.push(`Cc: ${cleanCcList.join(', ')}`);
+  }
+  messageParts.push(`Subject: ${utf8Subject}`);
+
+  if (options?.inReplyTo) {
+    const cleanReplyId = String(options.inReplyTo).replace(/[\r\n]+/g, '').trim();
+    if (cleanReplyId) {
+      messageParts.push(`In-Reply-To: ${cleanReplyId}`);
+      const cleanRefs = String(options.references || '').replace(/[\r\n]+/g, ' ').trim();
+      const combinedRefs = cleanRefs
+        ? (cleanRefs.includes(cleanReplyId) ? cleanRefs : `${cleanRefs} ${cleanReplyId}`)
+        : cleanReplyId;
+      messageParts.push(`References: ${combinedRefs}`);
+    }
+  }
+
+  messageParts.push(
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset="UTF-8"',
+    'Content-Transfer-Encoding: 8bit',
+    '',
+    String(bodyText || '')
+  );
+
+  const rawMessage = Buffer.from(messageParts.join('\r\n'), 'utf-8')
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+
+  const dispatchRequest = async (token, includeThreadId) => {
+    const bodyPayload = { raw: rawMessage };
+    if (includeThreadId && options?.threadId) {
+      bodyPayload.threadId = String(options.threadId).trim();
+    }
+    return await gmailFetchWithTimeout('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(bodyPayload)
+    });
+  };
+
+  try {
+    let res = await dispatchRequest(accessToken, Boolean(options?.threadId));
+
+    // Self-heal expired cached token on HTTP 401
+    if (res.status === 401) {
+      accessToken = await refreshGmailToken(config, true);
+      if (!accessToken) return false;
+      res = await dispatchRequest(accessToken, Boolean(options?.threadId));
+    }
+
+    // Self-heal if Gmail rejects a stale or cross-account threadId (HTTP 400 / 404)
+    if (!res.ok && options?.threadId && (res.status === 400 || res.status === 404)) {
+      console.warn(`[Gmail Transport] threadId ${options.threadId} rejected (${res.status}). Retrying standalone send...`);
+      res = await dispatchRequest(accessToken, false);
+    }
+
+    if (!res.ok) {
+      const err = await res.text().catch(() => '');
+      console.error(`[Gmail Transport] Dispatch API rejected payload (${res.status}):`, err);
+      return false;
+    }
+
+    const ccLog = cleanCcList.length > 0 ? ` | CC: ${cleanCcList.join(', ')}` : '';
+    console.log(`[Gmail Transport] Successfully dispatched email to: ${primaryTo}${ccLog}`);
+    return true;
+  } catch (err) {
+    console.error('[Gmail Transport] Network/API Exception during dispatch:', err.message);
+    return false;
+  }
+}
+
+module.exports = {
+  refreshGmailToken,
+  verifyGmailConnection,
+  parseEmailAddressList,
+  computeReplyAllCcList,
+  extractEmailBodies,
+  extractEmailBody,
+  pollUnreadInboundEmails,
+  sendOutboundEmail
+};
