@@ -1,31 +1,33 @@
 /**
- * TITAN OS V6.1.7 — HEADLESS ERP ORCHESTRATOR
+ * TITAN OS V6.1.8 — HEADLESS ERP ORCHESTRATOR
  * Module: server.js
  * Purpose: Single-Threaded Atomic Boot, Native Meta Webhooks, Credential
  *          Sanitization, Rate-Limited Airtable Pacer & Linked-Record Resolver,
- *          Server-Wide Pro->Flash 503 Failover Cascade, Two-Way Client Joy
- *          Cannon Concierge (Scoped Subscriber Q&A, Autonomous Idempotent
- *          Client Service Request -> Daily Assignments Ticket Creation,
- *          Digital Twin Logging, & One-Tap Executive Relay), Canonical 9-Gate
- *          Named Milestones (with Passive Gate 5 Silicone & Conditional Gate 6
- *          Lights Y/N Logic), Maintenance Service Mode Guard, Context-Aware
- *          Zero-Swarm Maintenance Ticket Creation (Idempotent Update + On-Site
- *          Auto-Start + Explicit Site Override + Scheduled Date Resolution),
- *          Autonomous Returnables Engine (A-Frames & Steel Crates Tracker +
- *          Pickup), Executive/Supervisor Remote Check-In Override (/checkin),
- *          Multi-Court >3 Venue Disambiguation (Court X 1-10 & T10 Support),
- *          Hardened Audio/Text NLP Try-Catch Isolation & 20s Audio Download
- *          Timeout, Fixed 3-Arg Inventory Transport + Direct /inventory,
- *          /equipment & /returnables Slash Commands, Model-Type Indoor Weather
- *          Guard, Schema-Exact Reports 2 & Sites Sync, Universal Multilingual->
- *          English Forensic Pipeline (Swahili/Punjabi/Hindi/ES), Large Video
- *          Gemini File API Ingestion (>12MB), Retroactive "Be Water" Media
- *          Binding Buffer, QBO Finance Copilot, Atomic Message Deduplication,
- *          Voice Estimates, Full-Ledger Analytics, Court Configuration
- *          Inspector, IoT Telemetry, RBAC Bouncer, Zero-UI Site Provisioning,
- *          Virtual Readiness, Executive Drafting Mode (Screenshot Contact
- *          Lookup + 10-Min Post-Draft Send Lock), Delegated Gmail Diagnostic &
- *          2-Min Poller, and Field & Shop Swarm Dispatch.
+ *          Server-Wide Pro->Flash 503 Failover Cascade, Multimodal Two-Way
+ *          Client Joy Cannon Concierge (Text, Voice Note Transcription & Photo
+ *          Inspection + Supabase Archival, Scoped Subscriber Q&A, Autonomous
+ *          Idempotent Client Service Request -> Daily Assignments Ticket
+ *          Creation, Digital Twin Logging, & One-Tap Executive Relay),
+ *          Canonical 9-Gate Named Milestones (with Passive Gate 5 Silicone &
+ *          Conditional Gate 6 Lights Y/N Logic), Maintenance Service Mode
+ *          Guard, Context-Aware Zero-Swarm Maintenance Ticket Creation
+ *          (Idempotent Update + On-Site Auto-Start + Explicit Site Override +
+ *          Scheduled Date Resolution), Autonomous Returnables Engine (A-Frames
+ *          & Steel Crates Tracker + Pickup), Executive/Supervisor Remote
+ *          Check-In Override (/checkin), Multi-Court >3 Venue Disambiguation
+ *          (Court X 1-10 & T10 Support), Hardened Audio/Text NLP Try-Catch
+ *          Isolation & 20s Audio Download Timeout, Fixed 3-Arg Inventory
+ *          Transport + Direct /inventory, /equipment & /returnables Slash
+ *          Commands, Model-Type Indoor Weather Guard, Schema-Exact Reports 2
+ *          & Sites Sync, Universal Multilingual->English Forensic Pipeline
+ *          (Swahili/Punjabi/Hindi/ES), Large Video Gemini File API Ingestion
+ *          (>12MB), Retroactive "Be Water" Media Binding Buffer, QBO Finance
+ *          Copilot, Atomic Message Deduplication, Voice Estimates, Full-Ledger
+ *          Analytics, Court Configuration Inspector, IoT Telemetry, RBAC
+ *          Bouncer, Zero-UI Site Provisioning, Virtual Readiness, Executive
+ *          Drafting Mode (Screenshot Contact Lookup + 10-Min Post-Draft Send
+ *          Lock), Delegated Gmail Diagnostic & 2-Min Poller, and Field & Shop
+ *          Swarm Dispatch.
  */
 
 // ====================================================================
@@ -60,6 +62,7 @@ if (SANITIZED_AIRTABLE_BASE) {
   process.env.AIRTABLE_BASE_ID = SANITIZED_AIRTABLE_BASE;
 }
 
+const crypto = require('crypto');
 const express = require('express');
 const { createClient } = require('@supabase/supabase-js');
 
@@ -2256,8 +2259,76 @@ ${rawText ? `Raw Text:\n"${rawText}"` : 'Process attached audio dictation.'}`;
 }
 
 // ====================================================================
-// 3C. TWO-WAY CLIENT JOY CANNON CONCIERGE (SUBSCRIBER REPLY + AUTO SERVICE TICKETS)
+// 3C. MULTIMODAL TWO-WAY CLIENT JOY CANNON CONCIERGE (TEXT, VOICE & PHOTO)
 // ====================================================================
+
+async function downloadMetaMediaBuffer(config, mediaId, timeoutMs = 20000) {
+  if (!config?.meta?.accessToken || !mediaId) return null;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const metaRes = await fetch(`${config.meta.graphApiUrl}/${mediaId}`, {
+      headers: { 'Authorization': `Bearer ${config.meta.accessToken}` },
+      signal: controller.signal
+    });
+    const metaData = await metaRes.json().catch(() => ({}));
+    if (metaRes.ok && metaData?.url) {
+      const binRes = await fetch(metaData.url, {
+        headers: { 'Authorization': `Bearer ${config.meta.accessToken}` },
+        signal: controller.signal
+      });
+      if (binRes.ok) {
+        return Buffer.from(await binRes.arrayBuffer());
+      }
+    }
+  } catch (err) {
+    console.warn(`[Client Media Download] Failed for ${mediaId}:`, err.message);
+  } finally {
+    clearTimeout(timeoutId);
+  }
+  return null;
+}
+
+async function archiveClientMediaToSupabase(config, buffer, mimeType) {
+  if (!config?.supabase?.url || !config?.supabase?.serviceRoleKey || !buffer) return null;
+  try {
+    const now = new Date();
+    const yyyy = now.getUTCFullYear();
+    const mm = String(now.getUTCMonth() + 1).padStart(2, '0');
+    const ext = mimeType.includes('png') ? 'png' : (mimeType.includes('audio') || mimeType.includes('ogg') ? 'ogg' : 'jpg');
+    const filePath = `${yyyy}/${mm}/client_${crypto.randomUUID()}.${ext}`;
+    const bucket = config.supabase.bucket || 'titan-private-media';
+
+    const uploadRes = await fetchWithExponentialBackoff(`${config.supabase.url}/storage/v1/object/${bucket}/${filePath}`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${config.supabase.serviceRoleKey}`,
+        'apikey': config.supabase.serviceRoleKey,
+        'Content-Type': mimeType
+      },
+      body: buffer
+    }, 1);
+
+    if (!uploadRes || !uploadRes.ok) return null;
+
+    const signRes = await fetchWithExponentialBackoff(`${config.supabase.url}/storage/v1/object/sign/${bucket}/${filePath}`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${config.supabase.serviceRoleKey}`,
+        'apikey': config.supabase.serviceRoleKey,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ expiresIn: 604800 })
+    }, 1);
+
+    if (!signRes || !signRes.ok) return null;
+    const signData = await signRes.json();
+    return signData?.signedURL ? `${config.supabase.url}/storage/v1${signData.signedURL}` : null;
+  } catch (err) {
+    console.warn('[Client Media Vault] Archival skipped:', err.message);
+    return null;
+  }
+}
 
 function resolveExternalSubscriberContext(speakerPhone, allSites = [], allContacts = []) {
   const cleanSpeaker = whatsapp.normalizeE164Phone
@@ -2305,27 +2376,47 @@ async function handleExternalSubscriberReply(message, speakerPhone, dispatchTarg
   try {
     const { matchedSites, clientName } = resolveExternalSubscriberContext(speakerPhone, allSites, allContacts);
     const displayClient = clientName ? `${clientName} (+${speakerPhone})` : `+${speakerPhone}`;
-    const rawMsgText = String(
+    const msgType = message.type || 'text';
+
+    let rawMsgText = String(
       message.text?.body ||
       message.interactive?.button_reply?.title ||
       message.image?.caption ||
       message.video?.caption ||
-      (message.type === 'audio' || message.type === 'voice' ? '[Voice Message]' : `[${message.type || 'Message'}]`)
+      ''
     ).trim();
+
+    // Multimodal Ingestion: Download client voice notes or photos for transcription/inspection
+    let inlineMediaPart = null;
+    let clientPhotoVaultUrl = null;
+
+    if (msgType === 'audio' || msgType === 'voice') {
+      const audioObj = message[msgType];
+      const mimeType = audioObj?.mime_type || 'audio/ogg';
+      const audioBuf = await downloadMetaMediaBuffer(CONFIG, audioObj?.id, 20000);
+      if (audioBuf) {
+        inlineMediaPart = { inline_data: { mime_type: mimeType, data: audioBuf.toString('base64') } };
+      }
+      if (!rawMsgText) rawMsgText = '[Voice Note]';
+    } else if (msgType === 'image') {
+      const imgObj = message.image;
+      const mimeType = imgObj?.mime_type || 'image/jpeg';
+      const imgBuf = await downloadMetaMediaBuffer(CONFIG, imgObj?.id, 20000);
+      if (imgBuf) {
+        inlineMediaPart = { inline_data: { mime_type: mimeType, data: imgBuf.toString('base64') } };
+        clientPhotoVaultUrl = await archiveClientMediaToSupabase(CONFIG, imgBuf, mimeType);
+      }
+      if (!rawMsgText) rawMsgText = '[Photo]';
+    } else if (!rawMsgText) {
+      rawMsgText = `[${msgType}]`;
+    }
 
     if (matchedSites.length > 0) {
       const primarySite = matchedSites[0];
       const primarySiteName = getSiteDisplayName(primarySite);
       const siteNamesList = matchedSites.map(s => getSiteDisplayName(s)).join(', ');
 
-      // 1. Log client reply into the court's digital twin
-      const existingNote = String(primarySite.fields?.['Last Note'] || '');
-      const clientStamp = `[CLIENT REPLY] ${displayClient}: "${rawMsgText.slice(0, 300)}"`;
-      airtableWriteWithAutoDrop('Sites', {
-        'Last Note': existingNote ? `${clientStamp}\n${existingNote.slice(0, 800)}` : clientStamp
-      }, primarySite.id).catch(() => {});
-
-      // 2. Build strictly scoped public-safe context for ONLY this subscriber's court(s)
+      // 1. Build strictly scoped public-safe context for ONLY this subscriber's court(s)
       const safeCourtProfiles = matchedSites.map(s => {
         const f = s.fields || {};
         return {
@@ -2341,34 +2432,40 @@ async function handleExternalSubscriberReply(message, speakerPhone, dispatchTarg
         };
       });
 
-      // 3. Single-pass structured JSON concierge evaluation (detects service/maintenance requests + drafts warm reply)
+      // 2. Single-pass multimodal structured JSON concierge evaluation (Text + Voice + Photo)
       let isServiceRequest = false;
       let serviceScope = null;
+      let extractedSummary = rawMsgText;
       let clientReplyText = `🎾 Thanks${clientName ? ` ${clientName}` : ''}! We've logged your note for *${primarySiteName}* and forwarded it directly to Bob and the Bounce Padel team.`;
 
       try {
         const conciergePrompt = `You are the friendly Bounce Padel Client Concierge replying on WhatsApp to a client who just responded to a court update ("Joy Cannon").
 Client Name: ${clientName || 'Valued Client'}
-Client Message: "${rawMsgText}"
+Message Type: ${msgType}
+Text / Caption: "${rawMsgText}"
 
 Authorized Court Data (ONLY share facts from this JSON—never invent dates or pricing, and never mention internal tools/Airtable):
 ${JSON.stringify(safeCourtProfiles, null, 2)}
 
 Return STRICTLY JSON:
 {
-  "is_service_request": boolean (true if the client is requesting court maintenance, sand top-up, turf brushing/grooming, seam work, net tightening, glass/mesh/light attention, or reporting a physical issue on their court; false for praise, thanks, or general status questions),
+  "extracted_message": "if audio is attached, provide the exact English transcript; if an image is attached, describe what the photo shows (combining any caption); otherwise return the client's text",
+  "is_service_request": boolean (true if the client is requesting court maintenance, sand top-up, turf brushing/grooming, seam work, net tightening, glass/mesh/light attention, or showing/reporting a physical defect on their court; false for praise, thanks, or general status questions),
   "service_scope": "short 3-10 word summary of the requested maintenance work if is_service_request is true, else null",
   "reply_text": "warm, crisp WhatsApp reply under 320 characters"
 }
 
 Reply Guidelines:
-1. If is_service_request is true: warmly confirm we've logged their maintenance request for ${primarySiteName} (mentioning the specific need like sand/brushing) and notified Bob so we can get it scheduled.
+1. If is_service_request is true: warmly confirm we've logged their maintenance request for ${primarySiteName} (mentioning the specific need like sand/brushing/net/glass) and notified Bob so we can get it scheduled.
 2. If they gave praise/thanks/excitement: celebrate their court progress in 1-2 short sentences and note that Bob and the team saw it.
 3. If they asked a question about their court (milestone, turf/steel color, lights, model): answer clearly from Authorized Court Data in 2-3 short sentences.
 4. If they asked something not in Authorized Court Data (scheduling, exact delivery times, billing): warmly confirm you've forwarded their question directly to Bob Burk so he can reply right here.`;
 
+        const parts = [{ text: conciergePrompt }];
+        if (inlineMediaPart) parts.push(inlineMediaPart);
+
         const aiRes = await callGeminiResilient(CONFIG, {
-          contents: [{ role: 'user', parts: [{ text: conciergePrompt }] }],
+          contents: [{ role: 'user', parts }],
           generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }
         }, true);
 
@@ -2376,9 +2473,12 @@ Reply Guidelines:
           const aiData = await aiRes.json();
           const rawJson = (aiData.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
           const parsed = JSON.parse(rawJson.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
+          if (parsed.extracted_message) {
+            extractedSummary = String(parsed.extracted_message).trim();
+          }
           if (parsed.is_service_request === true) {
             isServiceRequest = true;
-            serviceScope = String(parsed.service_scope || rawMsgText).trim().slice(0, 180);
+            serviceScope = String(parsed.service_scope || extractedSummary).trim().slice(0, 180);
           }
           if (parsed.reply_text) {
             clientReplyText = String(parsed.reply_text).trim();
@@ -2387,6 +2487,14 @@ Reply Guidelines:
       } catch (conciergeErr) {
         console.warn('[Client Concierge] Using warm default reply:', conciergeErr.message);
       }
+
+      // 3. Log client reply (with transcript / photo link) into the court's digital twin
+      const existingNote = String(primarySite.fields?.['Last Note'] || '');
+      const photoSuffix = clientPhotoVaultUrl ? ` | Photo: ${clientPhotoVaultUrl}` : '';
+      const clientStamp = `[CLIENT REPLY] ${displayClient}: "${extractedSummary.slice(0, 300)}"${photoSuffix}`;
+      airtableWriteWithAutoDrop('Sites', {
+        'Last Note': existingNote ? `${clientStamp}\n${existingNote.slice(0, 800)}` : clientStamp
+      }, primarySite.id).catch(() => {});
 
       // 4. Autonomous Idempotent Daily Assignments Ticket Creation for Client Service Requests
       let ticketBadgeLine = '';
@@ -2404,7 +2512,7 @@ Reply Guidelines:
             return matchesSite && (aType === 'service' || aType === 'maintenance') && tCat !== 'logistics';
           });
 
-          const noteEntry = `[${nowIso}] [CLIENT SERVICE REQUEST] ${displayClient}: ${serviceScope} ("${rawMsgText.slice(0, 220)}")`;
+          const noteEntry = `[${nowIso}] [CLIENT SERVICE REQUEST] ${displayClient}: ${serviceScope} ("${extractedSummary.slice(0, 220)}")${photoSuffix}`;
 
           if (existingTicket) {
             const prevNotes = String(existingTicket.fields?.['Notes'] || '');
@@ -2436,16 +2544,17 @@ Reply Guidelines:
 
       await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, clientReplyText);
 
-      // 5. Instant Executive Relay to Bob with Ticket Status + One-Tap "Reply to Client" Button
+      // 5. Instant Executive Relay to Bob with Transcript/Photo + Ticket Status + One-Tap "Reply to Client" Button
       const relayHeader = isServiceRequest ? '🛠️ *CLIENT SERVICE REQUEST (JOY CANNON)*' : '💬 *CLIENT JOY CANNON REPLY*';
+      const photoRelayLine = clientPhotoVaultUrl ? `\n📸 *Client Photo:* ${clientPhotoVaultUrl}` : '';
       const relayCard =
         `${relayHeader}\n` +
         `━━━━━━━━━━━━━━━━━━━━\n` +
         `🏟️ *Court:* ${siteNamesList}\n` +
         `👤 *Client:* ${displayClient}\n` +
-        `💭 *Message:* "${rawMsgText.slice(0, 450)}"${ticketBadgeLine}\n` +
+        `💭 *Message:* "${extractedSummary.slice(0, 400)}"${photoRelayLine}${ticketBadgeLine}\n` +
         `━━━━━━━━━━━━━━━━━━━━\n` +
-        `🤖 *Concierge Replied:* "${clientReplyText.slice(0, 220)}"`;
+        `🤖 *Concierge Replied:* "${clientReplyText.slice(0, 200)}"`;
 
       clientReplySessions.set(CONFIG.meta.targetVerifiedPhone, {
         active: false,
@@ -2464,18 +2573,35 @@ Reply Guidelines:
       return;
     }
 
-    // Unknown external caller not linked to any court — polite acknowledgment + forward to HQ as potential lead
+    // Unknown external caller not linked to any court — transcribe/describe if multimodal, acknowledge, & relay to HQ
+    let leadSummary = rawMsgText;
+    if (inlineMediaPart) {
+      try {
+        const leadPrompt = `Briefly transcribe this voice note or describe this photo from a prospective Bounce Padel customer in 1-2 sentences. Output ONLY plain text.`;
+        const leadRes = await callGeminiResilient(CONFIG, {
+          contents: [{ role: 'user', parts: [{ text: leadPrompt }, inlineMediaPart] }],
+          generationConfig: { temperature: 0.1 }
+        }, true);
+        if (leadRes && leadRes.ok) {
+          const leadData = await leadRes.json();
+          const txtOut = (leadData.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+          if (txtOut) leadSummary = txtOut;
+        }
+      } catch (e) {}
+    }
+
     await whatsapp.sendWhatsAppMessage(
       CONFIG,
       dispatchTarget,
       `🎾 Thanks for reaching out to *Bounce Padel*! Your message has been forwarded directly to Bob Burk and our team—we'll be in touch shortly.`
     );
 
+    const leadPhotoLine = clientPhotoVaultUrl ? `\n📸 *Photo:* ${clientPhotoVaultUrl}` : '';
     const leadRelayCard =
       `📩 *INBOUND EXTERNAL WHATSAPP*\n` +
       `━━━━━━━━━━━━━━━━━━━━\n` +
       `👤 *From:* ${displayClient}\n` +
-      `💭 *Message:* "${rawMsgText.slice(0, 450)}"\n` +
+      `💭 *Message:* "${leadSummary.slice(0, 420)}"${leadPhotoLine}\n` +
       `━━━━━━━━━━━━━━━━━━━━\n` +
       `_Not currently listed as a Worker or Court Subscriber._`;
 
@@ -2956,7 +3082,7 @@ app.post('/webhook', async (req, res) => {
     // EXTERNAL SUBSCRIBER / CLIENT CONCIERGE INTERCEPTOR (HARD SECURITY GATE)
     // ------------------------------------------------------------------
     if (callerIdentity.type === 'UNKNOWN' && !isMasterAdmin) {
-      console.log(`[Client Concierge] Intercepted external message from +${speakerPhone}. Routing to Two-Way Joy Cannon Concierge.`);
+      console.log(`[Client Concierge] Intercepted external message from +${speakerPhone}. Routing to Multimodal Two-Way Joy Cannon Concierge.`);
       await handleExternalSubscriberReply(message, speakerPhone, dispatchTarget, allSites, allContacts);
       return;
     }
@@ -4897,7 +5023,7 @@ app.post('/api/sync-oracle', async (req, res) => {
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'healthy',
-    version: '6.1.7',
+    version: '6.1.8',
     oracleDocsLoaded: getActiveOracleURIs().length,
     sitesCached: Array.isArray(memoryCache.sites) ? memoryCache.sites.length : 0,
     sitesTableResolved: airtableSchemaCache.sitesTable,
@@ -4948,7 +5074,7 @@ if (!globalThis.__TITAN_SERVER_INITIALIZED__) {
     : 'MISSING';
 
   console.log(`====================================================================`);
-  console.log(`🚀 TITAN OS V6.1.7 SINGLE-THREADED ORCHESTRATOR RUNNING`);
+  console.log(`🚀 TITAN OS V6.1.8 SINGLE-THREADED ORCHESTRATOR RUNNING`);
   console.log(`🔑 Airtable Auth: ${keyFingerprint} | Base: ${CONFIG.airtable.baseId}`);
   console.log(`====================================================================`);
 
