@@ -1,5 +1,5 @@
 /**
- * TITAN OS V6.1.8 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
+ * TITAN OS V6.1.9 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
  * Module: whatsapp.js
  * Purpose: Webhooks, Debouncing, NLP Intent Routing (Swarm, Fabrication,
  *          Zero-Swarm Maintenance Ticket Scheduling with ISO Date Resolution,
@@ -7,19 +7,21 @@
  *          Autonomous Returnables Tracking for A-Frames & Steel Crates),
  *          Adaptive 10-Min Pro->Flash 503/Timeout Circuit Breaker (NLP,
  *          Vision, Translation, & Email Triage), Self-Healing Denominator-
- *          Capped Cumulative Milestone Memory & Strict Gate 10 Completion
- *          Lock, Direct Completion % Sync, Caption-Aware Returnables Auto-
- *          Clear, Large Video Gemini File API Support, AI-Guided Video Hero-
- *          Keyframe Splicing for Joy Cannon, Self-Healing Joy Cannon Template
- *          (Locale + Header + Param Count Auto-Heal + Native 24h Image
- *          Fallback + Proactive HQ Cold-Window Delivery Diagnostics),
- *          Universal Multilingual -> English Client Translation (Swahili,
- *          Spanish, Punjabi, Hindi, etc.), International E.164 Phone
- *          Normalization (North America + Europe), Maintenance Service Mode &
- *          Two-Transition Joy Cannon Waterfall, Model-Type-Aware Indoor Site
- *          Weather Guard, Time-Slice Stamping, Supabase Private Vault Storage,
- *          BOM Triggers, Forwarded-Chain & Signature-Clean Email Triage,
- *          Multi-Court Disambiguation, and Schema Normalization.
+ *          Capped Cumulative Milestone Memory + Cleared Milestones Persistence
+ *          & Strict Gate 10 Completion Lock, Direct Completion % Sync,
+ *          Caption-Aware Returnables Auto-Clear, Large Video Gemini File API
+ *          Support, AI-Guided Video Hero-Keyframe Splicing for Joy Cannon,
+ *          Self-Healing Joy Cannon Template (Locale + Header + Param Count
+ *          Auto-Heal + Native 24h Image Fallback + Proactive HQ Cold-Window
+ *          Delivery Diagnostics), Universal Multilingual -> English Client
+ *          Translation (Swahili, Spanish, Punjabi, Hindi, etc.), International
+ *          E.164 Phone Normalization (North America + Europe), Maintenance
+ *          Service Mode & Two-Transition Joy Cannon Waterfall, Model-Type-Aware
+ *          Indoor Site Weather Guard + Outdoor Hold Ledger Sync, Time-Slice
+ *          Stamping, Supabase Private Vault Storage, BOM Triggers, Thread-Aware
+ *          CC / Reply-All / One-Tap Suggested Email Gatekeeper with Zero-Cost
+ *          Automated Receipt Bypass, Multi-Court Disambiguation, and Schema
+ *          Normalization.
  */
 
 const crypto = require('crypto');
@@ -1102,18 +1104,29 @@ async function bindSiteContext(config, site, worker, callerIdentity, dispatchTar
     }
   }
 
-  airtableWriteWithAutoDrop('Sites', {
-    'Last Note': `[SITE BOUND] ${workerName} checked in (${Math.round(distanceMeters)}m from court).`,
-    'Last Intent': 'PRESENCE_VERIFIED'
-  }, site.id).catch(() => {});
-
   const indoor = isIndoorSite(site);
   let arrivalWeather = indoor ? '' : overriddenWeatherStr;
+  let hasActiveOutdoorHold = Boolean(!indoor && overriddenWeatherStr && /HOLD|HAZARD|LIGHTNING/i.test(overriddenWeatherStr));
 
   if (!indoor && userLat && userLon && !arrivalWeather) {
     const weather = await getHyperlocalWeather(userLat, userLon);
-    if (weather) arrivalWeather = evaluateWeatherTripwires(weather).summaryText;
+    if (weather) {
+      const evaluated = evaluateWeatherTripwires(weather);
+      arrivalWeather = evaluated.summaryText;
+      if (evaluated.criticalAlerts.length > 0 || evaluated.holds.length > 0) {
+        hasActiveOutdoorHold = true;
+      }
+    }
   }
+
+  const cleanHoldSummary = hasActiveOutdoorHold
+    ? ` | Weather Hold: ${String(arrivalWeather).replace(/[\r\n*]+/g, ' ').trim().slice(0, 220)}`
+    : '';
+
+  airtableWriteWithAutoDrop('Sites', {
+    'Last Note': `[SITE BOUND] ${workerName} checked in (${Math.round(distanceMeters)}m from court).${cleanHoldSummary}`,
+    'Last Intent': hasActiveOutdoorHold ? 'WEATHER_HOLD_OBSERVED' : 'PRESENCE_VERIFIED'
+  }, site.id).catch(() => {});
 
   const isMaintenance = site.fields['Workflow Mode'] === 'MAINTENANCE';
   const statusLine = isMaintenance
@@ -1206,7 +1219,8 @@ Rules:
 - LEDGER_QUERY: If the user asks analytical questions across the fleet or database (e.g., "How many courts are scheduled?", "What is our capacity?"), classify as LEDGER_QUERY.
 - DYNAMIC_SITE_UPDATE: If the user asks to update site fields or set maintenance subscribers, classify as DYNAMIC_SITE_UPDATE.
 - EQUIPMENT_QUERY / EQUIPMENT_UPDATE: For serialized fleet trailers, glass movers, and forklifts (NOT A-frames or steel crates).
-- INVENTORY_QUERY / INVENTORY_UPDATE: If the user asks for their inventory list, checks stock levels, or reports yard counts/usage (e.g., "Can I have my inventory list?", "We have 14 panes of glass and 6 rolls of blue turf", "Used 4 tubs of turf adhesive").
+- INVENTORY_QUERY / INVENTORY_UPDATE: If the user asks for their inventory list, weekly count, low stock, checks stock levels, or reports yard counts/usage (e.g., "Can I have my inventory list?", "What needs to be counted?", "We have 14 panes of glass and 6 rolls of blue turf", "Used 4 tubs of turf adhesive").
+- ORACLE_QUERY: If the user asks engineering, blueprint, concrete slab thickness, anchor bolt torque, hurricane wind-load, or lighting specification questions from technical manuals.
 - READINESS_QUERY: Only classify as READINESS_QUERY if they explicitly ask if a site is ready to mobilize or build.`;
 
   const contentParts = [{ text: intentPrompt }];
@@ -1247,7 +1261,6 @@ Rules:
 
   return JSON.parse(rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
 }
-
 // ====================================================================
 // 6. BLIND VISUAL FORENSICS, VIDEO KEYFRAME SPLICER & 10-GATE PIPELINE
 // ====================================================================
@@ -1305,7 +1318,7 @@ Return STRICTLY JSON:
   "summary": "string (concise, professional 2-sentence maintenance update in target language using 'maintenance' rather than 'repair')"
 }`;
 
-// Helper: Self-Healing Denominator-Capped & Visual-Reality-Guarded Milestone Memory (Entry #045 + V6.1.8 Fix)
+// Helper: Self-Healing Denominator-Capped & Visual-Reality-Guarded Milestone Memory (Entry #045 + V6.1.9)
 function extractPersistedCanonicalGates(site, currentSweepCanonical = []) {
   const recovered = new Set();
   if (!site) return recovered;
@@ -1356,10 +1369,9 @@ function extractPersistedCanonicalGates(site, currentSweepCanonical = []) {
 
   for (const item of titleToCanonical) {
     if (currentGateLower.includes(item.kw)) {
-      // Collect active canonical gates up to item.gate
       let inferredActive = activeGateSequence.filter(g => g <= item.gate && g <= 8);
 
-      // CRITICAL SELF-HEAL: Never allow Current Gate text to backfill more active gates than its own "(X/Y Verified)" numerator!
+      // CRITICAL SELF-HEAL: Never allow Current Gate text to backfill more active gates than its own "(X/Y Verified)" numerator
       if (verifiedCountCap !== null && Number.isFinite(verifiedCountCap) && verifiedCountCap >= 0) {
         inferredActive = inferredActive.slice(0, verifiedCountCap);
       }
@@ -1741,7 +1753,7 @@ async function resolveTicketRequesterPhone(config, ticketRecord) {
     if (normalized.length >= 10 && normalized.length <= 15) return normalized;
   }
 
-  const emailMatch = notes.match(/([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/i);
+  const emailMatch = notes.match(/([a-zA-Z0-9._+-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/i);
   if (emailMatch && typeof config.getCachedContacts === 'function') {
     try {
       const contacts = await config.getCachedContacts();
@@ -1925,7 +1937,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       ? (audit.cleanliness_passed ? 'Maintenance Complete' : 'Maintenance in Progress')
       : (canonicalProgress ? canonicalProgress.currentGateLabel : `${latestMilestoneTitle} (${verifiedGates.length}/11 Verified)`);
 
-    // Stage 3: Ledger Mutation (Sites & Reports 2) + Direct Completion % Sync + Time-Slice Stamps + Returnables
+    // Stage 3: Ledger Mutation (Sites & Reports 2) + Direct Completion % & Cleared Milestones Sync + Returnables
     const auditNote = `[FORENSIC SWEEP] ${workerName}: ${gateLabel}. ${audit.summary || ''}${validLinks.length > 0 ? `\nVault: ${validLinks.join(', ')}` : ''}`;
 
     const sitePatch = {
@@ -1957,7 +1969,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       }
     }
 
-    // Autonomous Build Time-Slice Stamps + Completion % Sync + First Check-In Returnables Seeding
+    // Autonomous Build Time-Slice Stamps + Completion % + Cleared Milestones Persistence + Returnables Seeding
     if (workflowMode === 'INSTALLATION') {
       if (!site.fields['Install Started'] && verifiedGates.some(g => g >= 1)) {
         sitePatch['Install Started'] = new Date().toISOString();
@@ -1965,6 +1977,18 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 
       if (canonicalProgress) {
         sitePatch['Completion %'] = Number(canonicalProgress.ratio.toFixed(2));
+      }
+
+      // Persist Cleared Milestones (Gates 1..8) to Airtable so cumulative memory survives Render restarts
+      if (cumulativeSet.size > 0) {
+        const persistedMilestoneStr = [...cumulativeSet]
+          .filter(g => g >= 1 && g <= 8)
+          .sort((a, b) => a - b)
+          .map(g => `Gate ${g}`)
+          .join(',');
+        if (persistedMilestoneStr) {
+          sitePatch['Cleared Milestones'] = persistedMilestoneStr;
+        }
       }
 
       // Auto-seed A-Frames On Site & Steel Crates On Site = 'Yes' on first verified installation sweep
@@ -2176,7 +2200,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 }
 
 // ====================================================================
-// 7. INBOUND EMAIL WEBHOOK & CONTEXT-RICH SEMANTIC AI GATEKEEPER
+// 7. THREAD-AWARE INBOUND EMAIL GATEKEEPER (CC, REPLY-ALL & ONE-TAP SEND)
 // ====================================================================
 
 function cleanEmailPreviewText(rawText) {
@@ -2190,18 +2214,58 @@ function cleanEmailPreviewText(rawText) {
     .slice(0, 220);
 }
 
+// Zero-Cost Pre-LLM Automated Receipt Bypass (never drops human forwards)
+function isAutomatedNoiseEmail(primarySender, subjectLine) {
+  const sender = String(primarySender || '').toLowerCase().trim();
+  const subj = String(subjectLine || '').trim();
+  if (/^(?:fwd|fw|re):/i.test(subj)) return false;
+
+  if (/^(?:mailer-daemon|postmaster|payments-noreply|workspace-noreply|calendar-notification)@/i.test(sender)) {
+    return true;
+  }
+  if (/@(?:intuit\.com|notifications\.intuit\.com)$/i.test(sender) && /we got your email/i.test(subj)) {
+    return true;
+  }
+  if (/@google\.com$/i.test(sender) && /your invoice is available for/i.test(subj)) {
+    return true;
+  }
+  return false;
+}
+
 async function handleInboundEmail(config, emailPayload, getCachedContacts) {
   try {
     const extractEmails = (str) => {
-      const matches = String(str || '').match(/([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/gi);
-      return matches ? matches.map((e) => e.toLowerCase().trim()) : [];
+      const matches = String(str || '').match(/([a-zA-Z0-9._+-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/gi);
+      return matches ? [...new Set(matches.map((e) => e.toLowerCase().trim()))] : [];
     };
 
-    const senderEmails = extractEmails(emailPayload?.from);
-    if (senderEmails.length === 0) {
+    const replyToEmails = extractEmails(emailPayload?.replyTo);
+    const fromEmails = extractEmails(emailPayload?.from);
+    const primaryReplyEmail = replyToEmails[0] || fromEmails[0] || '';
+
+    if (!primaryReplyEmail) {
       console.warn('[Email Handler] No valid sender emails extracted.');
       return;
     }
+
+    const subjectLine = String(emailPayload?.subject || '(No Subject)').trim();
+
+    if (isAutomatedNoiseEmail(primaryReplyEmail, subjectLine)) {
+      console.log(`[Email Gatekeeper] 🛡️ Fast-filtered automated system receipt from ${primaryReplyEmail}: "${subjectLine}"`);
+      return;
+    }
+
+    const selfEmail = String(config?.gmail?.authenticatedEmail || 'bburk@bouncepadelcourts.com').toLowerCase().trim();
+    const ccRecipients = [...new Set([
+      ...fromEmails,
+      ...extractEmails(emailPayload?.to),
+      ...extractEmails(emailPayload?.cc)
+    ])].filter(addr =>
+      addr &&
+      addr !== primaryReplyEmail &&
+      addr !== selfEmail &&
+      !/^(?:no-?reply|donotreply|mailer-daemon|postmaster)@/i.test(addr)
+    );
 
     let contacts = [];
     if (typeof getCachedContacts === 'function') {
@@ -2213,7 +2277,7 @@ async function handleInboundEmail(config, emailPayload, getCachedContacts) {
     }
 
     const knownNames = [];
-    senderEmails.forEach((senderEmail) => {
+    fromEmails.forEach((senderEmail) => {
       const contact = contacts.find((c) => {
         const contactEmail = String(c?.fields?.['Email'] || '').toLowerCase().trim();
         return contactEmail === senderEmail;
@@ -2245,13 +2309,14 @@ async function handleInboundEmail(config, emailPayload, getCachedContacts) {
 
     const fullBodyText = (rawPlain || rawHtml).substring(0, 4000);
     const cleanExcerpt = cleanEmailPreviewText(fullBodyText);
-    const subjectLine = String(emailPayload?.subject || '(No Subject)').trim();
     const isForwarded = /-{2,}\s*Forwarded message\s*-{2,}|^Fwd:/i.test(subjectLine + '\n' + fullBodyText);
 
     const triagePrompt = `You are the Commercial Triage Gatekeeper for Bounce Padel.
 Classify this inbound email and determine if it requires immediate executive attention on WhatsApp.
 
 From: ${emailPayload?.from}
+To: ${emailPayload?.to || ''}
+Cc: ${emailPayload?.cc || ''}
 Subject: "${subjectLine}"
 Body:
 """
@@ -2302,6 +2367,23 @@ Return STRICTLY JSON:
       return;
     }
 
+    const draftText = String(triage.draft_reply || '').trim().slice(0, 340);
+
+    // Register verified critical email thread in server.js V6.1.9 (protects active session from spam overwrites)
+    if (typeof config.registerCriticalEmailSession === 'function') {
+      config.registerCriticalEmailSession({
+        from: emailPayload?.from || '',
+        primaryReplyEmail,
+        ccRecipients,
+        subject: subjectLine,
+        bodyText: fullBodyText,
+        suggestedDraft: draftText,
+        threadId: emailPayload?.threadId || null,
+        messageIdHeader: emailPayload?.messageIdHeader || null,
+        referencesHeader: emailPayload?.referencesHeader || null
+      });
+    }
+
     const badgeMap = {
       COMMERCIAL_LEAD: '💰 COMMERCIAL LEAD',
       MAINTENANCE_REQUEST: '🛠️ MAINTENANCE REQUEST',
@@ -2310,29 +2392,46 @@ Return STRICTLY JSON:
     };
     const badge = badgeMap[triage.category] || '📧 PRIORITY EMAIL';
 
-    const senderDisplay = knownNames.length > 0 ? `${knownNames[0]} (${senderEmails[0]})` : senderEmails[0];
+    const senderDisplay = knownNames.length > 0 ? `${knownNames[0]} (${primaryReplyEmail})` : primaryReplyEmail;
     console.log(`[Email Gatekeeper] ✅ Routing ${triage.category} to HQ (${targetPhones.join(', ')})`);
 
-    // Prefer AI's signature-free digest on forwarded emails so vendor/invoice details below the signature aren't cut off
     const summaryLine = (isForwarded && triage.message_digest)
       ? triage.message_digest
       : (cleanExcerpt || triage.message_digest || triage.reason);
 
-    const contextBlock = `💬 *Summary:* ${String(summaryLine).slice(0, 340)}`;
-    const draftText = String(triage.draft_reply || '').trim().slice(0, 360);
+    const ccDisplayLine = ccRecipients.length > 0
+      ? `\n👥 *CC (${ccRecipients.length}):* ${ccRecipients.join(', ').slice(0, 140)}`
+      : '';
+
+    const contextBlock = `💬 *Summary:* ${String(summaryLine).slice(0, 320)}`;
 
     const formattedDispatch =
       `📬 *TITAN OS | INBOUND EMAIL*\n` +
       `━━━━━━━━━━━━━━━━━━━━\n` +
       `*${badge}*\n` +
-      `👤 *From:* ${senderDisplay}\n` +
+      `👤 *From:* ${senderDisplay}${ccDisplayLine}\n` +
       `📌 *Subject:* ${subjectLine.slice(0, 90)}\n` +
       `${contextBlock}\n` +
       `━━━━━━━━━━━━━━━━━━━━\n` +
       `*Suggested Draft:*\n\n` +
       `${draftText}`;
 
-    const buttons = [{ id: `DRAFT_REPLY_${senderEmails[0]}`, title: 'Draft Reply' }];
+    // Meta supports up to 3 interactive buttons (<=20 chars each)
+    let buttons;
+    if (ccRecipients.length > 0) {
+      buttons = [
+        { id: `DRAFT_SONLY_${primaryReplyEmail}`, title: 'Reply Sender' },
+        { id: `DRAFT_RALL_${primaryReplyEmail}`, title: `Reply All (+${ccRecipients.length})` }
+      ];
+      if (draftText) {
+        buttons.push({ id: `SEND_SUGGESTED_${primaryReplyEmail}`, title: 'Send Suggested' });
+      }
+    } else {
+      buttons = [{ id: `DRAFT_REPLY_${primaryReplyEmail}`, title: 'Draft Custom' }];
+      if (draftText) {
+        buttons.push({ id: `SEND_SUGGESTED_${primaryReplyEmail}`, title: 'Send Suggested' });
+      }
+    }
 
     for (const phone of targetPhones) {
       await sendWhatsAppButtons(config, phone, formattedDispatch, buttons);
@@ -2345,12 +2444,12 @@ Return STRICTLY JSON:
           'Assignment Type': triage.category === 'MAINTENANCE_REQUEST' ? 'Service' : 'Sales',
           'Status': 'Open',
           'Priority': 'High',
-          'Notes': `[${triage.category} - EMAIL] Follow up required with ${senderDisplay}.\n\nSubject: ${subjectLine}\n\n${(triage.message_digest || cleanExcerpt || fullBodyText).slice(0, 500)}`
+          'Notes': `[${triage.category} - EMAIL] Follow up required with ${senderDisplay}${ccRecipients.length > 0 ? ` (CC: ${ccRecipients.join(', ')})` : ''}.\n\nSubject: ${subjectLine}\n\n${(triage.message_digest || cleanExcerpt || fullBodyText).slice(0, 500)}`
         };
 
         if (typeof config.airtableWriteWithAutoDrop === 'function') {
           await config.airtableWriteWithAutoDrop('Daily Assignments', assignmentFields);
-          console.log(`[Email Handler] Autonomous ${assignmentFields['Assignment Type']} Assignment created for ${senderEmails[0]}.`);
+          console.log(`[Email Handler] Autonomous ${assignmentFields['Assignment Type']} Assignment created for ${primaryReplyEmail}.`);
         } else if (config.airtable?.apiKey && config.airtable?.baseId) {
           const writeUrl = `${config.airtable.endpoint || 'https://api.airtable.com/v0'}/${config.airtable.baseId}/Daily%20Assignments`;
           await fetchWithExponentialBackoff(writeUrl, {
@@ -2361,7 +2460,7 @@ Return STRICTLY JSON:
             },
             body: JSON.stringify({ fields: assignmentFields })
           }, 2, 15000);
-          console.log(`[Email Handler] Autonomous ${assignmentFields['Assignment Type']} Assignment created for ${senderEmails[0]}.`);
+          console.log(`[Email Handler] Autonomous ${assignmentFields['Assignment Type']} Assignment created for ${primaryReplyEmail}.`);
         }
       } catch (assignErr) {
         console.error('[Email Handler] Failed to create assignment:', assignErr.message);
@@ -2446,6 +2545,7 @@ module.exports = {
   sendWhatsAppMessage,
   sendWhatsAppImage,
   sendWhatsAppButtons,
+  sendWhatsAppTemplate,
   fanOutToSubscribers,
   isIndoorSite,
   isOperationalOrExecutiveSite,
