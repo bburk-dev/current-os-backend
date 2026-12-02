@@ -1,28 +1,29 @@
 /**
- * TITAN OS V6.1.5 — HEADLESS ERP ORCHESTRATOR
+ * TITAN OS V6.1.6 — HEADLESS ERP ORCHESTRATOR
  * Module: server.js
  * Purpose: Single-Threaded Atomic Boot, Native Meta Webhooks, Credential
  *          Sanitization, Rate-Limited Airtable Pacer & Linked-Record Resolver,
- *          Canonical 9-Gate Named Milestones (with Passive Gate 5 Silicone &
- *          Conditional Gate 6 Lights Y/N Logic), Maintenance Service Mode Guard,
- *          Context-Aware Zero-Swarm Maintenance Ticket Creation (Idempotent
- *          Update + On-Site Auto-Start + Explicit Site Override + Scheduled
- *          Date Resolution), Autonomous Returnables Engine (A-Frames & Steel
- *          Crates Tracker + Pickup), Executive/Supervisor Remote Check-In
- *          Override (/checkin), Multi-Court >3 Venue Disambiguation
- *          (Court X 1-10 & T10 Support), Hardened Audio/Text NLP Try-Catch
- *          Isolation & 20s Audio Download Timeout, Fixed 3-Arg Inventory
- *          Transport + Direct /inventory, /equipment & /returnables Slash
- *          Commands, Model-Type Indoor Weather Guard, Schema-Exact Reports 2
- *          & Sites Sync, Universal Multilingual->English Forensic Pipeline
- *          (Swahili/Punjabi/Hindi/ES), Large Video Gemini File API Ingestion
- *          (>12MB), Retroactive "Be Water" Media Binding Buffer, QBO Finance
- *          Copilot, Atomic Message Deduplication, Voice Estimates, Full-Ledger
- *          Analytics, Court Configuration Inspector, IoT Telemetry, RBAC
- *          Bouncer, Zero-UI Site Provisioning, Virtual Readiness, Executive
- *          Drafting Mode (Screenshot Contact Lookup + 10-Min Post-Draft Send
- *          Lock), Delegated Gmail Diagnostic & 2-Min Poller, and Field & Shop
- *          Swarm Dispatch.
+ *          Two-Way Client Joy Cannon Concierge (Scoped Subscriber Q&A,
+ *          Digital Twin Logging, & One-Tap Executive Relay), Canonical 9-Gate
+ *          Named Milestones (with Passive Gate 5 Silicone & Conditional Gate 6
+ *          Lights Y/N Logic), Maintenance Service Mode Guard, Context-Aware
+ *          Zero-Swarm Maintenance Ticket Creation (Idempotent Update + On-Site
+ *          Auto-Start + Explicit Site Override + Scheduled Date Resolution),
+ *          Autonomous Returnables Engine (A-Frames & Steel Crates Tracker +
+ *          Pickup), Executive/Supervisor Remote Check-In Override (/checkin),
+ *          Multi-Court >3 Venue Disambiguation (Court X 1-10 & T10 Support),
+ *          Hardened Audio/Text NLP Try-Catch Isolation & 20s Audio Download
+ *          Timeout, Fixed 3-Arg Inventory Transport + Direct /inventory,
+ *          /equipment & /returnables Slash Commands, Model-Type Indoor Weather
+ *          Guard, Schema-Exact Reports 2 & Sites Sync, Universal Multilingual->
+ *          English Forensic Pipeline (Swahili/Punjabi/Hindi/ES), Large Video
+ *          Gemini File API Ingestion (>12MB), Retroactive "Be Water" Media
+ *          Binding Buffer, QBO Finance Copilot, Atomic Message Deduplication,
+ *          Voice Estimates, Full-Ledger Analytics, Court Configuration
+ *          Inspector, IoT Telemetry, RBAC Bouncer, Zero-UI Site Provisioning,
+ *          Virtual Readiness, Executive Drafting Mode (Screenshot Contact
+ *          Lookup + 10-Min Post-Draft Send Lock), Delegated Gmail Diagnostic &
+ *          2-Min Poller, and Field & Shop Swarm Dispatch.
  */
 
 // ====================================================================
@@ -337,6 +338,7 @@ const ASSIGNMENTS_CACHE_TTL_MS = 3 * 60 * 1000;
 const UNBOUND_MEDIA_TTL_MS = 10 * 60 * 1000;
 const MULTI_COURT_SELECT_TTL_MS = 10 * 60 * 1000;
 const DRAFT_LOCK_TTL_MS = 10 * 60 * 1000;
+const CLIENT_REPLY_TTL_MS = 15 * 60 * 1000;
 const pendingNewSiteRequests = new Map();
 const pendingUnboundMediaBatches = new Map();
 const pendingCourtSelections = new Map(); // Key: speakerPhone -> { candidates: [], timestamp: number }
@@ -344,6 +346,7 @@ const processedMessageIds = new Map();
 const processedGmailIds = new Set();
 const DEDUP_TTL_MS = 300 * 1000;
 const draftingSessions = new Map();
+const clientReplySessions = new Map(); // Key: execPhone -> { targetPhone, clientName, siteName, timestamp }
 
 const airtableSchemaCache = {
   discovered: false,
@@ -2236,6 +2239,190 @@ ${rawText ? `Raw Text:\n"${rawText}"` : 'Process attached audio dictation.'}`;
   }
 }
 
+// ====================================================================
+// 3C. TWO-WAY CLIENT JOY CANNON CONCIERGE (SUBSCRIBER REPLY HANDLER)
+// ====================================================================
+
+function resolveExternalSubscriberContext(speakerPhone, allSites = [], allContacts = []) {
+  const cleanSpeaker = whatsapp.normalizeE164Phone
+    ? whatsapp.normalizeE164Phone(speakerPhone)
+    : String(speakerPhone || '').replace(/\D/g, '');
+  if (!cleanSpeaker) return { matchedSites: [], clientName: null, contactRecord: null };
+
+  const phoneMatches = (rawCandidate) => {
+    const norm = whatsapp.normalizeE164Phone
+      ? whatsapp.normalizeE164Phone(rawCandidate)
+      : String(rawCandidate || '').replace(/\D/g, '');
+    if (!norm || norm.length < 10) return false;
+    return norm === cleanSpeaker || cleanSpeaker.endsWith(norm) || norm.endsWith(cleanSpeaker);
+  };
+
+  const matchedSites = allSites.filter(s => {
+    if (isExecutiveOrOperationalSite(s)) return false;
+    const f = s.fields || {};
+    const combinedRaw = [
+      f['Subscribed Phones'],
+      f['Subscriber Phones'],
+      f['Maintenance Subscribers'],
+      f['Client Phone']
+    ]
+      .filter(Boolean)
+      .flatMap(val => Array.isArray(val) ? val : String(val).split(/[,;\n]+/));
+
+    return combinedRaw.some(num => phoneMatches(num));
+  });
+
+  const contactRecord = allContacts.find(c => {
+    const f = c.fields || {};
+    const candidates = [f['WhatsApp Number'], f['Phone'], f['Mobile'], f['Phone E164']].filter(Boolean);
+    return candidates.some(num => phoneMatches(num));
+  }) || null;
+
+  const clientName = contactRecord
+    ? String(contactRecord.fields?.['First Name'] || contactRecord.fields?.['Full Name'] || contactRecord.fields?.['Name'] || '').trim()
+    : null;
+
+  return { matchedSites, clientName, contactRecord };
+}
+
+async function handleExternalSubscriberReply(message, speakerPhone, dispatchTarget, allSites, allContacts) {
+  try {
+    const { matchedSites, clientName } = resolveExternalSubscriberContext(speakerPhone, allSites, allContacts);
+    const displayClient = clientName ? `${clientName} (+${speakerPhone})` : `+${speakerPhone}`;
+    const rawMsgText = String(
+      message.text?.body ||
+      message.interactive?.button_reply?.title ||
+      message.image?.caption ||
+      message.video?.caption ||
+      (message.type === 'audio' || message.type === 'voice' ? '[Voice Message]' : `[${message.type || 'Message'}]`)
+    ).trim();
+
+    if (matchedSites.length > 0) {
+      const primarySite = matchedSites[0];
+      const primarySiteName = getSiteDisplayName(primarySite);
+      const siteNamesList = matchedSites.map(s => getSiteDisplayName(s)).join(', ');
+
+      // 1. Log client reply into the court's digital twin
+      const existingNote = String(primarySite.fields?.['Last Note'] || '');
+      const clientStamp = `[CLIENT REPLY] ${displayClient}: "${rawMsgText.slice(0, 300)}"`;
+      airtableWriteWithAutoDrop('Sites', {
+        'Last Note': existingNote ? `${clientStamp}\n${existingNote.slice(0, 800)}` : clientStamp
+      }, primarySite.id).catch(() => {});
+
+      // 2. Build strictly scoped public-safe context for ONLY this subscriber's court(s)
+      const safeCourtProfiles = matchedSites.map(s => {
+        const f = s.fields || {};
+        return {
+          court_name: getSiteDisplayName(s),
+          current_milestone: replaceGateNumbersWithNames(String(f['Current Gate'] || 'In Progress'), 'en', s),
+          workflow_mode: f['Workflow Mode'] || 'INSTALLATION',
+          site_status: f['Site Status'] || 'ACTIVE',
+          model_type: f['Model Type'] || 'Bounce Padel Court',
+          steel_color: f['Steel Color'] || null,
+          turf_color: f['Turf Color'] || null,
+          turf_supplier: f['Turf Supplier'] || null,
+          lights: f['Lights'] || null
+        };
+      });
+
+      // 3. Generate warm, rewarding, strictly scoped concierge response via fast Gemini Flash
+      let clientReplyText = `🎾 Thanks${clientName ? ` ${clientName}` : ''}! We've logged your note for *${primarySiteName}* and forwarded it directly to Bob and the Bounce Padel team.`;
+      try {
+        const flashUrl = `${String(CONFIG.gemini.endpoint || '').replace('gemini-2.5-pro', 'gemini-2.5-flash')}?key=${CONFIG.gemini.apiKey}`;
+        const conciergePrompt = `You are the friendly Bounce Padel Client Concierge replying on WhatsApp to a client who just responded to a court build milestone update ("Joy Cannon").
+Client Name: ${clientName || 'Valued Client'}
+Client Message: "${rawMsgText}"
+
+Authorized Court Data (ONLY share facts from this JSON—never invent dates or pricing, and never mention internal tools/Airtable):
+${JSON.stringify(safeCourtProfiles, null, 2)}
+
+Instructions:
+1. If they gave praise/thanks/excitement, respond warmly in 1-2 short sentences celebrating their court progress and let them know Bob and the team saw their note.
+2. If they asked a question about their court (status, milestone, turf color, steel color, lights, model), answer clearly from Authorized Court Data in 2-3 short sentences, and note that Bob has been notified if follow-up is needed.
+3. If they asked something not in Authorized Court Data (like exact delivery times, scheduling, or billing), warmly confirm you've forwarded their question directly to Bob Burk so he can reply right here.
+4. Keep it warm, crisp, and WhatsApp-friendly (under 320 characters).`;
+
+        const aiRes = await fetchWithExponentialBackoff(flashUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: conciergePrompt }] }],
+            generationConfig: { temperature: 0.3 }
+          })
+        }, 1);
+
+        if (aiRes && aiRes.ok) {
+          const aiData = await aiRes.json();
+          const generated = (aiData.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+          if (generated) clientReplyText = generated;
+        }
+      } catch (conciergeErr) {
+        console.warn('[Client Concierge] Using warm default reply:', conciergeErr.message);
+      }
+
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, clientReplyText);
+
+      // 4. Instant Executive Relay to Bob with One-Tap "Reply to Client" Button
+      const relayCard =
+        `💬 *CLIENT JOY CANNON REPLY*\n` +
+        `━━━━━━━━━━━━━━━━━━━━\n` +
+        `🏟️ *Court:* ${siteNamesList}\n` +
+        `👤 *Client:* ${displayClient}\n` +
+        `💭 *Message:* "${rawMsgText.slice(0, 450)}"\n` +
+        `━━━━━━━━━━━━━━━━━━━━\n` +
+        `🤖 *Concierge Replied:* "${clientReplyText.slice(0, 220)}"`;
+
+      clientReplySessions.set(CONFIG.meta.targetVerifiedPhone, {
+        active: false,
+        targetPhone: speakerPhone,
+        clientName: clientName || `+${speakerPhone}`,
+        siteName: primarySiteName,
+        timestamp: Date.now()
+      });
+
+      await whatsapp.sendWhatsAppButtons(
+        CONFIG,
+        CONFIG.meta.targetVerifiedPhone,
+        relayCard,
+        [{ id: `REPLY_CLIENT_${speakerPhone}`, title: 'Reply to Client' }]
+      );
+      return;
+    }
+
+    // Unknown external caller not linked to any court — polite acknowledgment + forward to HQ as potential lead
+    await whatsapp.sendWhatsAppMessage(
+      CONFIG,
+      dispatchTarget,
+      `🎾 Thanks for reaching out to *Bounce Padel*! Your message has been forwarded directly to Bob Burk and our team—we'll be in touch shortly.`
+    );
+
+    const leadRelayCard =
+      `📩 *INBOUND EXTERNAL WHATSAPP*\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n` +
+      `👤 *From:* ${displayClient}\n` +
+      `💭 *Message:* "${rawMsgText.slice(0, 450)}"\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n` +
+      `_Not currently listed as a Worker or Court Subscriber._`;
+
+    clientReplySessions.set(CONFIG.meta.targetVerifiedPhone, {
+      active: false,
+      targetPhone: speakerPhone,
+      clientName: clientName || `+${speakerPhone}`,
+      siteName: 'Bounce Padel Inquiry',
+      timestamp: Date.now()
+    });
+
+    await whatsapp.sendWhatsAppButtons(
+      CONFIG,
+      CONFIG.meta.targetVerifiedPhone,
+      leadRelayCard,
+      [{ id: `REPLY_CLIENT_${speakerPhone}`, title: 'Reply to Client' }]
+    );
+  } catch (err) {
+    console.error('[External Subscriber Handler Error]:', err.message);
+  }
+}
+
 function startFridayNewsletterCron() {
   const now = new Date();
   const estDateString = now.toLocaleString("en-US", { timeZone: "America/New_York" });
@@ -2560,6 +2747,58 @@ async function handleReturnablesPickupFlow(triage, rawText, allSites, activeBoun
   }
 }
 
+// Helper: Dispatch Executive Voice/Text Reply Back to External Client
+async function dispatchExecutiveClientReply(session, rawText, audioBuffer, mimeType, speakerPhone, dispatchTarget) {
+  try {
+    let finalReplyText = String(rawText || '').trim();
+
+    if (audioBuffer) {
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⏳ Polishing voice reply for ${session.clientName}...`);
+      const flashUrl = `${String(CONFIG.gemini.endpoint || '').replace('gemini-2.5-pro', 'gemini-2.5-flash')}?key=${CONFIG.gemini.apiKey}`;
+      const prompt = `Transcribe this voice message from Bob Burk (Bounce Padel) into a warm, clear, natural WhatsApp reply to his client (${session.clientName}) regarding ${session.siteName}. Remove filler words, keep it conversational and concise. Output ONLY the message text.`;
+      const res = await fetchWithExponentialBackoff(flashUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{
+            role: 'user',
+            parts: [
+              { text: prompt },
+              { inline_data: { mime_type: mimeType, data: audioBuffer.toString('base64') } }
+            ]
+          }],
+          generationConfig: { temperature: 0.2 }
+        })
+      }, 1);
+
+      if (res && res.ok) {
+        const data = await res.json();
+        finalReplyText = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+      }
+    }
+
+    if (!finalReplyText) {
+      return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Could not capture your reply text. Please try again or type *cancel*.`);
+    }
+
+    const sent = await whatsapp.sendWhatsAppMessage(CONFIG, session.targetPhone, finalReplyText);
+    clientReplySessions.delete(speakerPhone);
+
+    if (sent) {
+      return await whatsapp.sendWhatsAppMessage(
+        CONFIG,
+        dispatchTarget,
+        `✅ *Reply Sent to ${session.clientName}* (${session.siteName}):\n──────────────────────────────\n${finalReplyText}`
+      );
+    }
+    return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Failed to deliver reply to +${session.targetPhone}.`);
+  } catch (err) {
+    console.error('[Executive Client Reply Error]:', err.message);
+    clientReplySessions.delete(speakerPhone);
+    return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Error sending client reply: ${err.message}`);
+  }
+}
+
 // Single-Threaded Atomic Deduplication Flow
 app.post('/webhook', async (req, res) => {
   res.sendStatus(200);
@@ -2635,6 +2874,27 @@ app.post('/webhook', async (req, res) => {
       console.warn(`[Cache Log] Failed to retrieve caches: ${e.message}`);
     }
 
+    try {
+      let safeMessageType = message.type || 'text';
+      if (safeMessageType === 'interactive') safeMessageType = 'text';
+
+      await airtableWriteWithAutoDrop('Inbound Messages 2', {
+        'Message ID': messageId,
+        'Message Type': safeMessageType
+      });
+    } catch (e) {
+      console.warn(`[Airtable Log] Failed to write to Inbound Messages 2: ${e.message}`);
+    }
+
+    // ------------------------------------------------------------------
+    // EXTERNAL SUBSCRIBER / CLIENT CONCIERGE INTERCEPTOR (HARD SECURITY GATE)
+    // ------------------------------------------------------------------
+    if (callerIdentity.type === 'UNKNOWN' && !isMasterAdmin) {
+      console.log(`[Client Concierge] Intercepted external message from +${speakerPhone}. Routing to Two-Way Joy Cannon Concierge.`);
+      await handleExternalSubscriberReply(message, speakerPhone, dispatchTarget, allSites, allContacts);
+      return;
+    }
+
     const sessionSiteId = recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget);
     const lookupMaps = buildRecordLookupMaps(allSites, allWorkers, allContacts);
 
@@ -2649,18 +2909,6 @@ app.post('/webhook', async (req, res) => {
       }) || null;
     }
 
-    try {
-      let safeMessageType = message.type || 'text';
-      if (safeMessageType === 'interactive') safeMessageType = 'text';
-
-      await airtableWriteWithAutoDrop('Inbound Messages 2', {
-        'Message ID': messageId,
-        'Message Type': safeMessageType
-      });
-    } catch (e) {
-      console.warn(`[Airtable Log] Failed to write to Inbound Messages 2: ${e.message}`);
-    }
-
     // Standard 3-argument sender for modules expecting (config, target, msg)
     const send3Arg = (cfg, target, msg) => whatsapp.sendWhatsAppMessage(cfg || CONFIG, target, msg);
 
@@ -2669,6 +2917,28 @@ app.post('/webhook', async (req, res) => {
     // ------------------------------------------------------------------
     const interactiveButtonId = message.interactive?.button_reply?.id || '';
     if (interactiveButtonId) {
+      if (interactiveButtonId.startsWith('REPLY_CLIENT_')) {
+        const targetClientPhone = interactiveButtonId.replace('REPLY_CLIENT_', '').trim();
+        const existing = clientReplySessions.get(speakerPhone) || {};
+        const clientLabel = existing.targetPhone === targetClientPhone ? existing.clientName : `+${targetClientPhone}`;
+        const siteLabel = existing.targetPhone === targetClientPhone ? existing.siteName : 'Bounce Padel';
+
+        clientReplySessions.set(speakerPhone, {
+          active: true,
+          targetPhone: targetClientPhone,
+          clientName: clientLabel,
+          siteName: siteLabel,
+          timestamp: Date.now()
+        });
+
+        await whatsapp.sendWhatsAppMessage(
+          CONFIG,
+          dispatchTarget,
+          `🎙️ *Client Reply Mode Active*\nSend a voice note or text now to reply directly to *${clientLabel}* (${siteLabel}) on WhatsApp.\n_Reply "cancel" to exit._`
+        );
+        return;
+      }
+
       if (interactiveButtonId === 'DRAFT_REPLY' || interactiveButtonId.startsWith('DRAFT_REPLY_')) {
         const replyTargetEmail = interactiveButtonId.startsWith('DRAFT_REPLY_')
           ? interactiveButtonId.replace('DRAFT_REPLY_', '').trim()
@@ -3401,6 +3671,14 @@ app.post('/webhook', async (req, res) => {
         return;
       }
 
+      // Active One-Tap Client Reply Mode (Voice -> Polished WhatsApp Dispatch to Client)
+      if (clientReplySessions.has(speakerPhone)) {
+        const cSession = clientReplySessions.get(speakerPhone);
+        if (cSession.active && Date.now() - cSession.timestamp <= CLIENT_REPLY_TTL_MS) {
+          return await dispatchExecutiveClientReply(cSession, null, audioBuffer, mimeType, speakerPhone, dispatchTarget);
+        }
+      }
+
       if (draftingSessions.has(speakerPhone) && draftingSessions.get(speakerPhone).active) {
         const activeDraftSession = draftingSessions.get(speakerPhone);
         await executeDraftingMode(CONFIG, null, audioBuffer, mimeType, activeDraftSession, speakerPhone, dispatchTarget);
@@ -3824,6 +4102,18 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
       const lTxt = txt.toLowerCase();
 
       console.log(`[Text Engine] Parsing payload: "${txt}" from ${dispatchTarget} (Caller: ${callerIdentity.name}, Roles: [${userRoles.join(', ')}])`);
+
+      // Active One-Tap Client Reply Mode (Text -> Direct WhatsApp Dispatch to Client)
+      if (!interactiveButtonId && clientReplySessions.has(speakerPhone)) {
+        const cSession = clientReplySessions.get(speakerPhone);
+        if (cSession.active && Date.now() - cSession.timestamp <= CLIENT_REPLY_TTL_MS) {
+          if (/^(cancel|stop|exit|nevermind)$/i.test(lTxt)) {
+            clientReplySessions.delete(speakerPhone);
+            return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🗑️ Client reply mode cancelled.`);
+          }
+          return await dispatchExecutiveClientReply(cSession, txt, null, null, speakerPhone, dispatchTarget);
+        }
+      }
 
       // Pending Multi-Court Disambiguation Reply Interceptor (e.g., "4" or "Court X 4")
       if (!interactiveButtonId && pendingCourtSelections.has(speakerPhone)) {
@@ -4553,7 +4843,7 @@ app.post('/api/sync-oracle', async (req, res) => {
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'healthy',
-    version: '6.1.5',
+    version: '6.1.6',
     oracleDocsLoaded: getActiveOracleURIs().length,
     sitesCached: Array.isArray(memoryCache.sites) ? memoryCache.sites.length : 0,
     sitesTableResolved: airtableSchemaCache.sitesTable,
@@ -4604,7 +4894,7 @@ if (!globalThis.__TITAN_SERVER_INITIALIZED__) {
     : 'MISSING';
 
   console.log(`====================================================================`);
-  console.log(`🚀 TITAN OS V6.1.5 SINGLE-THREADED ORCHESTRATOR RUNNING`);
+  console.log(`🚀 TITAN OS V6.1.6 SINGLE-THREADED ORCHESTRATOR RUNNING`);
   console.log(`🔑 Airtable Auth: ${keyFingerprint} | Base: ${CONFIG.airtable.baseId}`);
   console.log(`====================================================================`);
 
