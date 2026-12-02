@@ -1,15 +1,21 @@
 /**
- * TITAN OS V6.1.6 — HEADLESS INVENTORY, FLEET EQUIPMENT & AUTONOMOUS BOM ENGINE
+ * TITAN OS V6.1.8 — HEADLESS INVENTORY, FLEET EQUIPMENT & AUTONOMOUS BOM ENGINE
  * Module: inventory.js
- * Purpose: Isolated RAM Cache-Aside for Inventory (172+ SKUs) & Equipment,
- *          Pro->Flash Gemini 2.5 SKU Matching Cascade (English, Swahili,
- *          Spanish, Punjabi, Hindi), Schema-Exact Airtable Writes (strictly
- *          protects read-only 'Available' formula column on Inventory),
- *          Linked-Record Equipment Relocation (Workers + Sites/Factory), and
- *          Idempotent Structural Gate BOM Depletion (Gates 2, 5, 7).
+ * Purpose: Isolated RAM Cache-Aside for Inventory (172+ Master / 51 Weekly Count
+ *          SKUs) & Serialized Fleet Equipment, Adaptive 10-Min Pro->Flash 503
+ *          Circuit Breaker, Kit-Pack ('QTY X') vs. Loose Piece Spoken Math,
+ *          Multilingual Scribe Support (English, Swahili, Spanish, Punjabi,
+ *          Hindi), Zero-UI Weekly Count & Shortage Radar, Schema-Exact Airtable
+ *          Writes (strictly protects read-only 'Available' formula column),
+ *          Linked-Record Equipment Relocation (Workers + Sites/Factory),
+ *          Manufacturer-Aware Idempotent Gate 2 / 5 / 7 BOM Depletion, and
+ *          Proactive Reorder Threshold Alerts.
  */
 
 const INVENTORY_CACHE_TTL_MS = 5 * 60 * 1000;
+const PRO_CIRCUIT_COOLDOWN_MS = 10 * 60 * 1000; // 10-min fast bypass during Google 503 spikes
+let proCircuitOpenUntil = 0;
+
 const bomDeductionLedger = new Set(); // Key: `${siteId}_GATE_${gateNum}`
 
 const ramState = {
@@ -24,8 +30,17 @@ const ramState = {
 };
 
 // ====================================================================
-// 0. DEFENSIVE NETWORK & GEMINI PRO->FLASH FAST-JSON HELPERS
+// 0. DEFENSIVE NETWORK & ADAPTIVE PRO->FLASH FAST-JSON HELPERS
 // ====================================================================
+
+function isProCircuitOpen() {
+  return Date.now() < proCircuitOpenUntil;
+}
+
+function tripProCircuit(reason) {
+  proCircuitOpenUntil = Date.now() + PRO_CIRCUIT_COOLDOWN_MS;
+  console.warn(`[Logistics Circuit Breaker] ⚡ Tripped gemini-2.5-pro cooldown for 10m (${reason}). Routing directly to gemini-2.5-flash.`);
+}
 
 async function fetchWithRetry(url, options = {}, retries = 2, timeoutMs = 25000) {
   const safeUrl = String(url).split('?')[0];
@@ -60,10 +75,11 @@ async function callGeminiLogisticsJson(config, promptText) {
     }
   };
 
-  const candidates = [
-    { label: 'gemini-2.5-pro', url: proUrl, timeoutMs: 35000 },
-    { label: 'gemini-2.5-flash', url: flashUrl, timeoutMs: 25000 }
-  ];
+  const candidates = [];
+  if (!isProCircuitOpen()) {
+    candidates.push({ label: 'gemini-2.5-pro', url: proUrl, timeoutMs: 22000, retries: 0 });
+  }
+  candidates.push({ label: 'gemini-2.5-flash', url: flashUrl, timeoutMs: 25000, retries: 1 });
 
   let lastErr = 'Network timeout';
   for (const candidate of candidates) {
@@ -72,13 +88,22 @@ async function callGeminiLogisticsJson(config, promptText) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
-      }, 0, candidate.timeoutMs);
+      }, candidate.retries, candidate.timeoutMs);
 
       if (!res || !res.ok) {
+        const status = res ? res.status : 'TIMEOUT';
         const errBody = res ? await res.text().catch(() => '') : 'Network timeout';
-        lastErr = `${candidate.label} HTTP ${res ? res.status : 'TIMEOUT'}: ${errBody.slice(0, 140)}`;
-        console.warn(`[Logistics Gemini] ${lastErr}`);
+        lastErr = `${candidate.label} HTTP ${status}: ${errBody.slice(0, 140)}`;
+        if (candidate.label === 'gemini-2.5-pro' && (status === 503 || status === 429 || status === 500 || status === 504)) {
+          tripProCircuit(`HTTP ${status}`);
+        } else {
+          console.warn(`[Logistics Gemini] ${lastErr}`);
+        }
         continue;
+      }
+
+      if (candidate.label === 'gemini-2.5-pro' && proCircuitOpenUntil !== 0) {
+        proCircuitOpenUntil = 0;
       }
 
       const data = await res.json();
@@ -96,7 +121,11 @@ async function callGeminiLogisticsJson(config, promptText) {
       return JSON.parse(cleaned);
     } catch (err) {
       lastErr = `${candidate.label}: ${err.message}`;
-      console.warn(`[Logistics Gemini] Exception on ${lastErr}`);
+      if (candidate.label === 'gemini-2.5-pro') {
+        tripProCircuit(err.message || 'Timeout');
+      } else {
+        console.warn(`[Logistics Gemini] Exception on ${lastErr}`);
+      }
     }
   }
 
@@ -104,7 +133,7 @@ async function callGeminiLogisticsJson(config, promptText) {
 }
 
 // ====================================================================
-// 1. ISOLATED AIRTABLE TABLE FETCHERS & CACHE-ASIDE ENGINE
+// 1. ISOLATED AIRTABLE TABLE FETCHERS & SCHEMA-SAFE HELPERS
 // ====================================================================
 
 async function fetchAirtableTableAll(config, tableName) {
@@ -135,9 +164,15 @@ async function fetchAirtableTableAll(config, tableName) {
 }
 
 async function patchAirtableRecordSafe(config, tableName, recordId, fieldsPayload, airtableWriteWithAutoDrop = null) {
+  // Hard schema guard: NEVER allow 'Available' (computed formula) to be sent in an Inventory PATCH
+  const safeFields = { ...fieldsPayload };
+  if (tableName === 'Inventory') {
+    delete safeFields['Available'];
+  }
+
   const writer = airtableWriteWithAutoDrop || config?.airtableWriteWithAutoDrop;
   if (typeof writer === 'function') {
-    const result = await writer(tableName, fieldsPayload, recordId);
+    const result = await writer(tableName, safeFields, recordId);
     return Boolean(result && result.success !== false);
   }
 
@@ -149,7 +184,7 @@ async function patchAirtableRecordSafe(config, tableName, recordId, fieldsPayloa
       'Authorization': `Bearer ${config.airtable.apiKey}`,
       'Content-Type': 'application/json'
     },
-    body: JSON.stringify({ fields: fieldsPayload, typecast: true })
+    body: JSON.stringify({ fields: safeFields, typecast: true })
   }, 2, 15000);
 
   if (!res || !res.ok) {
@@ -247,22 +282,67 @@ function getQtyOnHandFieldKey(record) {
          'Quantity on hand';
 }
 
+function isSkuUncounted(record) {
+  const f = record?.fields || {};
+  const raw = f['Quantity on hand'] ?? f['Quantity On Hand'] ?? f['Quantity'];
+  return raw === undefined || raw === null || raw === '';
+}
+
 function getQtyOnHandValue(record) {
   const f = record?.fields || {};
-  const raw = f['Quantity on hand'] ?? f['Quantity On Hand'] ?? f['Quantity'] ?? 0;
+  const raw = f['Quantity on hand'] ?? f['Quantity On Hand'] ?? f['Quantity'];
+  if (raw === undefined || raw === null || raw === '') return 0;
   const num = Number(raw);
   return Number.isFinite(num) ? num : 0;
 }
 
 function getAvailableValue(record) {
   const f = record?.fields || {};
-  const raw = f['Available'] ?? f['Quantity on hand'] ?? f['Quantity'] ?? 0;
-  const num = Number(raw);
-  return Number.isFinite(num) ? num : getQtyOnHandValue(record);
+  const raw = f['Available'];
+  if (raw !== undefined && raw !== null && raw !== '') {
+    const num = Number(raw);
+    if (Number.isFinite(num)) return num;
+  }
+  const committed = Number(f['Committed'] || 0);
+  return Math.max(0, getQtyOnHandValue(record) - (Number.isFinite(committed) ? committed : 0));
+}
+
+function extractPackQtyFromName(skuName) {
+  // Matches "QTY 16", "QTY 800", or typo "QYT 250" in Airtable SKU names
+  const m = String(skuName || '').match(/\b(?:QTY|QYT)\s*(\d+)\b/i);
+  if (!m) return null;
+  const packSize = parseInt(m[1], 10);
+  return Number.isFinite(packSize) && packSize > 1 ? packSize : null;
+}
+
+function classifyInventoryBucket(rec) {
+  const cat = String(rec.fields?.['Category'] || '').toLowerCase();
+  const nameLower = getSkuName(rec).toLowerCase();
+
+  // Check item name lighting keywords BEFORE generic 'steel inventory' category (fixes Row #50 "lights" under Steel Inventory)
+  if (
+    cat.includes('light') ||
+    /\b(led\s+lights?|^lights$)\b/i.test(nameLower)
+  ) {
+    return '💡 Lighting';
+  }
+  if (cat.includes('glass') || (nameLower.includes('12mm glass') && !nameLower.includes('bolt') && !nameLower.includes('washer') && !nameLower.includes('gasket'))) {
+    return '🪟 Glass';
+  }
+  if (cat.includes('turf') || nameLower.includes('turf') || nameLower.includes('mondo')) {
+    return '🌱 Turf';
+  }
+  if (cat.includes('steel') || nameLower.includes('steel') || nameLower.includes('mesh') || nameLower.includes('light post') || nameLower.startsWith('inv - stl')) {
+    return '🏗️ Steel & Mesh';
+  }
+  if (cat.includes('fastener') || cat.includes('padding') || nameLower.startsWith('fast') || nameLower.includes('cushion') || nameLower.includes('bolt')) {
+    return '🔩 Fasteners & Padding';
+  }
+  return '🧪 Consumables & Other';
 }
 
 // ====================================================================
-// 2. INVENTORY SNAPSHOT & VOICE/TEXT MUTATION ENGINE
+// 2. INVENTORY SNAPSHOT, WEEKLY COUNT RADAR & VOICE/TEXT MUTATIONS
 // ====================================================================
 
 async function handleSpokenInventorySnapshot(config, queryText, dispatchTarget, sendFn, callerIdentity, airtableWriteWithAutoDrop) {
@@ -274,17 +354,57 @@ async function handleSpokenInventorySnapshot(config, queryText, dispatchTarget, 
       return await reply(`⚠️ Inventory ledger returned 0 SKUs. Run \`/refresh\` or verify Airtable connectivity.`);
     }
 
-    const qClean = String(queryText || '')
-      .replace(/^(can i have|show me|what is|give me|check|my|the|our|current|inventory|list|stock|levels?|snapshot)\b/gi, '')
+    const rawQ = String(queryText || '').trim();
+    const qLower = rawQ.toLowerCase();
+
+    // "Be Water" Weekly Count / Low-Stock / Out-of-Stock Radar
+    const isCountOrShortageRadar = /\b(uncounted|need(?:s)?\s+(?:to\s+be\s+)?count(?:ed)?|weekly\s+count|physical\s+count|missing\s+count|low\s+stock|out\s+of\s+stock|shortage|reorder|empty|zero)\b/i.test(qLower);
+
+    if (isCountOrShortageRadar) {
+      const uncounted = items.filter(r => isSkuUncounted(r));
+      const zeroStock = items.filter(r => !isSkuUncounted(r) && getQtyOnHandValue(r) <= 0);
+      const lowStock = items.filter(r => !isSkuUncounted(r) && getQtyOnHandValue(r) > 0 && getQtyOnHandValue(r) <= 2);
+
+      const blocks = [`📋 *TITAN OS | WEEKLY COUNT & SHORTAGE RADAR*\n──────────────────────────────`];
+
+      if (uncounted.length > 0) {
+        blocks.push(
+          `📝 *UNCOUNTED ITEMS — NEED YARD COUNT (${uncounted.length}):*\n` +
+          uncounted.map(r => `• *${getSkuName(r)}* _(${r.fields?.['Category'] || 'Uncategorized'})_`).join('\n')
+        );
+      } else {
+        blocks.push(`🟢 *Uncounted SKUs:* None (100% counted)`);
+      }
+
+      if (zeroStock.length > 0) {
+        blocks.push(
+          `🔴 *OUT OF STOCK — 0 ON HAND (${zeroStock.length}):*\n` +
+          zeroStock.slice(0, 20).map(r => `• *${getSkuName(r)}*`).join('\n') +
+          (zeroStock.length > 20 ? `\n  _...and ${zeroStock.length - 20} more at 0_` : '')
+        );
+      }
+
+      if (lowStock.length > 0) {
+        blocks.push(
+          `⚠️ *LOW STOCK — ≤ 2 ON HAND (${lowStock.length}):*\n` +
+          lowStock.slice(0, 15).map(r => `• *${getSkuName(r)}:* ${getQtyOnHandValue(r)} left`).join('\n')
+        );
+      }
+
+      blocks.push(`──────────────────────────────\n_Voice your walk-through naturally: "Bottom steel is 6, top steel galvanized is 8, base plates are 24."_`);
+      return await reply(blocks.join('\n\n').slice(0, 4000));
+    }
+
+    const qClean = qLower
+      .replace(/^(can i have|show me|what is|what are|give me|check|my|the|our|current|inventory|list|stock|levels?|snapshot)\b/gi, '')
       .replace(/[?!.,]/g, ' ')
-      .trim()
-      .toLowerCase();
+      .trim();
 
     const searchTokens = qClean
       .split(/\s+/)
-      .filter(w => w.length >= 3 && !['inventory', 'list', 'stock', 'have', 'many', 'much', 'for', 'and', 'the', 'what', 'check'].includes(w));
+      .filter(w => w.length >= 3 && !['inventory', 'list', 'stock', 'have', 'many', 'much', 'for', 'and', 'the', 'what', 'check', 'how'].includes(w));
 
-    // Focused SKU search if user asked about a specific material (e.g., "glass", "turf", "M8", "glue")
+    // Focused SKU search if user asked about a specific material (e.g., "glass", "turf", "M8", "glue", "silicone")
     if (searchTokens.length > 0) {
       const matched = items.filter(rec => {
         const hay = `${getSkuName(rec)} ${rec.fields?.['Category'] || ''}`.toLowerCase();
@@ -294,9 +414,13 @@ async function handleSpokenInventorySnapshot(config, queryText, dispatchTarget, 
       if (matched.length > 0 && matched.length <= 35) {
         const lines = matched.map(rec => {
           const name = getSkuName(rec);
+          if (isSkuUncounted(rec)) {
+            return `• *${name}:* ⚠️ _Uncounted_ (0 Avail)`;
+          }
           const onHand = getQtyOnHandValue(rec);
           const avail = getAvailableValue(rec);
-          return `• *${name}:* ${avail} Avail / ${onHand} On Hand`;
+          const badge = onHand <= 0 ? ' 🔴' : (onHand <= 2 ? ' ⚠️' : '');
+          return `• *${name}:* ${avail} Avail / ${onHand} On Hand${badge}`;
         });
 
         const card =
@@ -308,7 +432,7 @@ async function handleSpokenInventorySnapshot(config, queryText, dispatchTarget, 
       }
     }
 
-    // Grouped Master Snapshot across all 172 SKUs
+    // Grouped Master Snapshot across all SKUs
     const buckets = {
       '🪟 Glass': [],
       '🏗️ Steel & Mesh': [],
@@ -318,35 +442,47 @@ async function handleSpokenInventorySnapshot(config, queryText, dispatchTarget, 
       '🧪 Consumables & Other': []
     };
 
-    for (const rec of items) {
-      const cat = String(rec.fields?.['Category'] || '').toLowerCase();
-      const nameLower = getSkuName(rec).toLowerCase();
+    let uncountedCount = 0;
+    let zeroCount = 0;
 
-      if (cat.includes('glass') || nameLower.includes('glass')) buckets['🪟 Glass'].push(rec);
-      else if (cat.includes('steel') || nameLower.includes('steel') || nameLower.includes('mesh')) buckets['🏗️ Steel & Mesh'].push(rec);
-      else if (cat.includes('turf') || nameLower.includes('turf') || nameLower.includes('mondo')) buckets['🌱 Turf'].push(rec);
-      else if (cat.includes('light') || nameLower.includes('light') || nameLower.includes('led')) buckets['💡 Lighting'].push(rec);
-      else if (cat.includes('fastener') || cat.includes('padding') || nameLower.startsWith('fast')) buckets['🔩 Fasteners & Padding'].push(rec);
-      else buckets['🧪 Consumables & Other'].push(rec);
+    for (const rec of items) {
+      if (isSkuUncounted(rec)) uncountedCount++;
+      else if (getQtyOnHandValue(rec) <= 0) zeroCount++;
+
+      const bucketKey = classifyInventoryBucket(rec);
+      buckets[bucketKey].push(rec);
     }
 
     const sections = [`📦 *TITAN OS | YARD INVENTORY (${items.length} SKUs)*\n──────────────────────────────`];
 
     for (const [label, list] of Object.entries(buckets)) {
       if (list.length === 0) continue;
-      // Prioritize items with stock > 0 first, then alphabetical
-      const sorted = [...list].sort((a, b) => getQtyOnHandValue(b) - getQtyOnHandValue(a));
+      // Prioritize stocked items first, then zero-stock, then uncounted so active stock is immediately scannable
+      const sorted = [...list].sort((a, b) => {
+        const aUnc = isSkuUncounted(a) ? -1 : getQtyOnHandValue(a);
+        const bUnc = isSkuUncounted(b) ? -1 : getQtyOnHandValue(b);
+        return bUnc - aUnc;
+      });
+
       const preview = sorted.slice(0, 8).map(rec => {
         const name = getSkuName(rec);
+        if (isSkuUncounted(rec)) {
+          return `• *${name}:* _Uncounted_`;
+        }
         const onHand = getQtyOnHandValue(rec);
         const avail = getAvailableValue(rec);
-        return `• *${name}:* ${avail} Avail / ${onHand} On Hand`;
+        const flag = onHand === 0 ? ' 🔴' : '';
+        return `• *${name}:* ${avail} Avail / ${onHand} On Hand${flag}`;
       });
       const moreLine = sorted.length > 8 ? `  _...and ${sorted.length - 8} more in category_` : '';
       sections.push(`*${label} (${list.length} SKUs):*\n${preview.join('\n')}${moreLine ? `\n${moreLine}` : ''}`);
     }
 
-    sections.push(`──────────────────────────────\n_Tip: Voice or text updates naturally (e.g., "We have 18 panes of 12mm Super Panoramic glass" or "Used 4 tubs of Mapei glue")._`);
+    const radarHint = (uncountedCount > 0 || zeroCount > 0)
+      ? `\n📊 *Count Radar:* ${uncountedCount} uncounted | ${zeroCount} at 0 stock _(ask "Weekly count" to list them)_`
+      : '';
+
+    sections.push(`──────────────────────────────${radarHint}\n_Voice updates naturally: "We have 18 panes of 12mm Super Panoramic glass" or "Used 2 kits of Mapei glue"._`);
     return await reply(sections.join('\n\n').slice(0, 4000));
   } catch (err) {
     console.error('[Inventory Snapshot Error]:', err.message);
@@ -361,7 +497,7 @@ async function handleSpokenInventoryUpdate(config, rawTranscript, dispatchTarget
   try {
     const cleanInput = String(rawTranscript || '').trim();
     if (!cleanInput) {
-      return await reply(`🎙️ I didn't catch any item counts in that message. Tell me the item and quantity (e.g., *"We have 20 12mm Super Panoramic glass panes"* or *"Used 4 tubs of Mapei glue"*).`);
+      return await reply(`🎙️ I didn't catch any item counts in that message. Tell me the item and quantity (e.g., *"We have 20 12mm Super Panoramic glass panes"* or *"Bottom steel is 6, top steel galvanized is 8"*).`);
     }
 
     const items = await refreshInventoryCache(config, true);
@@ -371,15 +507,21 @@ async function handleSpokenInventoryUpdate(config, rawTranscript, dispatchTarget
 
     await reply(`⏳ Reconciling inventory ledger (${items.length} SKUs)...`);
 
-    // Compact catalog so Gemini resolves 172 SKUs quickly without token bloat
-    const compactCatalog = items.map(rec => ({
-      id: rec.id,
-      name: getSkuName(rec),
-      cat: rec.fields?.['Category'] || '',
-      qty: getQtyOnHandValue(rec)
-    }));
+    // Compact catalog including pack_qty metadata so Gemini handles kit-pack vs. loose piece counts cleanly
+    const compactCatalog = items.map(rec => {
+      const name = getSkuName(rec);
+      const packQty = extractPackQtyFromName(name);
+      const entry = {
+        id: rec.id,
+        name,
+        cat: rec.fields?.['Category'] || '',
+        qty: isSkuUncounted(rec) ? null : getQtyOnHandValue(rec)
+      };
+      if (packQty) entry.kit_contains_pieces = packQty;
+      return entry;
+    });
 
-    const prompt = `You are the Titan OS Warehouse Ledger Scribe for Bounce Padel.
+    const prompt = `You are the Titan OS Warehouse Ledger Scribe for Bounce Padel (supports English, Swahili, Spanish, Punjabi, and Hindi).
 Operative: ${operativeName}
 Spoken/Text Update: "${cleanInput}"
 
@@ -389,20 +531,26 @@ ${JSON.stringify(compactCatalog)}
 
 Rules:
 1. Determine the exact operation for each matched SKU:
-  - "set": The operative is stating a physical count on hand (e.g., "We have 15 panes of glass", "Counted 40 LED lights", "top steel galvanized is at 12", "Zero base plates left").
+  - "set": The operative is stating a physical count on hand (e.g., "We have 15 panes of glass", "Counted 40 LED lights", "top steel galvanized is at 12", "side mesh is 8", "Zero base plates left").
   - "add": The operative received, fabricated, or added stock (e.g., "Added 10 base plates", "Received 6 rolls of blue turf", "Built 4 corners").
-  - "subtract": The operative used, consumed, shipped, or pulled stock (e.g., "Used 3 tubs of Mapei PU glue", "Pulled 2 rolls of green Mondo turf", "Took 50 glass shims").
-2. Distinguish carefully between standard SKUs and "- Hurricane" SKUs (only select Hurricane if the user mentions Hurricane).
-3. For generic "12mm glass" on standard builds, prefer "INV - 12mm Glass - Super Panoramic Padel Court" if present unless specified otherwise.
-4. Ignore fleet trailers or glass movers (those belong in Equipment, not Inventory).
-5. Return STRICTLY JSON:
+  - "subtract": The operative used, consumed, shipped, or pulled stock (e.g., "Used 2 kits of Mapei PU glue", "Pulled 2 rolls of green Mondo turf", "Sent 1 Super Panoramic steel kit").
+2. KIT-PACK ("QTY X") CONVERSION RULE:
+  - Several SKUs have "kit_contains_pieces" (e.g., "CONS - Silicone Clear - QTY 16 - Tubes" has kit_contains_pieces=16, meaning 1 unit on the ledger = 1 court kit of 16 tubes; "CONS - Mapei 2k PU Glue - QTY 2 - 2 Gallon" = 1 kit of 2 tubs).
+  - If the operative explicitly specifies individual pieces/tubes/bolts/washers/nuts that are a multiple of kit_contains_pieces (e.g., "32 tubes of clear silicone" on a QTY 16 SKU, or "4 tubs of Mapei glue" on a QTY 2 SKU), divide by kit_contains_pieces to output the kit count (e.g., 2) and explain briefly in "conversion_note" (e.g., "32 tubes = 2 kits of 16").
+  - If the operative says "kits", "packs", "sets", "boxes", or just a raw number during a physical count (e.g., "Mapei glue is 16", "Silicone clear is 4"), DO NOT divide—use the exact number stated.
+3. SPOKEN WALK-THROUGH SKUs: Pay close attention to exact short-name SKUs in the catalog such as "side mesh (lower mesh)", "upper mesh", "bottom steel", "top steel", "top steel galvanized", "lights", and "FAB - Base plates".
+4. Distinguish carefully between standard SKUs and "- Hurricane" SKUs (only select Hurricane if the user mentions Hurricane; note "200 WATT LED Lights - Hurricane" vs plain "lights").
+5. For generic "12mm glass" on standard builds, prefer "INV - 12mm Glass - Super Panoramic Padel Court" unless specified otherwise.
+6. Ignore fleet trailers or glass movers (those belong in Equipment, not Inventory).
+7. Return STRICTLY JSON:
 {
   "updates": [
     {
       "record_id": "exact id from Catalog JSON",
       "sku_name": "exact name from Catalog JSON",
       "operation": "set|add|subtract",
-      "amount": number
+      "amount": number,
+      "conversion_note": "string or null"
     }
   ],
   "unmatched_mentions": ["any item mentioned that had no plausible SKU match"]
@@ -415,11 +563,12 @@ Rules:
     if (updates.length === 0) {
       const unmatchedHint = unmatched.length > 0 ? `\nUnmatched terms: _${unmatched.join(', ')}_` : '';
       return await reply(
-        `⚠️ *No SKU Matched*\nI heard: *"${cleanInput}"*${unmatchedHint}\n\nTry naming the item closer to its ledger title (e.g., *"12mm Super Panoramic Glass"*, *"Mapei 2k PU Glue"*, *"Base plates"*, or *"Mondo Supercourt turf"*).`
+        `⚠️ *No SKU Matched*\nI heard: *"${cleanInput}"*${unmatchedHint}\n\nTry naming the item closer to its ledger title (e.g., *"12mm Super Panoramic Glass"*, *"Mapei 2k PU Glue"*, *"FAB - Base plates"*, *"bottom steel"*, or *"Mondo Supercourt turf"*).`
       );
     }
 
     const appliedLines = [];
+    const lowStockWarnings = [];
     const failedLines = [];
 
     for (const u of updates) {
@@ -432,14 +581,15 @@ Rules:
       }
 
       const qtyKey = getQtyOnHandFieldKey(targetRec);
+      const wasUncounted = isSkuUncounted(targetRec);
       const prevQty = getQtyOnHandValue(targetRec);
-      const amt = Number(u.amount);
-      if (!Number.isFinite(amt)) continue;
+      const amt = Math.round(Number(u.amount) * 100) / 100;
+      if (!Number.isFinite(amt) || amt < 0) continue;
 
       let nextQty = prevQty;
       const op = String(u.operation || 'set').toLowerCase();
-      if (op === 'add') nextQty = prevQty + amt;
-      else if (op === 'subtract') nextQty = Math.max(0, prevQty - amt);
+      if (op === 'add') nextQty = Math.round((prevQty + amt) * 100) / 100;
+      else if (op === 'subtract') nextQty = Math.max(0, Math.round((prevQty - amt) * 100) / 100);
       else nextQty = Math.max(0, amt);
 
       // CRITICAL SCHEMA GUARD: Write ONLY 'Quantity on hand' on Inventory (never write formula 'Available')
@@ -453,8 +603,14 @@ Rules:
 
       if (writeOk) {
         if (targetRec.fields) targetRec.fields[qtyKey] = nextQty;
+        const prevLabel = wasUncounted ? 'Uncounted' : String(prevQty);
         const deltaBadge = op === 'add' ? `(+${amt})` : (op === 'subtract' ? `(-${amt})` : `(count set)`);
-        appliedLines.push(`• *${getSkuName(targetRec)}:* ${prevQty} ➡️ *${nextQty}* ${deltaBadge}`);
+        const convSuffix = u.conversion_note ? ` _[${u.conversion_note}]_` : '';
+        appliedLines.push(`• *${getSkuName(targetRec)}:* ${prevLabel} ➡️ *${nextQty}* ${deltaBadge}${convSuffix}`);
+
+        if (nextQty <= 2 && (op === 'subtract' || nextQty === 0)) {
+          lowStockWarnings.push(`• *${getSkuName(targetRec)}:* *${nextQty}* remaining`);
+        }
       } else {
         failedLines.push(getSkuName(targetRec));
       }
@@ -467,6 +623,9 @@ Rules:
       return await reply(`❌ Airtable rejected the inventory update for: ${failedLines.join(', ')}.`);
     }
 
+    const reorderBlock = lowStockWarnings.length > 0
+      ? `\n🔴 *LOW / ZERO STOCK ALERT:*\n${lowStockWarnings.join('\n')}`
+      : '';
     const unmatchedFooter = unmatched.length > 0
       ? `\n⚠️ *Skipped (No SKU Match):* ${unmatched.join(', ')}`
       : '';
@@ -479,7 +638,7 @@ Rules:
       `──────────────────────────────\n` +
       `👤 *Operative:* ${operativeName}\n` +
       `${appliedLines.join('\n')}` +
-      `${unmatchedFooter}${failedFooter}\n` +
+      `${reorderBlock}${unmatchedFooter}${failedFooter}\n` +
       `──────────────────────────────\n` +
       `✅ Master inventory ledger synced.`;
 
@@ -677,27 +836,62 @@ Return STRICTLY JSON:
 }
 
 // ====================================================================
-// 4. AUTONOMOUS STRUCTURAL GATE BOM DEPLETION (IDEMPOTENT PER COURT)
+// 4. AUTONOMOUS STRUCTURAL GATE BOM DEPLETION (GATES 2, 5, 7 — IDEMPOTENT)
 // ====================================================================
+
+function resolveBestTurfSkuForSite(items, turfColor, turfSupplier) {
+  const color = String(turfColor || 'blue').trim().toLowerCase();
+  const supplier = String(turfSupplier || '').trim().toLowerCase();
+
+  const turfCandidates = items.filter(r => {
+    const n = getSkuName(r).toLowerCase();
+    const cat = String(r.fields?.['Category'] || '').toLowerCase();
+    if (n.includes('decorative')) return false;
+    return (cat.includes('turf') || n.includes('turf') || n.includes('mondo')) && n.includes(color);
+  });
+
+  if (turfCandidates.length === 0) return null;
+
+  // 1. Exact supplier match (Real Turf, Mondo, or BPC)
+  if (supplier.includes('real')) {
+    const realMatch = turfCandidates.find(r => getSkuName(r).toLowerCase().includes('real turf'));
+    return realMatch || null; // Do NOT deduct BPC/Mondo turf if Real Turf SKU is missing (e.g. Blue Real Turf)
+  }
+  if (supplier.includes('mondo')) {
+    const mondoMatches = turfCandidates.filter(r => getSkuName(r).toLowerCase().includes('mondo'));
+    // Prefer stocked Mondo SKU (e.g. Supercourt XN or X3) over 0-stock Royal Blue
+    mondoMatches.sort((a, b) => getQtyOnHandValue(b) - getQtyOnHandValue(a));
+    if (mondoMatches.length > 0) return mondoMatches[0];
+  }
+  if (supplier.includes('bpc') || supplier.includes('bounce')) {
+    const bpcMatch = turfCandidates.find(r => getSkuName(r).toLowerCase().includes('bpc'));
+    if (bpcMatch) return bpcMatch;
+  }
+
+  // 2. Fallback: highest stocked matching-color turf
+  const sorted = [...turfCandidates].sort((a, b) => getQtyOnHandValue(b) - getQtyOnHandValue(a));
+  return sorted[0] || null;
+}
 
 async function processMilestoneBOMDeduction(config, siteRecord, gateNumber) {
   try {
-    if (!siteRecord?.id || ![2, 5, 7].includes(Number(gateNumber))) return false;
+    const gNum = Number(gateNumber);
+    if (!siteRecord?.id || ![2, 5, 7].includes(gNum)) return false;
 
-    const dedupKey = `${siteRecord.id}_GATE_${gateNumber}`;
+    const dedupKey = `${siteRecord.id}_GATE_${gNum}`;
     if (bomDeductionLedger.has(dedupKey)) return false;
 
-    // Also guard against repeated deductions if Current Gate already passed this stage prior to reboot
+    // Guard against repeated deductions if Current Gate already passed this stage prior to reboot
     const existingGateStr = String(siteRecord.fields?.['Current Gate'] || '').toLowerCase();
-    if (gateNumber === 2 && /steel frame|side mesh|glass installed|turf installed|net posts|ready for play/i.test(existingGateStr)) {
+    if (gNum === 2 && /steel frame|side mesh|glass installed|turf installed|net posts|ready for play/i.test(existingGateStr)) {
       bomDeductionLedger.add(dedupKey);
       return false;
     }
-    if (gateNumber === 5 && /glass installed|turf installed|net posts|ready for play/i.test(existingGateStr)) {
+    if (gNum === 5 && /glass installed|turf installed|net posts|ready for play/i.test(existingGateStr)) {
       bomDeductionLedger.add(dedupKey);
       return false;
     }
-    if (gateNumber === 7 && /turf installed|net posts|ready for play/i.test(existingGateStr)) {
+    if (gNum === 7 && /turf installed|net posts|ready for play/i.test(existingGateStr)) {
       bomDeductionLedger.add(dedupKey);
       return false;
     }
@@ -707,52 +901,109 @@ async function processMilestoneBOMDeduction(config, siteRecord, gateNumber) {
     const items = await refreshInventoryCache(config, false);
     if (!items || items.length === 0) return false;
 
+    const siteName = String(siteRecord.fields?.['Site Name'] || 'Active Site').trim();
     const totalCourts = Math.max(1, Number(siteRecord.fields?.['Total Courts'] || 1));
+    const manufacturer = String(siteRecord.fields?.['Manufacturer'] || 'BPC').trim().toLowerCase();
+    const isBpcManufactured = !manufacturer || manufacturer.includes('bpc') || manufacturer.includes('bounce');
     const turfColor = String(siteRecord.fields?.['Turf Color'] || 'Blue').toLowerCase();
     const turfSupplier = String(siteRecord.fields?.['Turf Supplier'] || '').toLowerCase();
     const modelType = String(siteRecord.fields?.['Model Type'] || '').toLowerCase();
     const isHurricane = modelType.includes('hurricane');
+    const isSingles = modelType.includes('single');
 
     const targetsToDeduct = [];
 
-    if (Number(gateNumber) === 5) {
-      // Gate 5: 12mm Glass per court
+    if (gNum === 2 && isBpcManufactured && !isHurricane) {
+      // Gate 2: BPC Steel Kit per court (skips third-party Mejor Set / Jubo frames so yard BPC kits stay accurate)
+      const steelKitRec = items.find(r => {
+        const n = getSkuName(r).toLowerCase();
+        return isSingles
+          ? n.includes('singles panoramic padel court')
+          : n.includes('inv - super panoramic padel court steel kit');
+      });
+      if (steelKitRec && !isSkuUncounted(steelKitRec)) {
+        const stdBom = Number(steelKitRec.fields?.['Standard BOM Qty'] || 1);
+        targetsToDeduct.push({ rec: steelKitRec, deduct: stdBom * totalCourts });
+      }
+    } else if (gNum === 5 && isBpcManufactured) {
+      // Gate 5: 12mm Glass kit per court
       const glassRec = items.find(r => {
         const n = getSkuName(r).toLowerCase();
-        return isHurricane ? (n.includes('12mm') && n.includes('hurricane')) : n.includes('inv - 12mm glass - super panoramic');
+        return isHurricane
+          ? (n.includes('12mm') && n.includes('hurricane'))
+          : n.includes('inv - 12mm glass - super panoramic');
       });
-      if (glassRec) {
+      if (glassRec && !isSkuUncounted(glassRec)) {
         const stdBom = Number(glassRec.fields?.['Standard BOM Qty'] || 1);
         targetsToDeduct.push({ rec: glassRec, deduct: stdBom * totalCourts });
       }
-    } else if (Number(gateNumber) === 7) {
-      // Gate 7: Turf kit + Mapei 2k PU Glue
-      const turfRec = items.find(r => {
-        const n = getSkuName(r).toLowerCase();
-        const cat = String(r.fields?.['Category'] || '').toLowerCase();
-        if (!cat.includes('turf') && !n.includes('turf') && !n.includes('mondo')) return false;
-        if (turfSupplier.includes('mondo') && !n.includes('mondo')) return false;
-        return n.includes(turfColor);
-      });
-      if (turfRec) {
+    } else if (gNum === 7) {
+      // Gate 7: Supplier-matched Turf kit + 1 kit of Mapei 2k PU Glue (CONS - Mapei 2k PU Glue - QTY 2 - 2 Gallon = 1 court kit) + 1 kit Clear Silicone
+      const turfRec = resolveBestTurfSkuForSite(items, turfColor, turfSupplier);
+      if (turfRec && !isSkuUncounted(turfRec)) {
         const stdBom = Number(turfRec.fields?.['Standard BOM Qty'] || 1);
         targetsToDeduct.push({ rec: turfRec, deduct: stdBom * totalCourts });
       }
 
       const glueRec = items.find(r => getSkuName(r).toLowerCase().includes('mapei 2k pu glue'));
-      if (glueRec) {
-        const stdBom = Number(glueRec.fields?.['Standard BOM Qty'] || 2);
+      if (glueRec && !isSkuUncounted(glueRec)) {
+        // Default 1 kit (contains QTY 2 x 2-Gallon tubs) per court when Standard BOM Qty is blank
+        const stdBom = Number(glueRec.fields?.['Standard BOM Qty'] || 1);
         targetsToDeduct.push({ rec: glueRec, deduct: stdBom * totalCourts });
       }
+
+      const siliconeRec = items.find(r => getSkuName(r).toLowerCase().includes('cons - silicone clear'));
+      if (siliconeRec && !isSkuUncounted(siliconeRec)) {
+        const stdBom = Number(siliconeRec.fields?.['Standard BOM Qty'] || 1);
+        targetsToDeduct.push({ rec: siliconeRec, deduct: stdBom * totalCourts });
+      }
     }
+
+    const depletedAlerts = [];
 
     for (const entry of targetsToDeduct) {
       const qtyKey = getQtyOnHandFieldKey(entry.rec);
       const currentQty = getQtyOnHandValue(entry.rec);
       const newQty = Math.max(0, currentQty - entry.deduct);
       if (newQty !== currentQty) {
-        await patchAirtableRecordSafe(config, 'Inventory', entry.rec.id, { [qtyKey]: newQty });
-        console.log(`[BOM Engine] Auto-deducted ${entry.deduct} from "${getSkuName(entry.rec)}" (${currentQty} -> ${newQty}) for Gate ${gateNumber}`);
+        const ok = await patchAirtableRecordSafe(config, 'Inventory', entry.rec.id, { [qtyKey]: newQty });
+        if (ok) {
+          if (entry.rec.fields) entry.rec.fields[qtyKey] = newQty;
+          console.log(`[BOM Engine] Auto-deducted ${entry.deduct} from "${getSkuName(entry.rec)}" (${currentQty} -> ${newQty}) for ${siteName} Gate ${gNum}`);
+          if (newQty <= 1) {
+            depletedAlerts.push(`• *${getSkuName(entry.rec)}:* ${currentQty} ➡️ *${newQty}* remaining`);
+          }
+        }
+      }
+    }
+
+    // Proactive Zero-UI Reorder Alert to HQ when autonomous BOM depletion hits critical 0-1 stock
+    if (depletedAlerts.length > 0 && config?.meta?.targetVerifiedPhone && config?.meta?.phoneNumberId) {
+      try {
+        const alertBody =
+          `🔴 *TITAN OS | BOM REORDER TRIPWIRE*\n` +
+          `──────────────────────────────\n` +
+          `🏟️ *Triggered By:* ${siteName} (Milestone ${gNum})\n` +
+          `${depletedAlerts.join('\n')}\n` +
+          `──────────────────────────────\n` +
+          `_Yard stock hit critical threshold after autonomous BOM deduction._`;
+
+        await fetchWithRetry(`${config.meta.graphApiUrl}/${config.meta.phoneNumberId}/messages`, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${config.meta.accessToken}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to: String(config.meta.targetVerifiedPhone).replace(/\D/g, ''),
+            type: 'text',
+            text: { body: alertBody }
+          })
+        }, 1, 10000);
+      } catch (alertErr) {
+        console.warn('[BOM Reorder Alert] Skipped:', alertErr.message);
       }
     }
 
