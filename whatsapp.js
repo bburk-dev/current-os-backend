@@ -1,25 +1,24 @@
 /**
- * TITAN OS V6.1.7 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
+ * TITAN OS V6.1.8 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
  * Module: whatsapp.js
  * Purpose: Webhooks, Debouncing, NLP Intent Routing (Swarm, Fabrication,
  *          Zero-Swarm Maintenance Ticket Scheduling with ISO Date Resolution,
  *          "Be Water" On-Site Maintenance Natural Narration Auto-Start, &
  *          Autonomous Returnables Tracking for A-Frames & Steel Crates),
- *          Universal Pro->Flash 503/Timeout Failover Cascade (NLP, Vision,
- *          Translation, & Email Triage), 10-Gate Forensic Vision (Early-Stage
- *          Debris Tolerance, Cumulative Milestone Memory, Fast Flash Stage-1
- *          Ground-Truth, & Hero-Shot Keyframe Bias), Caption-Aware Returnables
- *          Auto-Clear, Large Video Gemini File API Support, AI-Guided Video
- *          Keyframe Splicing for Joy Cannon, Self-Healing Joy Cannon Native
- *          Image Fallback (bypasses Meta Marketing Review Lock inside 24h
- *          Windows), Universal Multilingual -> English Client Translation
- *          (Swahili, Spanish, Punjabi, Hindi, etc.), International E.164 Phone
- *          Normalization (North America + Europe), Named Milestone Alignment,
- *          Maintenance Service Mode & Two-Transition Joy Cannon Waterfall,
- *          Model-Type-Aware Indoor Site Weather Guard, 24-Hour Meta Window
- *          Template Fallback, Self-Healing Meta Template Locale Resolver
- *          (132001 Auto-Fallback), Time-Slice Stamping, Supabase Private Vault
- *          Storage, BOM Triggers, Context-Rich Semantic Email Triage,
+ *          Adaptive 10-Min Pro->Flash 503/Timeout Circuit Breaker (NLP,
+ *          Vision, Translation, & Email Triage), Self-Healing Denominator-
+ *          Capped Cumulative Milestone Memory & Strict Gate 10 Completion
+ *          Lock, Direct Completion % Sync, Caption-Aware Returnables Auto-
+ *          Clear, Large Video Gemini File API Support, AI-Guided Video Hero-
+ *          Keyframe Splicing for Joy Cannon, Self-Healing Joy Cannon Template
+ *          (Locale + Header + Param Count Auto-Heal + Native 24h Image
+ *          Fallback + Proactive HQ Cold-Window Delivery Diagnostics),
+ *          Universal Multilingual -> English Client Translation (Swahili,
+ *          Spanish, Punjabi, Hindi, etc.), International E.164 Phone
+ *          Normalization (North America + Europe), Maintenance Service Mode &
+ *          Two-Transition Joy Cannon Waterfall, Model-Type-Aware Indoor Site
+ *          Weather Guard, Time-Slice Stamping, Supabase Private Vault Storage,
+ *          BOM Triggers, Forwarded-Chain & Signature-Clean Email Triage,
  *          Multi-Court Disambiguation, and Schema Normalization.
  */
 
@@ -30,8 +29,20 @@ const path = require('path');
 const { execFile } = require('child_process');
 
 // ====================================================================
-// 0. GLOBAL UTILITIES (EXPONENTIAL BACKOFF, PRO->FLASH & E.164)
+// 0. GLOBAL UTILITIES (BACKOFF, ADAPTIVE PRO->FLASH BREAKER & E.164)
 // ====================================================================
+
+const PRO_CIRCUIT_COOLDOWN_MS = 10 * 60 * 1000; // 10-minute bypass on Pro 503/timeout brownouts
+let proCircuitOpenUntil = 0;
+
+function isProCircuitOpen() {
+  return Date.now() < proCircuitOpenUntil;
+}
+
+function tripProCircuit(reason) {
+  proCircuitOpenUntil = Date.now() + PRO_CIRCUIT_COOLDOWN_MS;
+  console.warn(`[Gemini Circuit Breaker] ⚡ Tripped gemini-2.5-pro cooldown for 10m (${reason}). Routing directly to gemini-2.5-flash.`);
+}
 
 async function fetchWithExponentialBackoff(url, options = {}, retries = 2, timeoutMs = 45000) {
   const safeUrl = String(url).split('?')[0];
@@ -75,20 +86,23 @@ async function callGeminiFastJson(config, payload, retries = 2, timeoutMs = 4500
   delete cleanPayload.generationConfig.thinkingConfig;
 
   const bodyStr = JSON.stringify(cleanPayload);
-  const candidates = [
-    {
+  const candidates = [];
+
+  if (!isProCircuitOpen()) {
+    candidates.push({
       label: 'gemini-2.5-pro',
       url: `${proEndpoint}?key=${config.gemini.apiKey}`,
       retries: 0,
-      timeoutMs: Math.min(timeoutMs, 25000)
-    },
-    {
-      label: 'gemini-2.5-flash',
-      url: `${flashEndpoint}?key=${config.gemini.apiKey}`,
-      retries: Math.max(1, retries),
-      timeoutMs
-    }
-  ];
+      timeoutMs: Math.min(timeoutMs, 18000)
+    });
+  }
+
+  candidates.push({
+    label: 'gemini-2.5-flash',
+    url: `${flashEndpoint}?key=${config.gemini.apiKey}`,
+    retries: Math.max(1, retries),
+    timeoutMs
+  });
 
   let lastRes = null;
   let lastErr = null;
@@ -102,18 +116,26 @@ async function callGeminiFastJson(config, payload, retries = 2, timeoutMs = 4500
       }, candidate.retries, candidate.timeoutMs);
 
       if (res && res.ok) {
-        if (candidate.label !== 'gemini-2.5-pro') {
-          console.log(`[Gemini FastJSON] ✅ Recovered via ${candidate.label} fallback.`);
+        if (candidate.label === 'gemini-2.5-pro' && proCircuitOpenUntil !== 0) {
+          proCircuitOpenUntil = 0;
         }
         return res;
       }
 
       lastRes = res;
       const status = res ? res.status : 'NET';
-      console.warn(`[Gemini FastJSON] ${candidate.label} returned HTTP ${status}. Cascading to next model...`);
+      if (candidate.label === 'gemini-2.5-pro' && (status === 503 || status === 429 || status === 500 || status === 504)) {
+        tripProCircuit(`HTTP ${status}`);
+      } else {
+        console.warn(`[Gemini FastJSON] ${candidate.label} returned HTTP ${status}. Cascading to next model...`);
+      }
     } catch (err) {
       lastErr = err;
-      console.warn(`[Gemini FastJSON] ${candidate.label} exception (${err.message}). Cascading to next model...`);
+      if (candidate.label === 'gemini-2.5-pro') {
+        tripProCircuit(err.message || 'Timeout');
+      } else {
+        console.warn(`[Gemini FastJSON] ${candidate.label} exception (${err.message}).`);
+      }
     }
   }
 
@@ -197,7 +219,7 @@ async function sendWhatsAppReaction(config, toTarget, messageId, emoji = '⚡') 
   }
 }
 
-async function sendWhatsAppMessage(config, toTarget, messageBody, retries = 2) {
+async function sendWhatsAppMessage(config, toTarget, messageBody, retries = 2, allowTemplateFallback = true) {
   if (!toTarget || !config?.meta?.phoneNumberId) {
     console.warn(`[Meta Outbound] Aborted: Target missing.`);
     return false;
@@ -229,11 +251,11 @@ async function sendWhatsAppMessage(config, toTarget, messageBody, retries = 2) {
     if (!res || !res.ok) {
       const errData = res ? await res.text() : 'Network failure';
 
-      // 24-Hour Customer Service Window Fallback (Meta Error 131047)
-      if (errData.includes('131047')) {
+      // 24-Hour Customer Service Window Fallback (Meta Error 131047 / 131026)
+      if (allowTemplateFallback && (errData.includes('131047') || errData.includes('131026'))) {
         console.warn(`[Meta 24h Guard] Window closed for ${cleanDestination}. Falling back to joy_cannon_update template.`);
         const flatSummary = String(messageBody || '').replace(/\n+/g, ' | ').slice(0, 950);
-        return await sendWhatsAppTemplate(
+        const tplRes = await sendWhatsAppTemplateDetailed(
           config,
           cleanDestination,
           'joy_cannon_update',
@@ -245,6 +267,7 @@ async function sendWhatsAppMessage(config, toTarget, messageBody, retries = 2) {
           },
           'https://images.unsplash.com/photo-1698246479704-aebc2fdfbc02?q=80&w=600&auto=format&fit=crop'
         );
+        return tplRes.ok;
       }
 
       console.error(`WhatsApp dispatch failed to ${cleanDestination}: ${errData}`);
@@ -257,14 +280,13 @@ async function sendWhatsAppMessage(config, toTarget, messageBody, retries = 2) {
   }
 }
 
-async function sendWhatsAppImage(config, toTarget, imageUrl, captionText = '', retries = 2) {
+async function sendWhatsAppImageDetailed(config, toTarget, imageUrl, captionText = '', retries = 2) {
   if (!toTarget || !imageUrl || !config?.meta?.phoneNumberId) {
-    console.warn(`[Meta Outbound Media] Aborted: Target or URL missing.`);
-    return false;
+    return { ok: false, windowClosed: false, error: 'Missing target or URL' };
   }
 
   const cleanDestination = normalizeE164Phone(toTarget);
-  if (!cleanDestination) return false;
+  if (!cleanDestination) return { ok: false, windowClosed: false, error: 'Invalid phone' };
 
   const payload = {
     messaging_product: 'whatsapp',
@@ -289,18 +311,30 @@ async function sendWhatsAppImage(config, toTarget, imageUrl, captionText = '', r
       body: JSON.stringify(payload)
     }, retries, 20000);
 
-    if (!res || !res.ok) {
-      const errData = res ? await res.text() : 'Network failure';
-      console.error(`WhatsApp Media dispatch failed to ${cleanDestination}: ${errData}`);
-      const fallbackText = `${captionText}\n\n📸 *Asset Link:*\n${imageUrl}`;
-      return await sendWhatsAppMessage(config, cleanDestination, fallbackText, retries);
+    if (res && res.ok) {
+      return { ok: true, windowClosed: false, error: null };
     }
-    return true;
+
+    const errData = res ? await res.text() : 'Network failure';
+    const isWindowClosed = errData.includes('131047') || errData.includes('131026');
+    console.error(`WhatsApp Media dispatch failed to ${cleanDestination}: ${errData}`);
+
+    if (isWindowClosed) {
+      return { ok: false, windowClosed: true, error: errData };
+    }
+
+    const fallbackText = `${captionText}\n\n📸 *Asset Link:*\n${imageUrl}`;
+    const textSent = await sendWhatsAppMessage(config, cleanDestination, fallbackText, retries, false);
+    return { ok: textSent, windowClosed: false, error: textSent ? null : errData };
   } catch (err) {
     console.error(`WhatsApp Media dispatch exception to ${cleanDestination}:`, err.message);
-    const fallbackText = `${captionText}\n\n📸 *Asset Link:*\n${imageUrl}`;
-    return await sendWhatsAppMessage(config, cleanDestination, fallbackText, retries);
+    return { ok: false, windowClosed: false, error: err.message };
   }
+}
+
+async function sendWhatsAppImage(config, toTarget, imageUrl, captionText = '', retries = 2) {
+  const result = await sendWhatsAppImageDetailed(config, toTarget, imageUrl, captionText, retries);
+  return result.ok;
 }
 
 async function sendWhatsAppButtons(config, toTarget, textBody, buttons = []) {
@@ -351,11 +385,11 @@ async function sendWhatsAppButtons(config, toTarget, textBody, buttons = []) {
     if (!res || !res.ok) {
       const errTxt = res ? await res.text() : 'Network failure';
 
-      // 24-Hour Customer Service Window Fallback (Meta Error 131047)
-      if (errTxt.includes('131047')) {
+      // 24-Hour Customer Service Window Fallback (Meta Error 131047 / 131026)
+      if (errTxt.includes('131047') || errTxt.includes('131026')) {
         console.warn(`[Meta 24h Guard] Window closed for ${cleanDestination}. Falling back to joy_cannon_update template.`);
         const flatSummary = `${safeBodyText} (Reply to reopen session)`.replace(/\n+/g, ' | ').slice(0, 950);
-        return await sendWhatsAppTemplate(
+        const tplRes = await sendWhatsAppTemplateDetailed(
           config,
           cleanDestination,
           'joy_cannon_update',
@@ -367,6 +401,7 @@ async function sendWhatsAppButtons(config, toTarget, textBody, buttons = []) {
           },
           'https://images.unsplash.com/photo-1698246479704-aebc2fdfbc02?q=80&w=600&auto=format&fit=crop'
         );
+        return tplRes.ok;
       }
 
       console.warn(`[Meta Buttons] Rejected: ${errTxt}. Falling back to text.`);
@@ -380,11 +415,13 @@ async function sendWhatsAppButtons(config, toTarget, textBody, buttons = []) {
   }
 }
 
-async function sendWhatsAppTemplate(config, toTarget, templateName, variablesObj, headerImageUrl = null) {
-  if (!toTarget || !config?.meta?.phoneNumberId) return false;
+async function sendWhatsAppTemplateDetailed(config, toTarget, templateName, variablesObj, headerImageUrl = null) {
+  if (!toTarget || !config?.meta?.phoneNumberId) {
+    return { ok: false, reason: 'Missing Meta phoneNumberId or target' };
+  }
 
   const cleanDestination = normalizeE164Phone(toTarget);
-  if (!cleanDestination) return false;
+  if (!cleanDestination) return { ok: false, reason: 'Invalid E.164 phone' };
 
   // Meta template body parameters reject newlines/tabs and consecutive spaces (>4)
   const sanitizeParam = (val, fallback) =>
@@ -392,18 +429,22 @@ async function sendWhatsAppTemplate(config, toTarget, templateName, variablesObj
       .replace(/[\r\n\t]+/g, ' ')
       .replace(/\s{4,}/g, ' ')
       .trim()
-      .slice(0, 1024);
+      .slice(0, 900);
 
-  const bodyParameters = [
+  const fourBodyParams = [
     { type: 'text', text: sanitizeParam(variablesObj.projectName, 'Active Court') },
     { type: 'text', text: sanitizeParam(variablesObj.milestoneTitle, 'Milestone Reached') },
     { type: 'text', text: sanitizeParam(variablesObj.progressStr, '[████░░░░░░] 40%') },
     { type: 'text', text: sanitizeParam(variablesObj.summary, 'Construction progressing on schedule.') }
   ];
 
-  // Try with header image first (standard joy_cannon_update signature), and if Meta rejects header/param count
-  // (Error 132000 / 132012), automatically attempt body-only once before yielding to sendWhatsAppImage fallback.
-  const buildComponents = (includeHeader) => {
+  const threeBodyParams = [
+    { type: 'text', text: sanitizeParam(variablesObj.projectName, 'Active Court') },
+    { type: 'text', text: sanitizeParam(`${variablesObj.milestoneTitle || 'Milestone'} — ${variablesObj.progressStr || ''}`, 'Milestone Reached') },
+    { type: 'text', text: sanitizeParam(variablesObj.summary, 'Construction progressing on schedule.') }
+  ];
+
+  const buildComponents = (includeHeader, bodyParams) => {
     const comps = [];
     if (includeHeader && headerImageUrl) {
       comps.push({
@@ -413,7 +454,7 @@ async function sendWhatsAppTemplate(config, toTarget, templateName, variablesObj
     }
     comps.push({
       type: 'body',
-      parameters: bodyParameters
+      parameters: bodyParams
     });
     return comps;
   };
@@ -425,6 +466,7 @@ async function sendWhatsAppTemplate(config, toTarget, templateName, variablesObj
     : ['en_US', 'en_CA', 'en_GB', 'en'];
 
   const url = `${config.meta.graphApiUrl}/${config.meta.phoneNumberId}/messages`;
+  let lastErrorSummary = 'Template rejected by Meta';
 
   for (const langCode of langCandidates) {
     const payload = {
@@ -435,7 +477,7 @@ async function sendWhatsAppTemplate(config, toTarget, templateName, variablesObj
       template: {
         name: templateName,
         language: { code: langCode },
-        components: buildComponents(Boolean(headerImageUrl))
+        components: buildComponents(Boolean(headerImageUrl), fourBodyParams)
       }
     };
 
@@ -447,57 +489,79 @@ async function sendWhatsAppTemplate(config, toTarget, templateName, variablesObj
           'Content-Type': 'application/json'
         },
         body: JSON.stringify(payload)
-      }, 2, 20000);
+      }, 1, 20000);
 
       if (res && res.ok) {
         resolvedTemplateLangCache.set(templateName, langCode);
         console.log(`[Joy Cannon] Successfully fired Meta template (${templateName} [${langCode}]) to ${cleanDestination}.`);
-        return true;
+        return { ok: true, reason: null };
       }
 
       const errData = res ? await res.text() : 'Network failure';
+      try {
+        const parsedErr = JSON.parse(errData);
+        const mErr = parsedErr?.error;
+        lastErrorSummary = mErr ? `Code ${mErr.code}: ${mErr.error_data?.details || mErr.message}` : errData.slice(0, 160);
+      } catch (e) {
+        lastErrorSummary = errData.slice(0, 160);
+      }
+
       if (errData.includes('132001')) {
-        console.warn(`[Joy Cannon] Template "${templateName}" not found in "${langCode}". Trying next locale...`);
+        console.warn(`[Joy Cannon] Template "${templateName}" not found/approved in "${langCode}". Trying next locale...`);
         continue;
       }
 
-      // Header mismatch auto-heal (132012 / 132000): retry once without image header in same locale
-      if (headerImageUrl && (errData.includes('132012') || errData.includes('132000'))) {
-        console.warn(`[Joy Cannon] Header/param mismatch on "${templateName}" (${langCode}). Retrying body-only...`);
-        const retryPayload = {
-          ...payload,
-          template: {
-            name: templateName,
-            language: { code: langCode },
-            components: buildComponents(false)
-          }
-        };
-        const retryRes = await fetchWithExponentialBackoff(url, {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${config.meta.accessToken}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify(retryPayload)
-        }, 1, 20000);
+      // Header or parameter count mismatch auto-heal (132012 / 132000)
+      if (errData.includes('132012') || errData.includes('132000')) {
+        const fallbackShapes = [
+          { includeHeader: false, params: fourBodyParams, label: 'body-only 4-param' },
+          { includeHeader: Boolean(headerImageUrl), params: threeBodyParams, label: 'header + 3-param' },
+          { includeHeader: false, params: threeBodyParams, label: 'body-only 3-param' }
+        ];
 
-        if (retryRes && retryRes.ok) {
-          resolvedTemplateLangCache.set(templateName, langCode);
-          console.log(`[Joy Cannon] Successfully fired body-only Meta template (${templateName} [${langCode}]) to ${cleanDestination}.`);
-          return true;
+        for (const shape of fallbackShapes) {
+          console.warn(`[Joy Cannon] Retrying "${templateName}" (${langCode}) with ${shape.label}...`);
+          const retryPayload = {
+            ...payload,
+            template: {
+              name: templateName,
+              language: { code: langCode },
+              components: buildComponents(shape.includeHeader, shape.params)
+            }
+          };
+          const retryRes = await fetchWithExponentialBackoff(url, {
+            method: 'POST',
+            headers: {
+              'Authorization': `Bearer ${config.meta.accessToken}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(retryPayload)
+          }, 0, 15000);
+
+          if (retryRes && retryRes.ok) {
+            resolvedTemplateLangCache.set(templateName, langCode);
+            console.log(`[Joy Cannon] Successfully fired Meta template (${templateName} [${langCode}] via ${shape.label}) to ${cleanDestination}.`);
+            return { ok: true, reason: null };
+          }
         }
       }
 
-      console.error(`[Joy Cannon] Template dispatch failed to ${cleanDestination} (${langCode}): ${errData}`);
-      return false;
+      console.error(`[Joy Cannon] Template dispatch failed to ${cleanDestination} (${langCode}): ${lastErrorSummary}`);
+      return { ok: false, reason: lastErrorSummary };
     } catch (err) {
+      lastErrorSummary = err.message;
       console.error(`[Joy Cannon] Template exception to ${cleanDestination} (${langCode}):`, err.message);
-      return false;
+      return { ok: false, reason: lastErrorSummary };
     }
   }
 
-  console.error(`[Joy Cannon] Exhausted all locale fallbacks for template "${templateName}" to ${cleanDestination}.`);
-  return false;
+  console.error(`[Joy Cannon] Exhausted all locale fallbacks for template "${templateName}" to ${cleanDestination} (${lastErrorSummary}).`);
+  return { ok: false, reason: lastErrorSummary };
+}
+
+async function sendWhatsAppTemplate(config, toTarget, templateName, variablesObj, headerImageUrl = null) {
+  const res = await sendWhatsAppTemplateDetailed(config, toTarget, templateName, variablesObj, headerImageUrl);
+  return res.ok;
 }
 
 async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText, imageUrl = null) {
@@ -539,14 +603,15 @@ async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText,
     ? imageUrl
     : 'https://images.unsplash.com/photo-1698246479704-aebc2fdfbc02?q=80&w=600&auto=format&fit=crop';
 
+  const blockedDiagnostics = [];
+  const adminPhone = normalizeE164Phone(config?.meta?.targetVerifiedPhone || '');
+
   for (const target of uniqueTargets) {
     try {
-      const templateSent = await sendWhatsAppTemplate(config, target, 'joy_cannon_update', variablesObjOrText, headerMedia);
+      const tplResult = await sendWhatsAppTemplateDetailed(config, target, 'joy_cannon_update', variablesObjOrText, headerMedia);
 
-      // Self-Healing Fallback: If Meta throttles/rejects the template (e.g. Marketing category review pending or 131049/132000),
-      // immediately deliver the spliced keyframe image + formatted Joy Cannon card inside any open 24h session window.
-      if (!templateSent) {
-        console.warn(`[Joy Cannon] Template rejected for ${target}. Firing native image + Joy Cannon fallback card...`);
+      if (!tplResult.ok) {
+        console.warn(`[Joy Cannon] Template rejected for ${target} (${tplResult.reason}). Firing native image + Joy Cannon fallback card...`);
         const fallbackCaption =
           `🎾 *BOUNCE PADEL | BUILD MILESTONE UPDATE*\n` +
           `━━━━━━━━━━━━━━━━━━━━\n` +
@@ -556,14 +621,35 @@ async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText,
           `━━━━━━━━━━━━━━━━━━━━\n` +
           `${variablesObjOrText.summary || 'Construction progressing on schedule.'}`;
 
-        const imageSent = await sendWhatsAppImage(config, target, headerMedia, fallbackCaption);
-        if (imageSent) {
+        const imgResult = await sendWhatsAppImageDetailed(config, target, headerMedia, fallbackCaption);
+        if (imgResult.ok) {
           console.log(`[Joy Cannon] ✅ Delivered native image + milestone card fallback to ${target}.`);
+        } else if (target !== adminPhone) {
+          blockedDiagnostics.push({
+            phone: `+${target}`,
+            windowClosed: imgResult.windowClosed,
+            templateReason: tplResult.reason || 'Template unavailable'
+          });
         }
       }
     } catch (err) {
       console.error(`[Joy Cannon] Subscriber dispatch error for ${target}:`, err.message);
     }
+  }
+
+  // Proactive HQ Diagnostic: Never fail silently if a subscriber misses a Joy Cannon due to a closed 24h window + unapproved template
+  if (blockedDiagnostics.length > 0 && adminPhone) {
+    const lines = blockedDiagnostics.map(d =>
+      `• *${d.phone}:* ${d.windowClosed ? '24h WhatsApp window closed' : 'Media fallback rejected'} | Template \`joy_cannon_update\`: _${d.templateReason}_`
+    );
+    const diagMsg =
+      `⚠️ *JOY CANNON DELIVERY DIAGNOSTIC (${variablesObjOrText.projectName || 'Court'})*\n` +
+      `──────────────────────────────\n` +
+      `${lines.join('\n')}\n` +
+      `──────────────────────────────\n` +
+      `_Fix: Have the subscriber send "Hi" to Titan OS (+${config.meta.botPhoneNumber || '12892217329'}) to open their 24h window, or verify \`joy_cannon_update\` is Approved in Meta Business Manager._`;
+
+    await sendWhatsAppMessage(config, adminPhone, diagMsg, 1, false);
   }
 }
 
@@ -575,7 +661,7 @@ function isIndoorSite(site) {
   if (!site) return false;
   const fields = site.fields || site;
   const candidates = [
-    fields['Model Type'], // Critical: catches "Indoor Super Panoramic" (e.g. Courtside 1 & 2)
+    fields['Model Type'], // Critical: catches "Indoor Super Panoramic" (e.g. Courtside 1 & 2, Trounce 1-3)
     fields['Indoor / Outdoor'],
     fields['Indoor/Outdoor'],
     fields['Environment'],
@@ -625,7 +711,7 @@ function buildReturnablesTrackerCard(sites = []) {
       const isReadyOrMaint =
         mode === 'MAINTENANCE' ||
         status === 'OPEN_FOR_PLAY' ||
-        gateStr.includes('ready for play');
+        (gateStr.includes('ready for play') && mode !== 'INSTALLATION');
 
       const line = `• *${name}:* ${tags.join(' + ')}`;
       if (isReadyOrMaint) {
@@ -1179,18 +1265,18 @@ Gate 6: Non-Gating Structural Silicone Application (Verify application of non-ga
 Gate 7: Artificial Turf Unrolling, Seaming & Adhesion (Turf arrives in 3 pre-lined rolls. Verify turf is laid, cut cleanly around the perimeter, and seams are joined with minimal visual gaps. Credit photos showing seam tape and adhesive applied as valid progress for this gate).
 Gate 8: Silica Sand Infill Application & Grooming (Verify silica sand is visibly present and evenly brushed across the turf. Flag any unbrushed swirls, heavy clumps, or isolated mounds of sand as blockers, as this indicates improper pouring or spreading without final brushing).
 Gate 9: Center Net Posts & Tensioned Net Assembly (Verify the physical presence of two center posts and the net strung tightly between them without excessive sagging. Ensure safety padding is visibly installed around both posts).
-Gate 10: Worksite Stewardship & Debris Mitigation (FINAL COMPLETION STAGE: Verify site cleanliness once the court build is nearing completion. CRITICAL ACTIVE-BUILD RULE: During early and mid-construction stages—Gates 0 through 7—staged crates, A-frames, cardboard, ladders, and active tools are normal construction workflow and MUST NOT be listed in "blockers_detected" as a Gate 10 failure; simply set "cleanliness_passed": false quietly until the court is finished and cleared for play).
+Gate 10: Worksite Stewardship & Debris Mitigation (FINAL COMPLETION STAGE ONLY: Credit Gate 10 ONLY when Gates 1 through 9—including turf, silica sand, and tensioned net—are physically complete AND the court is clean and ready for play. NEVER include 10 in "verified_gates" if turf or net are not yet installed! During early and mid-construction stages—Gates 0 through 7—staged crates, A-frames, cardboard, ladders, and active tools are normal construction workflow and MUST NOT be listed in "blockers_detected" as a Gate 10 failure; simply set "cleanliness_passed": false quietly until the court is finished and cleared for play).
 
 CRITICAL RULES:
 1. ADDITIVE INGESTION: Credit every gate clearly supported by visual evidence. Never punish missing angles or normal active-build staging during Gates 0–7. Only flag genuine physical defects, hazards, or quality issues in "blockers_detected".
 2. GATE 0 CONDITIONAL REQUIREMENT: Gate 0 must be rigorously verified before higher structural gates are credited.
 3. VISUAL TRUTH OVERRIDES AUDIO: If the provided captions or audio claim the court is clean, finished, or ready, you MUST ignore those claims and rely STRICTLY on the visual pixel evidence. Do not let user dictation override visual reality.
-4. NO HALLUCINATION: There are exactly 11 gates (0 through 10). DO NOT output gates 11, 12, or higher under any circumstances.
+4. NO HALLUCINATION: There are exactly 11 gates (0 through 10). DO NOT output gates 11, 12, or higher under any circumstances. Never credit Gate 7 (Turf), Gate 8 (Sand), Gate 9 (Net), or Gate 10 (Ready for Play) if bare concrete/floor is visible inside the court cage.
 5. CLIENT HERO KEYFRAME SELECTION: If a video is attached, identify "best_frame_timestamp_sec" (integer seconds) representing the widest, most level, sharpest, best-lit hero view of the court progress suitable for a client milestone photo (STRICTLY avoid blurry motion frames, downward floor pans, or extreme close-ups of tools/walls).
 6. Return STRICTLY JSON:
 {
   "highest_gate": number (0 to 10),
-  "verified_gates": [number] (ONLY integers between 0 and 10),
+  "verified_gates": [number] (ONLY integers between 0 and 10 actually visible),
   "cleanliness_passed": boolean,
   "best_frame_timestamp_sec": number (seconds into video for best wide still photo, default 2),
   "blockers_detected": ["string (ONLY genuine defects/hazards; NEVER scold for staged tools/packaging during Gates 0-7)"],
@@ -1219,28 +1305,43 @@ Return STRICTLY JSON:
   "summary": "string (concise, professional 2-sentence maintenance update in target language using 'maintenance' rather than 'repair')"
 }`;
 
-// Helper: Recover previously cleared canonical gates (1..8) from RAM + Airtable Sites record (Entry #045 Cumulative Memory)
-function extractPersistedCanonicalGates(site) {
+// Helper: Self-Healing Denominator-Capped & Visual-Reality-Guarded Milestone Memory (Entry #045 + V6.1.8 Fix)
+function extractPersistedCanonicalGates(site, currentSweepCanonical = []) {
   const recovered = new Set();
   if (!site) return recovered;
 
+  const f = site.fields || {};
+  const hasLights = String(f['Lights'] || '').trim().toLowerCase() === 'yes';
+  const activeGateSequence = hasLights ? [1, 2, 3, 4, 6, 7, 8, 9] : [1, 2, 3, 4, 7, 8, 9];
+
+  // 1. Check RAM cumulative map first
   if (site.id && siteCumulativeGatesMap.has(site.id)) {
     for (const g of siteCumulativeGatesMap.get(site.id)) {
       if (g >= 1 && g <= 8) recovered.add(g);
     }
   }
 
-  const f = site.fields || {};
-  const currentGateStr = String(f['Current Gate'] || '').toLowerCase();
-  const clearedRaw = String(f['Cleared Milestones'] || f['Verified Milestones'] || '');
+  // 2. Parse explicit Cleared Milestones (strip any "(X/Y)" parentheticals first so denominators are never parsed)
+  const rawClearedVal = f['Cleared Milestones'] ?? f['Verified Milestones'] ?? '';
+  const clearedRaw = Array.isArray(rawClearedVal) ? rawClearedVal.join(', ') : String(rawClearedVal);
+  const strippedCleared = clearedRaw.replace(/\([^)]*\)/g, ' ');
+  const explicitMatches = strippedCleared.match(/\b([1-8])\b/g);
+  const hasExplicitClearedList = Boolean(explicitMatches && explicitMatches.length > 0);
 
-  // Parse explicit milestone numbers stored in Cleared Milestones (1..8)
-  const matches = clearedRaw.match(/\b([1-8])\b/g);
-  if (matches) {
-    matches.forEach(m => recovered.add(parseInt(m, 10)));
+  if (explicitMatches) {
+    explicitMatches.forEach(m => {
+      const g = parseInt(m, 10);
+      if (g === 6 && !hasLights) return;
+      recovered.add(g);
+    });
   }
 
-  // Infer baseline milestone floor from named Current Gate on Sites
+  // 3. Parse Current Gate with strict "(X/Y Verified)" numerator cap (heals legacy "Site is clean and ready for play! (4/8 Verified)")
+  const currentGateRaw = String(f['Current Gate'] || '');
+  const currentGateLower = currentGateRaw.toLowerCase();
+  const ratioMatch = currentGateRaw.match(/\((\d+)\s*\/\s*(\d+)/);
+  const verifiedCountCap = ratioMatch ? parseInt(ratioMatch[1], 10) : null;
+
   const titleToCanonical = [
     { kw: 'foundation and site readiness', gate: 1 },
     { kw: 'steel frame up', gate: 2 },
@@ -1254,12 +1355,30 @@ function extractPersistedCanonicalGates(site) {
   ];
 
   for (const item of titleToCanonical) {
-    if (currentGateStr.includes(item.kw)) {
-      for (let i = 1; i <= item.gate; i++) {
-        if (i === 6 && String(f['Lights'] || '').trim().toLowerCase() !== 'yes') continue;
-        recovered.add(i);
+    if (currentGateLower.includes(item.kw)) {
+      // Collect active canonical gates up to item.gate
+      let inferredActive = activeGateSequence.filter(g => g <= item.gate && g <= 8);
+
+      // CRITICAL SELF-HEAL: Never allow Current Gate text to backfill more active gates than its own "(X/Y Verified)" numerator!
+      if (verifiedCountCap !== null && Number.isFinite(verifiedCountCap) && verifiedCountCap >= 0) {
+        inferredActive = inferredActive.slice(0, verifiedCountCap);
       }
+
+      inferredActive.forEach(g => recovered.add(g));
+      if (item.gate >= 5 && (verifiedCountCap === null || verifiedCountCap >= 4)) {
+        recovered.add(5);
+      }
+      break;
     }
+  }
+
+  // 4. Visual Reality Guard: If this is a wide structural sweep (sees Gate 1/2/3/4) and sees NO turf (7) and NO net (8),
+  // and Cleared Milestones did NOT explicitly record Gate 7/8, purge any stale phantom 7/8 inherited from legacy text.
+  const seesBareStructure = currentSweepCanonical.some(g => [1, 2, 3, 4].includes(g));
+  const seesTurfOrNetNow = currentSweepCanonical.some(g => [7, 8].includes(g));
+  if (seesBareStructure && !seesTurfOrNetNow && !hasExplicitClearedList) {
+    recovered.delete(7);
+    recovered.delete(8);
   }
 
   return recovered;
@@ -1279,10 +1398,10 @@ async function translateSummaryToEnglishForClient(config, text, workerLang = 'En
   if (!looksNonEnglish) return raw;
 
   const flashEndpoint = String(config.gemini.endpoint || '').replace('gemini-2.5-pro', 'gemini-2.5-flash');
-  const endpoints = [
-    `${flashEndpoint}?key=${config.gemini.apiKey}`,
-    `${config.gemini.endpoint}?key=${config.gemini.apiKey}`
-  ];
+  const endpoints = [`${flashEndpoint}?key=${config.gemini.apiKey}`];
+  if (!isProCircuitOpen()) {
+    endpoints.push(`${config.gemini.endpoint}?key=${config.gemini.apiKey}`);
+  }
 
   const prompt = `Translate the following padel court update into clear, warm, professional English for an executive client notification (if already in fluent English, return it unchanged). Preserve technical accuracy and output ONLY the English text:\n\n${raw}`;
   const bodyStr = JSON.stringify({
@@ -1565,12 +1684,11 @@ async function evaluateCourtMediaBatch(config, items, cumulativeContext, mainten
   const proEndpoint = config.gemini.endpoint;
   const flashEndpoint = String(config.gemini.endpoint || '').replace('gemini-2.5-pro', 'gemini-2.5-flash');
 
-  // Attempt 1: Gemini 2.5 Pro with generous 90s video window (no retry stall)
-  // Attempt 2 (Auto-Fallback): Gemini 2.5 Flash (completes 35s+ videos in ~5-8s)
-  const candidates = [
-    { label: 'gemini-2.5-pro', url: `${proEndpoint}?key=${config.gemini.apiKey}`, timeoutMs: 90000 },
-    { label: 'gemini-2.5-flash', url: `${flashEndpoint}?key=${config.gemini.apiKey}`, timeoutMs: 45000 }
-  ];
+  const candidates = [];
+  if (!isProCircuitOpen()) {
+    candidates.push({ label: 'gemini-2.5-pro', url: `${proEndpoint}?key=${config.gemini.apiKey}`, timeoutMs: 75000 });
+  }
+  candidates.push({ label: 'gemini-2.5-flash', url: `${flashEndpoint}?key=${config.gemini.apiKey}`, timeoutMs: 45000 });
 
   for (const candidate of candidates) {
     try {
@@ -1581,8 +1699,13 @@ async function evaluateCourtMediaBatch(config, items, cumulativeContext, mainten
       }, 0, candidate.timeoutMs);
 
       if (!res || !res.ok) {
+        const status = res ? res.status : 'NET';
         const errBody = res ? await res.text().catch(() => '') : 'Network failure';
-        console.warn(`[Gemini Evaluation] ${candidate.label} failed (HTTP ${res ? res.status : 'NET'}): ${errBody.slice(0, 200)}`);
+        if (candidate.label === 'gemini-2.5-pro' && (status === 503 || status === 429 || status === 500 || status === 504)) {
+          tripProCircuit(`Vision HTTP ${status}`);
+        } else {
+          console.warn(`[Gemini Evaluation] ${candidate.label} failed (HTTP ${status}): ${errBody.slice(0, 200)}`);
+        }
         continue;
       }
 
@@ -1596,7 +1719,11 @@ async function evaluateCourtMediaBatch(config, items, cumulativeContext, mainten
       console.log(`[Gemini Evaluation] ✅ Succeeded via ${candidate.label}.`);
       return JSON.parse(rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
     } catch (err) {
-      console.warn(`[Gemini Evaluation] ${candidate.label} exception: ${err.message}`);
+      if (candidate.label === 'gemini-2.5-pro') {
+        tripProCircuit(`Vision ${err.message}`);
+      } else {
+        console.warn(`[Gemini Evaluation] ${candidate.label} exception: ${err.message}`);
+      }
     }
   }
 
@@ -1664,7 +1791,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       }
     }
 
-    // Stage 2: Parallel Supabase Vault Archival + Forensic Evaluation (Pro -> Flash Cascade)
+    // Stage 2: Parallel Supabase Vault Archival + Forensic Evaluation (Adaptive Pro -> Flash Breaker)
     const uploadPromises = items.map(async (item) => {
       const signedUrl = await uploadMediaToSupabaseVault(config, item);
       return { type: item.type, mimeType: item.mimeType, signedUrl, item };
@@ -1700,17 +1827,28 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       }
     }
 
-    // Enforce Gate 10 Non-Monotonic Cleanliness Guardrail and clamp to 0-10
-    let verifiedGates = Array.isArray(audit.verified_gates) ? [...audit.verified_gates].filter(g => g >= 0 && g <= 10) : [];
-    if (audit.cleanliness_passed === false) {
+    // Enforce Strict Gate 10 Completion Lock & Non-Monotonic Cleanliness Guardrail (0-10)
+    let verifiedGates = Array.isArray(audit.verified_gates)
+      ? [...new Set(audit.verified_gates.map(n => Number(n)).filter(g => Number.isInteger(g) && g >= 0 && g <= 10))]
+      : [];
+
+    if (workflowMode === 'INSTALLATION') {
+      const hasTurfAndNetInSweep = verifiedGates.includes(7) && verifiedGates.includes(9);
+      if (audit.cleanliness_passed === false || !hasTurfAndNetInSweep) {
+        verifiedGates = verifiedGates.filter(g => g !== 10);
+      }
+    } else if (audit.cleanliness_passed === false) {
       verifiedGates = verifiedGates.filter(g => g !== 10);
     }
-    const highestGate = verifiedGates.length > 0 ? Math.max(...verifiedGates) : (audit.highest_gate || 0);
+
+    const highestForensicInSweep = verifiedGates.length > 0
+      ? Math.max(...verifiedGates)
+      : Math.min(Math.max(Number(audit.highest_gate) || 0, 0), 9);
 
     // Filter out premature Gate 10 debris nagging during early/mid construction (Gates 0-7)
     const filteredBlockers = Array.isArray(audit.blockers_detected)
       ? audit.blockers_detected.filter(b => {
-          if (workflowMode === 'INSTALLATION' && highestGate < 8) {
+          if (workflowMode === 'INSTALLATION' && highestForensicInSweep < 8) {
             return !/gate\s*10|scattered.*tools|construction\s*debris|packaging/i.test(String(b || ''));
           }
           return true;
@@ -1731,13 +1869,13 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       10: 9 // Site is clean and ready for play!
     };
 
-    const currentSweepCanonical = verifiedGates
-      .map(g => forensicToCanonicalMap[g])
-      .filter(Boolean);
+    const currentSweepCanonical = [...new Set(
+      verifiedGates.map(g => forensicToCanonicalMap[g]).filter(Boolean)
+    )];
 
-    // Merge cumulative structural memory (1..8) while keeping Gate 9 (Site Cleanliness) strictly non-monotonic
+    // Merge self-healing cumulative structural memory (1..8) while keeping Gate 9 (Site Cleanliness) strictly non-monotonic
     const cumulativeSet = workflowMode === 'INSTALLATION'
-      ? extractPersistedCanonicalGates(site)
+      ? extractPersistedCanonicalGates(site, currentSweepCanonical)
       : new Set();
 
     for (const cg of currentSweepCanonical) {
@@ -1746,14 +1884,14 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 
     const requiredStructuralCanonical = [1, 2, 3, 4, 7, 8];
     const hasAllStructuralCanonical = requiredStructuralCanonical.every(g => cumulativeSet.has(g));
-    const isInstallationComplete = workflowMode === 'INSTALLATION' && hasAllStructuralCanonical && audit.cleanliness_passed !== false;
+    const isInstallationComplete = workflowMode === 'INSTALLATION' && hasAllStructuralCanonical && audit.cleanliness_passed === true;
 
     const canonicalGates = [...cumulativeSet].sort((a, b) => a - b);
     if (isInstallationComplete && !canonicalGates.includes(9)) {
       canonicalGates.push(9);
     }
 
-    if (workflowMode === 'INSTALLATION' && site.id && cumulativeSet.size > 0) {
+    if (workflowMode === 'INSTALLATION' && site.id) {
       siteCumulativeGatesMap.set(site.id, new Set(cumulativeSet));
     }
 
@@ -1781,13 +1919,13 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 
     const latestMilestoneTitle = canonicalProgress
       ? canonicalProgress.milestoneTitleEn
-      : (verifiedGates.length > 0 ? (fallbackMilestoneMap[highestGate] || `Milestone ${highestGate}`) : 'Pre-Flight Delivery Audit');
+      : (verifiedGates.length > 0 ? (fallbackMilestoneMap[highestForensicInSweep] || `Milestone ${highestForensicInSweep}`) : 'Pre-Flight Delivery Audit');
 
     const gateLabel = workflowMode === 'MAINTENANCE'
       ? (audit.cleanliness_passed ? 'Maintenance Complete' : 'Maintenance in Progress')
       : (canonicalProgress ? canonicalProgress.currentGateLabel : `${latestMilestoneTitle} (${verifiedGates.length}/11 Verified)`);
 
-    // Stage 3: Ledger Mutation (Sites & Reports 2) + Time-Slice Stamps + Autonomous Returnables
+    // Stage 3: Ledger Mutation (Sites & Reports 2) + Direct Completion % Sync + Time-Slice Stamps + Returnables
     const auditNote = `[FORENSIC SWEEP] ${workerName}: ${gateLabel}. ${audit.summary || ''}${validLinks.length > 0 ? `\nVault: ${validLinks.join(', ')}` : ''}`;
 
     const sitePatch = {
@@ -1819,14 +1957,14 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       }
     }
 
-    // Autonomous Build Time-Slice Stamps + "Be Water" First Check-In Returnables Seeding (A-Frames & Steel Crates)
+    // Autonomous Build Time-Slice Stamps + Completion % Sync + First Check-In Returnables Seeding
     if (workflowMode === 'INSTALLATION') {
       if (!site.fields['Install Started'] && verifiedGates.some(g => g >= 1)) {
         sitePatch['Install Started'] = new Date().toISOString();
       }
 
-      if (canonicalGates.length > 0 && 'Cleared Milestones' in (site.fields || {})) {
-        sitePatch['Cleared Milestones'] = canonicalGates.join(', ');
+      if (canonicalProgress) {
+        sitePatch['Completion %'] = Number(canonicalProgress.ratio.toFixed(2));
       }
 
       // Auto-seed A-Frames On Site & Steel Crates On Site = 'Yes' on first verified installation sweep
@@ -1842,6 +1980,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       if (isInstallationComplete) {
         sitePatch['Current Gate'] = gateLabel;
         sitePatch['Workflow Mode'] = 'MAINTENANCE';
+        sitePatch['Completion %'] = 1;
         if (!site.fields['Install Completed']) {
           sitePatch['Install Completed'] = new Date().toISOString();
         }
@@ -1933,7 +2072,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
     // Only surface Final Cleanup Pending during late-stage installation (Gate 8+) or active Maintenance
     const showCleanWarning =
       audit.cleanliness_passed === false &&
-      (workflowMode === 'MAINTENANCE' || highestGate >= 8);
+      (workflowMode === 'MAINTENANCE' || highestForensicInSweep >= 8);
 
     const cleanWarning = showCleanWarning
       ? `\n🧹 *Final Cleanup Pending:* Tools, cords, or materials still visible on court.\n`
@@ -2040,6 +2179,17 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 // 7. INBOUND EMAIL WEBHOOK & CONTEXT-RICH SEMANTIC AI GATEKEEPER
 // ====================================================================
 
+function cleanEmailPreviewText(rawText) {
+  return String(rawText || '')
+    .split(/\nOn\s.+wrote:\s*\n|\n-{2,}\s*(?:Original Message|Forwarded message)\s*-{2,}|\nFrom:\s.+\n(?:Sent|Date):\s/i)[0]
+    .replace(/\b(?:Cell|Mobile|Tel|Phone|Whatsapp|WhatsApp|Email|Website)\s*:\s*[^\n]+/gi, ' ')
+    .replace(/\bBounce Padel Courts(?:\s+LTD\.?)?/gi, ' ')
+    .replace(/\r/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 220);
+}
+
 async function handleInboundEmail(config, emailPayload, getCachedContacts) {
   try {
     const extractEmails = (str) => {
@@ -2079,7 +2229,7 @@ async function handleInboundEmail(config, emailPayload, getCachedContacts) {
       return;
     }
 
-    // Extract clean readable text (strip HTML if falling back to html, and trim quoted reply chains)
+    // Extract clean readable text (strip HTML if falling back to html)
     const rawPlain = String(emailPayload?.text || '').trim();
     const rawHtml = String(emailPayload?.html || '')
       .replace(/<style[\s\S]*?<\/style>/gi, ' ')
@@ -2094,19 +2244,9 @@ async function handleInboundEmail(config, emailPayload, getCachedContacts) {
       .trim();
 
     const fullBodyText = (rawPlain || rawHtml).substring(0, 4000);
-
-    const latestReplyOnly = fullBodyText
-      .split(/\nOn\s.+wrote:\s*\n|\n-{2,}\s*Original Message\s*-{2,}|\nFrom:\s.+\nSent:\s/i)[0]
-      .replace(/\r/g, '')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
-
-    const cleanExcerpt = (latestReplyOnly || fullBodyText)
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 280);
-
+    const cleanExcerpt = cleanEmailPreviewText(fullBodyText);
     const subjectLine = String(emailPayload?.subject || '(No Subject)').trim();
+    const isForwarded = /-{2,}\s*Forwarded message\s*-{2,}|^Fwd:/i.test(subjectLine + '\n' + fullBodyText);
 
     const triagePrompt = `You are the Commercial Triage Gatekeeper for Bounce Padel.
 Classify this inbound email and determine if it requires immediate executive attention on WhatsApp.
@@ -2122,16 +2262,16 @@ Categories:
 - COMMERCIAL_LEAD: New padel court inquiry, pricing request, RFP, club build, or turf/canopy quote.
 - MAINTENANCE_REQUEST: Court maintenance, glass replacement, turf grooming, lighting issue, or warranty service.
 - PARTNER_INTRO: Warm introduction, general contractor, architect, or strategic partner outreach.
-- ACTIVE_PROJECT: Direct client, landlord, or site logistics coordination on an active padel court build or scheduled site visit.
-- NOISE_SPAM_RECEIPT: Newsletters, billing/SaaS receipts, cold marketing/SEO spam, general legal/immigration/HR/accounting admin unrelated to a court build, or routine automated notifications.
+- ACTIVE_PROJECT: Direct client, team, vendor COD/freight invoice, landlord, or site logistics coordination on an active padel court build or scheduled pickup/visit.
+- NOISE_SPAM_RECEIPT: Newsletters, automated SaaS billing receipts (Google Workspace, Intuit auto-replies), cold marketing/SEO spam, general legal/immigration/HR admin unrelated to a court build, or routine automated notifications.
 
 Return STRICTLY JSON:
 {
   "category": "COMMERCIAL_LEAD|MAINTENANCE_REQUEST|PARTNER_INTRO|ACTIVE_PROJECT|NOISE_SPAM_RECEIPT",
   "is_critical": boolean (true ONLY for the first 4 categories; false for NOISE_SPAM_RECEIPT),
   "reason": "1 concise sentence summarizing the core ask or update",
-  "message_digest": "1-2 sentence verbatim-style summary of what the sender actually said in the email body so the executive has full context",
-  "draft_reply": "If is_critical is true, draft a warm, concise reply from Bob Burk (no subject line, sign off simply as 'Best regards, Bob Burk', mention availability via call/text/WhatsApp at 437-928-7172 if relevant). Keep under 320 characters. If false, return empty string."
+  "message_digest": "2-sentence executive summary capturing BOTH the sender's top note AND any key numbers/vendors/dates inside any forwarded message below it (omit email signatures)",
+  "draft_reply": "If is_critical is true, draft a warm, concise reply from Bob Burk (no subject line, sign off simply as 'Best regards, Bob Burk', mention availability via call/text/WhatsApp at 437-928-7172 if external client). Keep under 320 characters. If false, return empty string."
 }`;
 
     const res = await callGeminiFastJson(config, {
@@ -2173,10 +2313,12 @@ Return STRICTLY JSON:
     const senderDisplay = knownNames.length > 0 ? `${knownNames[0]} (${senderEmails[0]})` : senderEmails[0];
     console.log(`[Email Gatekeeper] ✅ Routing ${triage.category} to HQ (${targetPhones.join(', ')})`);
 
-    const contextBlock = cleanExcerpt
-      ? `💬 *Message:* "${cleanExcerpt}${cleanExcerpt.length >= 280 ? '...' : ''}"`
-      : `💬 *Context:* ${triage.message_digest || triage.reason}`;
+    // Prefer AI's signature-free digest on forwarded emails so vendor/invoice details below the signature aren't cut off
+    const summaryLine = (isForwarded && triage.message_digest)
+      ? triage.message_digest
+      : (cleanExcerpt || triage.message_digest || triage.reason);
 
+    const contextBlock = `💬 *Summary:* ${String(summaryLine).slice(0, 340)}`;
     const draftText = String(triage.draft_reply || '').trim().slice(0, 360);
 
     const formattedDispatch =
@@ -2203,7 +2345,7 @@ Return STRICTLY JSON:
           'Assignment Type': triage.category === 'MAINTENANCE_REQUEST' ? 'Service' : 'Sales',
           'Status': 'Open',
           'Priority': 'High',
-          'Notes': `[${triage.category} - EMAIL] Follow up required with ${senderDisplay}.\n\nSubject: ${subjectLine}\n\n${(latestReplyOnly || fullBodyText).slice(0, 500)}`
+          'Notes': `[${triage.category} - EMAIL] Follow up required with ${senderDisplay}.\n\nSubject: ${subjectLine}\n\n${(triage.message_digest || cleanExcerpt || fullBodyText).slice(0, 500)}`
         };
 
         if (typeof config.airtableWriteWithAutoDrop === 'function') {
