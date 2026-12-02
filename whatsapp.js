@@ -1,23 +1,25 @@
 /**
- * TITAN OS V6.1.5 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
+ * TITAN OS V6.1.6 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
  * Module: whatsapp.js
  * Purpose: Webhooks, Debouncing, NLP Intent Routing (Swarm, Fabrication,
  *          Zero-Swarm Maintenance Ticket Scheduling with ISO Date Resolution,
  *          "Be Water" On-Site Maintenance Natural Narration Auto-Start, &
  *          Autonomous Returnables Tracking for A-Frames & Steel Crates),
  *          10-Gate Forensic Vision (Early-Stage Debris Tolerance, Cumulative
- *          Milestone Memory, & Clean Gemini 2.5 Pro JSON Clamping), Large Video
- *          Gemini File API Support, AI-Guided Video Keyframe Splicing for Joy
- *          Cannon, Self-Healing Joy Cannon Native Image Fallback (bypasses Meta
- *          Marketing Review Lock inside 24h Windows), Universal Multilingual ->
- *          English Client Translation (Swahili, Spanish, Punjabi, Hindi, etc.),
- *          International E.164 Phone Normalization (North America + Europe),
- *          Named Milestone Alignment, Maintenance Service Mode & Two-Transition
- *          Joy Cannon Waterfall, Model-Type-Aware Indoor Site Weather Guard,
- *          24-Hour Meta Window Template Fallback, Self-Healing Meta Template
- *          Locale Resolver (132001 Auto-Fallback), Time-Slice Stamping,
- *          Supabase Private Vault Storage, BOM Triggers, Context-Rich Semantic
- *          Email Triage, Multi-Court Disambiguation, and Schema Normalization.
+ *          Milestone Memory, Fast Flash Stage-1 Ground-Truth, & Pro->Flash
+ *          Video Audit Cascade), Caption-Aware Returnables Auto-Clear, Large
+ *          Video Gemini File API Support, AI-Guided Video Keyframe Splicing
+ *          for Joy Cannon, Self-Healing Joy Cannon Native Image Fallback
+ *          (bypasses Meta Marketing Review Lock inside 24h Windows), Universal
+ *          Multilingual -> English Client Translation (Swahili, Spanish,
+ *          Punjabi, Hindi, etc.), International E.164 Phone Normalization
+ *          (North America + Europe), Named Milestone Alignment, Maintenance
+ *          Service Mode & Two-Transition Joy Cannon Waterfall, Model-Type-Aware
+ *          Indoor Site Weather Guard, 24-Hour Meta Window Template Fallback,
+ *          Self-Healing Meta Template Locale Resolver (132001 Auto-Fallback),
+ *          Time-Slice Stamping, Supabase Private Vault Storage, BOM Triggers,
+ *          Context-Rich Semantic Email Triage, Multi-Court Disambiguation, and
+ *          Schema Normalization.
  */
 
 const crypto = require('crypto');
@@ -1411,6 +1413,7 @@ async function inspectBlindVisualGroundTruth(config, mediaItem, batchText, dispa
   const mediaPart = buildGeminiMediaPart(mediaItem);
   if (!mediaPart) return { is_padel_court: true, detected_scene: 'Bypassed on missing media part' };
 
+  const flashEndpoint = String(config.gemini.endpoint || '').replace('gemini-2.5-pro', 'gemini-2.5-flash');
   const payload = {
     system_instruction: { parts: [{ text: `Classify the physical environment. Is this a padel court? (CRITICAL: A bare concrete foundation slab, indoor warehouse slab, earthworks, crated court freight, or pre-existing tennis court being prepped for construction MUST be classified as a valid padel court environment for Gate 0/1). Output JSON {"is_padel_court": boolean, "detected_scene": string}` }] },
     contents: [
@@ -1428,7 +1431,11 @@ async function inspectBlindVisualGroundTruth(config, mediaItem, batchText, dispa
   };
 
   try {
-    const res = await callGeminiFastJson(config, payload, 2, 45000);
+    const res = await fetchWithExponentialBackoff(`${flashEndpoint}?key=${config.gemini.apiKey}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }, 1, 25000);
 
     if (!res || !res.ok) return { is_padel_court: true, detected_scene: 'Bypassed on API error' };
 
@@ -1502,25 +1509,45 @@ async function evaluateCourtMediaBatch(config, items, cumulativeContext, mainten
     }
   };
 
-  try {
-    const res = await callGeminiFastJson(config, payload, 2, 55000);
+  const proEndpoint = config.gemini.endpoint;
+  const flashEndpoint = String(config.gemini.endpoint || '').replace('gemini-2.5-pro', 'gemini-2.5-flash');
 
-    if (!res || !res.ok) {
-      const errBody = res ? await res.text().catch(() => '') : 'Network failure';
-      console.error(`[Gemini Evaluation API Error] HTTP ${res ? res.status : 'NET'}:`, errBody.slice(0, 300));
-      return { highest_gate: 0, verified_gates: [], cleanliness_passed: true, blockers_detected: [], summary: 'API evaluation failed.' };
+  // Attempt 1: Gemini 2.5 Pro with generous 90s video window (no retry stall)
+  // Attempt 2 (Auto-Fallback): Gemini 2.5 Flash (completes 35s+ videos in ~5-8s)
+  const candidates = [
+    { label: 'gemini-2.5-pro', url: `${proEndpoint}?key=${config.gemini.apiKey}`, timeoutMs: 90000 },
+    { label: 'gemini-2.5-flash', url: `${flashEndpoint}?key=${config.gemini.apiKey}`, timeoutMs: 45000 }
+  ];
+
+  for (const candidate of candidates) {
+    try {
+      const res = await fetchWithExponentialBackoff(candidate.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      }, 0, candidate.timeoutMs);
+
+      if (!res || !res.ok) {
+        const errBody = res ? await res.text().catch(() => '') : 'Network failure';
+        console.warn(`[Gemini Evaluation] ${candidate.label} failed (HTTP ${res ? res.status : 'NET'}): ${errBody.slice(0, 200)}`);
+        continue;
+      }
+
+      const result = await res.json();
+      const rawText = result.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!rawText) {
+        console.warn(`[Gemini Evaluation] ${candidate.label} returned empty text.`);
+        continue;
+      }
+
+      console.log(`[Gemini Evaluation] ✅ Succeeded via ${candidate.label}.`);
+      return JSON.parse(rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
+    } catch (err) {
+      console.warn(`[Gemini Evaluation] ${candidate.label} exception: ${err.message}`);
     }
-
-    const result = await res.json();
-    const rawText = result.candidates?.[0]?.content?.parts?.[0]?.text;
-
-    if (!rawText) return { highest_gate: 0, verified_gates: [], cleanliness_passed: true, blockers_detected: [], summary: 'Failed to generate evaluation.' };
-
-    return JSON.parse(rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
-  } catch (err) {
-    console.error('[Gemini Evaluation Exception]:', err.message);
-    return { highest_gate: 0, verified_gates: [], cleanliness_passed: true, blockers_detected: [], summary: 'Exception during evaluation.' };
   }
+
+  return { highest_gate: 0, verified_gates: [], cleanliness_passed: true, blockers_detected: [], summary: 'API evaluation failed.' };
 }
 
 // Helper: Extract requester phone from a Maintenance ticket via Contacts match (without altering permanent site subscribers)
@@ -1574,7 +1601,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
     const manufacturer = site.fields['Manufacturer'] || 'Bounce Padel';
     const modelType = site.fields['Model Type'] || 'Standard';
 
-    // Stage 1: Blind Visual Ground-Truth Verification (Cold Inspection)
+    // Stage 1: Blind Visual Ground-Truth Verification (Cold Inspection via Fast Flash)
     const firstVisual = items.find(i => i.type === 'image' || i.type === 'video');
     if (firstVisual) {
       const groundTruth = await inspectBlindVisualGroundTruth(config, firstVisual, combinedCaptions, dispatchTarget, site, site, airtableWriteWithAutoDrop);
@@ -1584,7 +1611,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       }
     }
 
-    // Stage 2: Parallel Supabase Vault Archival + Forensic Evaluation
+    // Stage 2: Parallel Supabase Vault Archival + Forensic Evaluation (Pro -> Flash Cascade)
     const uploadPromises = items.map(async (item) => {
       const signedUrl = await uploadMediaToSupabaseVault(config, item);
       return { type: item.type, mimeType: item.mimeType, signedUrl, item };
@@ -1707,7 +1734,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       ? (audit.cleanliness_passed ? 'Maintenance Complete' : 'Maintenance in Progress')
       : (canonicalProgress ? canonicalProgress.currentGateLabel : `${latestMilestoneTitle} (${verifiedGates.length}/11 Verified)`);
 
-    // Stage 3: Ledger Mutation (Sites & Reports 2) + Time-Slice Stamps + Autonomous Returnables Auto-Seed
+    // Stage 3: Ledger Mutation (Sites & Reports 2) + Time-Slice Stamps + Autonomous Returnables
     const auditNote = `[FORENSIC SWEEP] ${workerName}: ${gateLabel}. ${audit.summary || ''}${validLinks.length > 0 ? `\nVault: ${validLinks.join(', ')}` : ''}`;
 
     const sitePatch = {
@@ -1721,6 +1748,24 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       sitePatch['Latest Video Link'] = primarySiteMediaUrl;
     }
 
+    // "Be Water" Caption-Aware Returnables Pickup Detection on Media Sweeps
+    const captionLower = String(combinedCaptions || '').toLowerCase();
+    const captionIndicatesReturnablesPickup =
+      /\b(pick(?:ed|ing)?\s+up|retriev(?:ed|ing)|grab(?:bed|bing)?|loaded|taking\s+back|clearing)\b/i.test(captionLower) &&
+      /\b(a[-\s]?frames?|crates?)\b/i.test(captionLower);
+
+    if (captionIndicatesReturnablesPickup) {
+      const onlyAFrame = /a[-\s]?frame/i.test(captionLower) && !/crate/i.test(captionLower);
+      const onlyCrates = /crate/i.test(captionLower) && !/a[-\s]?frame/i.test(captionLower);
+      if (!onlyCrates) {
+        sitePatch['A-Frames On Site'] = 'No';
+        sitePatch['A-Frames Retrieved'] = true;
+      }
+      if (!onlyAFrame) {
+        sitePatch['Steel Crates On Site'] = 'No';
+      }
+    }
+
     // Autonomous Build Time-Slice Stamps + "Be Water" First Check-In Returnables Seeding (A-Frames & Steel Crates)
     if (workflowMode === 'INSTALLATION') {
       if (!site.fields['Install Started'] && verifiedGates.some(g => g >= 1)) {
@@ -1732,7 +1777,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       }
 
       // Auto-seed A-Frames On Site & Steel Crates On Site = 'Yes' on first verified installation sweep
-      if (verifiedGates.length > 0 && !site.fields['A-Frames Retrieved']) {
+      if (verifiedGates.length > 0 && !site.fields['A-Frames Retrieved'] && !captionIndicatesReturnablesPickup) {
         if (!site.fields['A-Frames On Site']) {
           sitePatch['A-Frames On Site'] = 'Yes';
         }
@@ -1845,6 +1890,10 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       ? `\n🔄 *Lifecycle Transition:* Court automatically flipped to *Maintenance Mode*.\n`
       : '';
 
+    const returnablesClearedNotice = captionIndicatesReturnablesPickup
+      ? `\n🏗️ *Returnables Cleared:* A-Frames / Steel Crates marked retrieved on ledger.\n`
+      : '';
+
     let punchCard = '';
     if (workflowMode === 'MAINTENANCE') {
       const maintStatus = audit.cleanliness_passed ? '🟢 Maintenance Complete' : '🔧 Maintenance in Progress';
@@ -1858,7 +1907,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
         `📊 *Readiness:* ${maintBar}\n` +
         `──────────────────────────────\n` +
         `${audit.summary || 'Maintenance sweep logged to digital twin.'}` +
-        `${blockersBlock}${cleanWarning}`;
+        `${blockersBlock}${cleanWarning}${returnablesClearedNotice}`;
     } else {
       punchCard = `🎾 *TITAN OS | PROGRESS CONFIRMED*\n` +
         `──────────────────────────────\n` +
@@ -1868,7 +1917,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
         `📊 *Build Progress:* ${progressBar}\n` +
         `──────────────────────────────\n` +
         `${audit.summary || 'Progress logged to digital twin.'}` +
-        `${blockersBlock}${cleanWarning}${completionNotice}`;
+        `${blockersBlock}${cleanWarning}${completionNotice}${returnablesClearedNotice}`;
     }
 
     await sendWhatsAppMessage(config, dispatchTarget, punchCard);
