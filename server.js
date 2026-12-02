@@ -1,13 +1,17 @@
 /**
- * TITAN OS V6.1.8 — HEADLESS ERP ORCHESTRATOR
+ * TITAN OS V6.1.9 — HEADLESS ERP ORCHESTRATOR
  * Module: server.js
  * Purpose: Single-Threaded Atomic Boot, Native Meta Webhooks, Credential
  *          Sanitization, Rate-Limited Airtable Pacer & Linked-Record Resolver,
- *          Server-Wide Pro->Flash 503 Failover Cascade, Multimodal Two-Way
- *          Client Joy Cannon Concierge (Text, Voice Note Transcription & Photo
- *          Inspection + Supabase Archival, Scoped Subscriber Q&A, Autonomous
- *          Idempotent Client Service Request -> Daily Assignments Ticket
- *          Creation, Digital Twin Logging, & One-Tap Executive Relay),
+ *          Adaptive 10-Min Pro->Flash 503/Timeout Circuit Breaker, Thread-Aware
+ *          Executive Email Copilot (Multi-Sender Thread Vault, Reply-Sender vs.
+ *          Reply-All CC Routing, Contact-Name CC Lookup, RFC-2822 Gmail Thread
+ *          Continuity, Zero-Dictation Suggested Draft Dispatch, Screenshot CC
+ *          Extraction, & 10-Min Post-Draft Conversational Lock), Multimodal
+ *          Two-Way Client Joy Cannon Concierge (Text, Voice Note Transcription
+ *          & Photo Inspection + Supabase Archival, Scoped Subscriber Q&A,
+ *          Autonomous Idempotent Client Service Request -> Daily Assignments
+ *          Ticket Creation, Digital Twin Logging, & One-Tap Executive Relay),
  *          Canonical 9-Gate Named Milestones (with Passive Gate 5 Silicone &
  *          Conditional Gate 6 Lights Y/N Logic), Maintenance Service Mode
  *          Guard, Context-Aware Zero-Swarm Maintenance Ticket Creation
@@ -24,10 +28,8 @@
  *          (>12MB), Retroactive "Be Water" Media Binding Buffer, QBO Finance
  *          Copilot, Atomic Message Deduplication, Voice Estimates, Full-Ledger
  *          Analytics, Court Configuration Inspector, IoT Telemetry, RBAC
- *          Bouncer, Zero-UI Site Provisioning, Virtual Readiness, Executive
- *          Drafting Mode (Screenshot Contact Lookup + 10-Min Post-Draft Send
- *          Lock), Delegated Gmail Diagnostic & 2-Min Poller, and Field & Shop
- *          Swarm Dispatch.
+ *          Bouncer, Zero-UI Site Provisioning, Virtual Readiness, Delegated
+ *          Gmail Diagnostic & 2-Min Poller, and Field & Shop Swarm Dispatch.
  */
 
 // ====================================================================
@@ -124,7 +126,8 @@ const CONFIG = {
   gmail: {
     clientId: cleanEnv(process.env.GMAIL_CLIENT_ID),
     clientSecret: cleanEnv(process.env.GMAIL_CLIENT_SECRET),
-    refreshToken: cleanEnv(process.env.GMAIL_REFRESH_TOKEN)
+    refreshToken: cleanEnv(process.env.GMAIL_REFRESH_TOKEN),
+    authenticatedEmail: cleanEnv(process.env.GMAIL_ADDRESS, 'bburk@bouncepadelcourts.com').toLowerCase()
   }
 };
 
@@ -335,7 +338,7 @@ CONFIG.getGateName = getGateName;
 CONFIG.computeSiteGateProgress = computeSiteGateProgress;
 
 // ====================================================================
-// 2. STATE MACHINES, AIRTABLE PACER & CACHE-ASIDE ENGINE
+// 2. STATE MACHINES, CIRCUIT BREAKER, AIRTABLE PACER & CACHE-ASIDE
 // ====================================================================
 let oracleFileURIs = [];
 const CACHE_TTL_MS = 10 * 60 * 1000;
@@ -344,6 +347,9 @@ const UNBOUND_MEDIA_TTL_MS = 10 * 60 * 1000;
 const MULTI_COURT_SELECT_TTL_MS = 10 * 60 * 1000;
 const DRAFT_LOCK_TTL_MS = 10 * 60 * 1000;
 const CLIENT_REPLY_TTL_MS = 15 * 60 * 1000;
+const PRO_CIRCUIT_COOLDOWN_MS = 10 * 60 * 1000;
+let serverProCircuitOpenUntil = 0;
+
 const pendingNewSiteRequests = new Map();
 const pendingUnboundMediaBatches = new Map();
 const pendingCourtSelections = new Map(); // Key: speakerPhone -> { candidates: [], timestamp: number }
@@ -351,6 +357,7 @@ const processedMessageIds = new Map();
 const processedGmailIds = new Set();
 const DEDUP_TTL_MS = 300 * 1000;
 const draftingSessions = new Map();
+const recentEmailThreadsBySender = new Map(); // Key: sender email -> full thread metadata + suggested draft
 const clientReplySessions = new Map(); // Key: execPhone -> { targetPhone, clientName, siteName, timestamp }
 
 const airtableSchemaCache = {
@@ -406,31 +413,50 @@ function getActiveOracleURIs() {
   return [];
 }
 
-async function fetchWithExponentialBackoff(url, options = {}, retries = 2) {
+async function fetchWithExponentialBackoff(url, options = {}, retries = 2, timeoutMs = 30000) {
   const safeUrl = String(url).split('?')[0];
   for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetch(url, options);
+      const res = await fetch(url, { ...options, signal: controller.signal });
+      clearTimeout(timer);
       if (res.ok) return res;
       if (res.status >= 400 && res.status < 500 && res.status !== 429) return res;
       if (attempt === retries) return res;
       throw new Error(`HTTP ${res.status}`);
     } catch (err) {
+      clearTimeout(timer);
       if (attempt === retries) throw err;
       const delay = 1000 * Math.pow(2, attempt);
-      console.warn(`[Network Retry] Attempt ${attempt + 1} failed for ${safeUrl}. Retrying in ${delay}ms...`);
+      console.warn(`[Network Retry] Attempt ${attempt + 1} failed for ${safeUrl} (${err.message}). Retrying in ${delay}ms...`);
       await new Promise(r => setTimeout(r, delay));
     }
   }
 }
 
-// Server-Wide Pro -> Flash 503/Timeout Failover Cascade
+// Server-Wide Adaptive 10-Min Pro -> Flash Circuit Breaker & Failover Cascade
 async function callGeminiResilient(config, bodyObj, preferFlash = false) {
   const proUrl = `${config.gemini.endpoint}?key=${config.gemini.apiKey}`;
   const flashUrl = `${String(config.gemini.endpoint || '').replace('gemini-2.5-pro', 'gemini-2.5-flash')}?key=${config.gemini.apiKey}`;
-  const ordered = preferFlash
-    ? [{ label: 'gemini-2.5-flash', url: flashUrl }, { label: 'gemini-2.5-pro', url: proUrl }]
-    : [{ label: 'gemini-2.5-pro', url: proUrl }, { label: 'gemini-2.5-flash', url: flashUrl }];
+  const proBypassActive = Date.now() < serverProCircuitOpenUntil;
+
+  let ordered;
+  if (preferFlash) {
+    ordered = proBypassActive
+      ? [{ label: 'gemini-2.5-flash', url: flashUrl, timeoutMs: 25000 }]
+      : [
+          { label: 'gemini-2.5-flash', url: flashUrl, timeoutMs: 25000 },
+          { label: 'gemini-2.5-pro', url: proUrl, timeoutMs: 20000 }
+        ];
+  } else if (proBypassActive) {
+    ordered = [{ label: 'gemini-2.5-flash', url: flashUrl, timeoutMs: 28000 }];
+  } else {
+    ordered = [
+      { label: 'gemini-2.5-pro', url: proUrl, timeoutMs: 20000 },
+      { label: 'gemini-2.5-flash', url: flashUrl, timeoutMs: 28000 }
+    ];
+  }
 
   const bodyStr = JSON.stringify(bodyObj);
   let lastRes = null;
@@ -442,13 +468,30 @@ async function callGeminiResilient(config, bodyObj, preferFlash = false) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: bodyStr
-      }, i === 0 ? 0 : 1);
+      }, i === 0 && ordered.length > 1 ? 0 : 1, target.timeoutMs);
 
-      if (res && res.ok) return res;
+      if (res && res.ok) {
+        if (target.label === 'gemini-2.5-pro' && serverProCircuitOpenUntil !== 0) {
+          serverProCircuitOpenUntil = 0;
+        }
+        return res;
+      }
+
       lastRes = res;
-      console.warn(`[Server Gemini Cascade] ${target.label} returned HTTP ${res ? res.status : 'NET'}. Failing over...`);
+      const status = res ? res.status : 'NET';
+      if (target.label === 'gemini-2.5-pro' && (status === 503 || status === 429 || status === 500 || status === 504)) {
+        serverProCircuitOpenUntil = Date.now() + PRO_CIRCUIT_COOLDOWN_MS;
+        console.warn(`[Server Circuit Breaker] ⚡ Tripped gemini-2.5-pro cooldown for 10m (HTTP ${status}). Failing over to gemini-2.5-flash.`);
+      } else {
+        console.warn(`[Server Gemini Cascade] ${target.label} returned HTTP ${status}. Failing over...`);
+      }
     } catch (err) {
-      console.warn(`[Server Gemini Cascade] ${target.label} exception (${err.message}). Failing over...`);
+      if (target.label === 'gemini-2.5-pro') {
+        serverProCircuitOpenUntil = Date.now() + PRO_CIRCUIT_COOLDOWN_MS;
+        console.warn(`[Server Circuit Breaker] ⚡ Tripped gemini-2.5-pro cooldown for 10m (${err.message}). Failing over to gemini-2.5-flash.`);
+      } else {
+        console.warn(`[Server Gemini Cascade] ${target.label} exception (${err.message}).`);
+      }
     }
   }
   return lastRes;
@@ -843,7 +886,7 @@ async function airtableWriteWithAutoDrop(tableName, payload, recordId = null, re
   return { success: false, writtenFields: {}, record: null };
 }
 
-// Expose core helpers on CONFIG for whatsapp.js without circular require('./server')
+// Expose core helpers on CONFIG for whatsapp.js & inventory.js without circular require('./server')
 CONFIG.getCachedOpenAssignments = getCachedOpenAssignments;
 CONFIG.getCachedContacts = getCachedContacts;
 CONFIG.getCachedSites = getCachedSites;
@@ -1134,6 +1177,8 @@ function createForensicAirtableWriter(baseWriteFn, batchContext) {
             enrichedPayload['Completion %'] = colType === 'number'
               ? Math.round(ratio * 100)
               : Number(ratio.toFixed(2));
+          } else if (colType === 'number' && enrichedPayload['Completion %'] <= 1 && ratio > 0) {
+            enrichedPayload['Completion %'] = Math.round(enrichedPayload['Completion %'] * 100);
           }
         } else if (gateStr) {
           enrichedPayload['Current Gate'] = replaceGateNumbersWithNames(gateStr, 'en', targetSite);
@@ -2054,12 +2099,104 @@ async function evaluateVirtualSiteReadiness(config, siteNameStr, dispatchTarget)
 }
 
 // ====================================================================
-// 3B. EXECUTIVE DRAFTING MODE & DELEGATED GMAIL OAUTH2 DISPATCH + POLLER
+// 3B. THREAD-AWARE EXECUTIVE EMAIL COPILOT, CC ROUTING & GMAIL POLLER
 // ====================================================================
 
-async function sendGmailViaOAuth(config, toEmail, subject, bodyText) {
+function extractEmailsClean(raw) {
+  if (!raw) return [];
+  const joined = Array.isArray(raw) ? raw.join(', ') : String(raw);
+  const m = joined.match(/([a-zA-Z0-9._+-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/gi);
+  return m ? [...new Set(m.map(e => e.toLowerCase().trim()))] : [];
+}
+
+function registerCriticalEmailSession(meta) {
+  if (!meta || !meta.primaryReplyEmail) return;
+  const senderKey = String(meta.primaryReplyEmail).toLowerCase().trim();
+  const cleanSubj = String(meta.subject || 'Bounce Padel Inquiry').trim();
+  const replySubject = /^re:/i.test(cleanSubj) ? cleanSubj : `Re: ${cleanSubj}`;
+  const ccList = Array.isArray(meta.ccRecipients) ? [...meta.ccRecipients] : [];
+  const suggestedBody = String(meta.suggestedDraft || '').trim() || null;
+
+  const threadRecord = {
+    active: false,
+    context: `From: ${meta.from}\nSubject: ${cleanSubj}${ccList.length > 0 ? `\nCC: ${ccList.join(', ')}` : ''}\n\n${String(meta.bodyText || '').slice(0, 2000)}`,
+    subject: replySubject,
+    targetEmail: senderKey,
+    ccList,
+    activeCcList: [], // Safe default: Sender-only unless Reply All is tapped or spoken
+    threadId: meta.threadId || null,
+    messageIdHeader: meta.messageIdHeader || null,
+    referencesHeader: meta.referencesHeader || null,
+    suggestedDraft: suggestedBody,
+    draftedBody: suggestedBody, // Pre-seeded so "Send suggested" / "Reply all and send" works with zero dictation
+    salesTicketId: null,
+    lockedUntil: Date.now() + DRAFT_LOCK_TTL_MS
+  };
+
+  recentEmailThreadsBySender.set(senderKey, threadRecord);
+  if (recentEmailThreadsBySender.size > 40) {
+    const oldestKey = recentEmailThreadsBySender.keys().next().value;
+    recentEmailThreadsBySender.delete(oldestKey);
+  }
+
+  draftingSessions.set(CONFIG.meta.targetVerifiedPhone, { ...threadRecord });
+}
+
+CONFIG.registerCriticalEmailSession = registerCriticalEmailSession;
+
+function applyConversationalCcDirectives(textInput, session, allContacts = []) {
+  if (!session || !textInput) return session;
+  const raw = String(textInput).trim();
+  const lower = raw.toLowerCase();
+  const selfEmail = String(CONFIG?.gmail?.authenticatedEmail || 'bburk@bouncepadelcourts.com').toLowerCase().trim();
+
+  const updatedCc = new Set(Array.isArray(session.activeCcList) ? session.activeCcList : []);
+
+  // 1. "Reply all" / "Send to all" / "Include everyone" -> hydrate original thread CCs
+  if (/\b(reply\s+all|send\s+to\s+all|include\s+(?:all|everyone|cc)|keep\s+cc|copy\s+everyone)\b/i.test(lower)) {
+    (session.ccList || []).forEach(addr => {
+      if (addr && addr !== session.targetEmail && addr !== selfEmail) updatedCc.add(addr);
+    });
+  }
+
+  // 2. "Only to sender" / "Drop CC" / "No CC" -> clear CCs
+  if (/\b(only\s+to\s+sender|just\s+to\s+sender|drop\s+cc|remove\s+cc|without\s+cc|no\s+cc|sender\s+only)\b/i.test(lower)) {
+    updatedCc.clear();
+  }
+
+  // 3. Explicit "CC name@domain.com" or "CC Rob Wharton" in voice/text
+  const ccClauseMatch = raw.match(/\bcc\b\s*:?\s*([^\n.;]+)/i);
+  if (ccClauseMatch && ccClauseMatch[1] && !/\b(drop|remove|without|no|include|keep)\s+cc\b/i.test(lower)) {
+    const explicitAddrs = extractEmailsClean(ccClauseMatch[1]);
+    explicitAddrs.forEach(addr => {
+      if (addr !== session.targetEmail && addr !== selfEmail) updatedCc.add(addr);
+    });
+
+    if (explicitAddrs.length === 0 && Array.isArray(allContacts) && allContacts.length > 0) {
+      const nameChunk = ccClauseMatch[1]
+        .replace(/\b(and\s+send|please|on\s+this|email|it|now)\b/gi, '')
+        .trim()
+        .toLowerCase();
+      if (nameChunk.length >= 3) {
+        const matchedContact = allContacts.find(c => {
+          const full = String(c.fields?.['Full Name'] || c.fields?.['Name'] || c.fields?.['First Name'] || '').toLowerCase();
+          return full && (full.includes(nameChunk) || nameChunk.includes(full));
+        });
+        const cEmail = extractEmailsClean(matchedContact?.fields?.['Email'])[0];
+        if (cEmail && cEmail !== session.targetEmail && cEmail !== selfEmail) {
+          updatedCc.add(cEmail);
+        }
+      }
+    }
+  }
+
+  session.activeCcList = [...updatedCc];
+  return session;
+}
+
+async function sendGmailViaOAuth(config, toEmail, subject, bodyText, emailOptions = {}) {
   if (gmail && typeof gmail.sendOutboundEmail === 'function') {
-    return await gmail.sendOutboundEmail(config, toEmail, subject, bodyText);
+    return await gmail.sendOutboundEmail(config, toEmail, subject, bodyText, emailOptions);
   }
 
   const clientId = config?.gmail?.clientId || process.env.GMAIL_CLIENT_ID;
@@ -2092,18 +2229,32 @@ async function sendGmailViaOAuth(config, toEmail, subject, bodyText) {
     const accessToken = tokenData.access_token;
     if (!accessToken) return false;
 
+    const selfEmail = String(config?.gmail?.authenticatedEmail || 'bburk@bouncepadelcourts.com').toLowerCase().trim();
+    const primaryTo = extractEmailsClean(toEmail)[0] || String(toEmail).trim();
+    const ccClean = extractEmailsClean(emailOptions?.cc).filter(
+      e => e !== primaryTo.toLowerCase() && e !== selfEmail
+    );
+
     const cleanSubject = String(subject || 'Re: Bounce Padel Commercial Inquiry').replace(/[\r\n]+/g, ' ').trim();
     const utf8Subject = `=?utf-8?B?${Buffer.from(cleanSubject).toString('base64')}?=`;
 
-    const mimeLines = [
-      `To: ${toEmail}`,
-      `Subject: ${utf8Subject}`,
+    const mimeLines = [`To: ${primaryTo}`];
+    if (ccClean.length > 0) mimeLines.push(`Cc: ${ccClean.join(', ')}`);
+    mimeLines.push(`Subject: ${utf8Subject}`);
+    if (emailOptions?.inReplyTo) {
+      const cleanReplyId = String(emailOptions.inReplyTo).replace(/[\r\n]+/g, '').trim();
+      if (cleanReplyId) {
+        mimeLines.push(`In-Reply-To: ${cleanReplyId}`);
+        mimeLines.push(`References: ${String(emailOptions.references || cleanReplyId).replace(/[\r\n]+/g, ' ').trim()}`);
+      }
+    }
+    mimeLines.push(
       'MIME-Version: 1.0',
       'Content-Type: text/plain; charset=utf-8',
       'Content-Transfer-Encoding: 7bit',
       '',
       bodyText
-    ];
+    );
 
     const rawEncoded = Buffer.from(mimeLines.join('\r\n'))
       .toString('base64')
@@ -2111,14 +2262,28 @@ async function sendGmailViaOAuth(config, toEmail, subject, bodyText) {
       .replace(/\//g, '_')
       .replace(/=+$/, '');
 
-    const sendRes = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+    const reqBody = { raw: rawEncoded };
+    if (emailOptions?.threadId) reqBody.threadId = String(emailOptions.threadId).trim();
+
+    let sendRes = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${accessToken}`,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ raw: rawEncoded })
+      body: JSON.stringify(reqBody)
     });
+
+    if (!sendRes.ok && reqBody.threadId && (sendRes.status === 400 || sendRes.status === 404)) {
+      sendRes = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ raw: rawEncoded })
+      });
+    }
 
     if (!sendRes.ok) {
       console.error('[Gmail Dispatch] Gmail API send rejected:', await sendRes.text());
@@ -2141,26 +2306,18 @@ async function handleInternalEmailRouting(emailPayload) {
 
   if (cleanText.length < 5 && htmlText.length < 5) return;
 
-  const emailMatch = fromAddr.match(/([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/i);
-  if (emailMatch && emailMatch[1]) {
-    const targetEmail = emailMatch[1].toLowerCase().trim();
-    draftingSessions.set(CONFIG.meta.targetVerifiedPhone, {
-      active: false,
-      context: `From: ${fromAddr}\nSubject: ${subjectLine}\n\n${cleanText.slice(0, 2000)}`,
-      subject: subjectLine.startsWith('Re:') ? subjectLine : `Re: ${subjectLine}`,
-      targetEmail: targetEmail,
-      salesTicketId: null
-    });
-  }
-
   if (whatsapp && whatsapp.handleInboundEmail) {
     await whatsapp.handleInboundEmail(CONFIG, {
       from: fromAddr,
+      replyTo: emailPayload.replyTo || '',
       to: emailPayload.to || '',
       cc: emailPayload.cc || '',
       subject: subjectLine,
       text: cleanText,
-      html: htmlText
+      html: htmlText,
+      threadId: emailPayload.threadId || null,
+      messageIdHeader: emailPayload.messageIdHeader || null,
+      referencesHeader: emailPayload.referencesHeader || null
     }, getCachedContacts);
   }
 }
@@ -2181,13 +2338,14 @@ async function pollUnreadInboundEmails() {
   }
 }
 
-async function appendSalesTicketDispatchNote(salesTicketId, targetEmail) {
+async function appendSalesTicketDispatchNote(salesTicketId, targetEmail, ccList = []) {
   if (!salesTicketId || !targetEmail) return;
   try {
     const fetchRes = await fetchAllAirtableRecords(airtableSchemaCache.assignmentsTable, `RECORD_ID()='${salesTicketId}'`);
     if (fetchRes.length > 0) {
       const existingNotes = String(fetchRes[0].fields?.['Notes'] || '');
-      const stampLine = `[${new Date().toISOString()}] Executive reply dispatched via Gmail to ${targetEmail}.`;
+      const ccNote = Array.isArray(ccList) && ccList.length > 0 ? ` (CC: ${ccList.join(', ')})` : '';
+      const stampLine = `[${new Date().toISOString()}] Executive reply dispatched via Gmail to ${targetEmail}${ccNote}.`;
       await airtableWriteWithAutoDrop('Daily Assignments', {
         'Notes': existingNotes ? `${existingNotes}\n\n${stampLine}` : stampLine
       }, salesTicketId);
@@ -2197,16 +2355,65 @@ async function appendSalesTicketDispatchNote(salesTicketId, targetEmail) {
   }
 }
 
-async function executeDraftingMode(config, rawText, audioBuffer, mimeType, existingSession, speakerPhone, dispatchTarget) {
+async function dispatchSessionEmail(config, session, targetOverride, speakerPhone, dispatchTarget, allContacts = []) {
+  if (!session) {
+    return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, `⚠️ Drafting session expired. Tap a reply button on the email card first.`);
+  }
+  if (targetOverride) session.targetEmail = targetOverride;
+
+  const finalTo = session.targetEmail;
+  const bodyToSend = session.draftedBody || session.suggestedDraft || null;
+  const activeCc = Array.isArray(session.activeCcList)
+    ? session.activeCcList.filter(addr => addr && addr !== finalTo)
+    : [];
+
+  if (!finalTo || !bodyToSend) {
+    return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, `⚠️ Drafting session missing recipient email or message body.`);
+  }
+
+  const ccLabel = activeCc.length > 0 ? ` (CC: ${activeCc.join(', ')})` : '';
+  await whatsapp.sendWhatsAppMessage(config, dispatchTarget, `⏳ Dispatching email to ${finalTo}${ccLabel}...`);
+
+  const success = await sendGmailViaOAuth(
+    config,
+    finalTo,
+    session.subject || 'Re: Bounce Padel Commercial Inquiry',
+    bodyToSend,
+    {
+      cc: activeCc,
+      threadId: session.threadId || null,
+      inReplyTo: session.messageIdHeader || null,
+      references: session.referencesHeader || null
+    }
+  );
+
+  if (success) {
+    await appendSalesTicketDispatchNote(session.salesTicketId, finalTo, activeCc);
+    draftingSessions.delete(speakerPhone);
+    return await whatsapp.sendWhatsAppMessage(
+      config,
+      dispatchTarget,
+      `✅ *Email Dispatched Successfully*\n*To:* ${finalTo}${activeCc.length > 0 ? `\n*CC:* ${activeCc.join(', ')}` : ''}`
+    );
+  }
+
+  return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, `⚠️ Failed to send email via Gmail API. Check GMAIL_CLIENT_ID / GMAIL_REFRESH_TOKEN in Render.`);
+}
+
+async function executeDraftingMode(config, rawText, audioBuffer, mimeType, existingSession, speakerPhone, dispatchTarget, allContacts = []) {
   await whatsapp.sendWhatsAppMessage(config, dispatchTarget, "⏳ Structuring professional executive response...");
 
+  if (rawText) {
+    applyConversationalCcDirectives(rawText, existingSession, allContacts);
+  }
+
   const draftContext = existingSession?.context || '';
-  const priorDraft = existingSession?.draftedBody ? `\nPrevious Draft (apply requested edits):\n"""\n${existingSession.draftedBody}\n"""` : '';
+  const priorDraft = existingSession?.draftedBody ? `\nPrevious / Suggested Draft (apply requested edits if the user is modifying it, otherwise replace cleanly with their dictation):\n"""\n${existingSession.draftedBody}\n"""` : '';
 
   const prompt = `You are a professional executive assistant for Bob Burk, Founder of Bounce Padel.
 The user has provided a raw dictation (via voice or text) intended to reply to a specific message or email.
 Your task is to transcribe and meticulously clean it up into a highly professional, decisive reply.
-- Remove all filler words.
+- Remove all filler words and strip out any meta-instructions directed at you (such as "reply all", "CC accounting", "drop CC", or "only to sender").
 - Fix grammar and conversational flow.
 - Sign off warmly as "Best regards,\nBob Burk" if it is an email reply.
 - Output ONLY the final polished message text.
@@ -2233,6 +2440,8 @@ ${rawText ? `Raw Text:\n"${rawText}"` : 'Process attached audio dictation.'}`;
     const data = await res.json();
     const draftedText = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
 
+    // If voice dictation included "reply all" or "CC ...", inspect drafted intent quickly on raw audio?
+    // Note: prompt strips meta-instructions from draftedText, while rawText already ran applyConversationalCcDirectives.
     const updatedSession = {
       ...(existingSession || {}),
       active: false,
@@ -2241,14 +2450,29 @@ ${rawText ? `Raw Text:\n"${rawText}"` : 'Process attached audio dictation.'}`;
     };
     draftingSessions.set(speakerPhone, updatedSession);
 
-    const targetHint = updatedSession.targetEmail
-      ? `_Target: ${updatedSession.targetEmail} — tap Dispatch or reply "Send email"._`
-      : `_Reply "Send to name@domain.com" to dispatch via Gmail, or send edits._`;
+    const activeCc = Array.isArray(updatedSession.activeCcList) ? updatedSession.activeCcList : [];
+    const availableCc = Array.isArray(updatedSession.ccList) ? updatedSession.ccList : [];
 
-    const finalMsg = `✅ *Drafted Response:*\n──────────────────────────────\n${draftedText}\n──────────────────────────────\n${targetHint}`;
+    let recipientBlock = '';
+    if (updatedSession.targetEmail) {
+      recipientBlock = `📧 *To:* ${updatedSession.targetEmail}`;
+      if (activeCc.length > 0) {
+        recipientBlock += `\n👥 *CC:* ${activeCc.join(', ')}`;
+      } else if (availableCc.length > 0) {
+        recipientBlock += `\n_CC excluded (${availableCc.length} on original thread — say "Reply all and send" to copy them)_`;
+      }
+      recipientBlock += `\n_Tap Dispatch, reply "Send email", or voice edits._`;
+    } else {
+      recipientBlock = `_Reply "Send to name@domain.com" to dispatch via Gmail, or send edits._`;
+    }
+
+    const finalMsg = `✅ *Drafted Response:*\n──────────────────────────────\n${draftedText}\n──────────────────────────────\n${recipientBlock}`;
 
     if (updatedSession.targetEmail) {
       const buttons = [{ id: `SEND_DRAFTED_EMAIL`, title: 'Dispatch via Email' }];
+      if (activeCc.length === 0 && availableCc.length > 0) {
+        buttons.push({ id: `SEND_DRAFTED_RALL`, title: `Send + CC (${availableCc.length})` });
+      }
       await whatsapp.sendWhatsAppButtons(config, dispatchTarget, finalMsg, buttons);
     } else {
       await whatsapp.sendWhatsAppMessage(config, dispatchTarget, finalMsg);
@@ -3131,50 +3355,60 @@ app.post('/webhook', async (req, res) => {
         return;
       }
 
-      if (interactiveButtonId === 'DRAFT_REPLY' || interactiveButtonId.startsWith('DRAFT_REPLY_')) {
-        const replyTargetEmail = interactiveButtonId.startsWith('DRAFT_REPLY_')
-          ? interactiveButtonId.replace('DRAFT_REPLY_', '').trim()
-          : null;
-        const existingSession = draftingSessions.get(speakerPhone) || {};
+      if (
+        interactiveButtonId === 'DRAFT_REPLY' ||
+        interactiveButtonId.startsWith('DRAFT_REPLY_') ||
+        interactiveButtonId.startsWith('DRAFT_SONLY_') ||
+        interactiveButtonId.startsWith('DRAFT_RALL_')
+      ) {
+        const isReplyAll = interactiveButtonId.startsWith('DRAFT_RALL_');
+        const replyTargetEmail = interactiveButtonId
+          .replace(/^(?:DRAFT_REPLY_|DRAFT_SONLY_|DRAFT_RALL_|DRAFT_REPLY)/, '')
+          .trim()
+          .toLowerCase() || null;
+
+        const storedThread = (replyTargetEmail && recentEmailThreadsBySender.get(replyTargetEmail)) || null;
+        const existingSession = storedThread ? { ...storedThread } : (draftingSessions.get(speakerPhone) || {});
+        const threadCcList = Array.isArray(existingSession.ccList) ? [...existingSession.ccList] : [];
+        const activeCcList = isReplyAll ? [...threadCcList] : [];
 
         draftingSessions.set(speakerPhone, {
+          ...existingSession,
           active: true,
-          context: existingSession.context || null,
-          subject: existingSession.subject || null,
           targetEmail: replyTargetEmail || existingSession.targetEmail || null,
-          salesTicketId: existingSession.salesTicketId || null,
-          draftedBody: existingSession.draftedBody || null,
+          ccList: threadCcList,
+          activeCcList,
           lockedUntil: null
         });
 
-        await whatsapp.sendWhatsAppMessage(
-          CONFIG,
-          dispatchTarget,
-          `🎙️ *Drafting Mode Active*\nSend a voice note or text message now to draft your reply${(replyTargetEmail || existingSession.targetEmail) ? ` to ${replyTargetEmail || existingSession.targetEmail}` : ''}. I will remove filler words and format it professionally.`
-        );
+        const toLabel = replyTargetEmail || existingSession.targetEmail || 'recipient';
+        const suggestedHint = existingSession.suggestedDraft
+          ? `\n💡 _Tip: Reply "Send suggested" to send the pre-written draft immediately, or dictate your own._`
+          : '';
+        const modeBanner = isReplyAll && activeCcList.length > 0
+          ? `🎙️ *Drafting Mode Active (Reply All)*\n*To:* ${toLabel}\n*CC:* ${activeCcList.join(', ')}\n\nSend a voice note or text now to draft your reply.${suggestedHint}`
+          : `🎙️ *Drafting Mode Active${threadCcList.length > 0 ? ' (Sender Only)' : ''}*\n*To:* ${toLabel}${threadCcList.length > 0 ? `\n_(Original CC excluded — say "Reply all" if you want them copied)_` : ''}\n\nSend a voice note or text now to draft your reply.${suggestedHint}`;
+
+        await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, modeBanner);
         return;
       }
 
-      if (interactiveButtonId === 'SEND_DRAFTED_EMAIL') {
-        const session = draftingSessions.get(speakerPhone);
-        if (session && session.draftedBody && session.targetEmail) {
-          await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⏳ Dispatching email to ${session.targetEmail}...`);
-          const success = await sendGmailViaOAuth(
-            CONFIG,
-            session.targetEmail,
-            session.subject || 'Re: Bounce Padel Commercial Inquiry',
-            session.draftedBody
-          );
-          if (success) {
-            await appendSalesTicketDispatchNote(session.salesTicketId, session.targetEmail);
-            await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `✅ *Email Dispatched Successfully* to ${session.targetEmail}.`);
-            draftingSessions.delete(speakerPhone);
-          } else {
-            await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Failed to send email via Gmail API. Check GMAIL_CLIENT_ID / GMAIL_REFRESH_TOKEN in Render.`);
-          }
-        } else {
+      if (interactiveButtonId === 'SEND_DRAFTED_EMAIL' || interactiveButtonId === 'SEND_DRAFTED_RALL' || interactiveButtonId.startsWith('SEND_SUGGESTED_')) {
+        const quickTargetEmail = interactiveButtonId.startsWith('SEND_SUGGESTED_')
+          ? interactiveButtonId.replace('SEND_SUGGESTED_', '').trim().toLowerCase()
+          : null;
+        const session = (quickTargetEmail && recentEmailThreadsBySender.get(quickTargetEmail))
+          ? { ...recentEmailThreadsBySender.get(quickTargetEmail) }
+          : draftingSessions.get(speakerPhone);
+
+        if (!session || !(session.draftedBody || session.suggestedDraft)) {
           await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Drafting session expired or target email missing.`);
+          return;
         }
+        if (interactiveButtonId === 'SEND_DRAFTED_RALL' && Array.isArray(session.ccList) && session.ccList.length > 0) {
+          session.activeCcList = [...session.ccList];
+        }
+        await dispatchSessionEmail(CONFIG, session, quickTargetEmail, speakerPhone, dispatchTarget, allContacts);
         return;
       }
 
@@ -3672,7 +3906,7 @@ app.post('/webhook', async (req, res) => {
           if (!hasVideo && currentBatch.items.length > 0) {
             try {
               const firstImg = currentBatch.items[0];
-              const checkPrompt = `Determine if this image is a paper financial receipt/invoice/store bill, a screenshot of an email/text message, OR a construction/padel court scene. Return JSON strictly: {"is_receipt": boolean, "is_message_screenshot": boolean, "sender_name": "sender's name if visible on message screenshot, else null", "sender_email": "sender's email address if visible on message screenshot, else null", "subject": "email subject if visible, else null", "ocr_text": "extracted text if message screenshot, else null"}`;
+              const checkPrompt = `Determine if this image is a paper financial receipt/invoice/store bill, a screenshot of an email/text message, OR a construction/padel court scene. Return JSON strictly: {"is_receipt": boolean, "is_message_screenshot": boolean, "sender_name": "sender's name if visible on message screenshot, else null", "sender_email": "sender's email address if visible on message screenshot, else null", "cc_emails": ["any CC or secondary email addresses visible on screenshot"], "subject": "email subject if visible, else null", "ocr_text": "extracted text if message screenshot, else null"}`;
 
               const imgPart = firstImg.uri
                 ? { file_data: { mime_type: firstImg.mimeType, file_uri: firstImg.uri } }
@@ -3691,12 +3925,19 @@ app.post('/webhook', async (req, res) => {
 
                 if (isScreenshot) {
                   const extractedOcr = String(parsedCheck.ocr_text || '');
+                  const selfEmail = String(CONFIG?.gmail?.authenticatedEmail || 'bburk@bouncepadelcourts.com').toLowerCase().trim();
                   let resolvedTargetEmail = parsedCheck.sender_email ? String(parsedCheck.sender_email).trim().toLowerCase() : null;
 
                   if (!resolvedTargetEmail) {
-                    const ocrEmailMatch = extractedOcr.match(/([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/i);
-                    if (ocrEmailMatch) resolvedTargetEmail = ocrEmailMatch[1].toLowerCase();
+                    const ocrEmailMatch = extractedOcr.match(/([a-zA-Z0-9._+-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/i);
+                    if (ocrEmailMatch && ocrEmailMatch[1].toLowerCase() !== selfEmail) {
+                      resolvedTargetEmail = ocrEmailMatch[1].toLowerCase();
+                    }
                   }
+
+                  const extractedScreenshotCc = extractEmailsClean(parsedCheck.cc_emails).filter(
+                    addr => addr && addr !== resolvedTargetEmail && addr !== selfEmail
+                  );
 
                   let candidateName = parsedCheck.sender_name ? String(parsedCheck.sender_name).trim() : '';
                   if (!candidateName) {
@@ -3727,7 +3968,7 @@ app.post('/webhook', async (req, res) => {
                       'Assignment Type': 'Sales',
                       'Status': 'Open',
                       'Priority': 'High',
-                      'Notes': `[COMMERCIAL LEAD - SCREENSHOT INGESTION] Follow up required.${resolvedTargetEmail ? `\nMatched Contact: ${matchedContactLabel || candidateName || ''} (${resolvedTargetEmail})` : ''}\n\nExtracted Text:\n${extractedOcr.slice(0, 500)}...`
+                      'Notes': `[COMMERCIAL LEAD - SCREENSHOT INGESTION] Follow up required.${resolvedTargetEmail ? `\nMatched Contact: ${matchedContactLabel || candidateName || ''} (${resolvedTargetEmail})` : ''}${extractedScreenshotCc.length > 0 ? `\nCC: ${extractedScreenshotCc.join(', ')}` : ''}\n\nExtracted Text:\n${extractedOcr.slice(0, 500)}...`
                     };
 
                     if (worker && worker.id) {
@@ -3745,22 +3986,35 @@ app.post('/webhook', async (req, res) => {
                     ? (String(parsedCheck.subject).startsWith('Re:') ? String(parsedCheck.subject) : `Re: ${parsedCheck.subject}`)
                     : 'Re: Bounce Padel Commercial Inquiry';
 
-                  draftingSessions.set(speakerPhone, {
+                  const screenshotSession = {
                     active: false,
                     context: extractedOcr,
                     subject: draftSubject,
                     targetEmail: resolvedTargetEmail,
+                    ccList: extractedScreenshotCc,
+                    activeCcList: [],
                     salesTicketId: salesTicketId,
                     draftedBody: null,
                     lockedUntil: null
-                  });
+                  };
 
-                  const buttons = [{
-                    id: resolvedTargetEmail ? `DRAFT_REPLY_${resolvedTargetEmail}` : 'DRAFT_REPLY',
-                    title: 'Draft Reply'
-                  }];
+                  draftingSessions.set(speakerPhone, screenshotSession);
+                  if (resolvedTargetEmail) {
+                    recentEmailThreadsBySender.set(resolvedTargetEmail, screenshotSession);
+                  }
+
+                  const buttons = extractedScreenshotCc.length > 0 && resolvedTargetEmail
+                    ? [
+                        { id: `DRAFT_SONLY_${resolvedTargetEmail}`, title: 'Reply Sender' },
+                        { id: `DRAFT_RALL_${resolvedTargetEmail}`, title: `Reply All (+${extractedScreenshotCc.length})` }
+                      ]
+                    : [{
+                        id: resolvedTargetEmail ? `DRAFT_REPLY_${resolvedTargetEmail}` : 'DRAFT_REPLY',
+                        title: 'Draft Reply'
+                      }];
+
                   const matchLine = resolvedTargetEmail
-                    ? `\n📇 *Matched Contact:* ${matchedContactLabel ? `${matchedContactLabel} (${resolvedTargetEmail})` : resolvedTargetEmail}`
+                    ? `\n📇 *Matched Contact:* ${matchedContactLabel ? `${matchedContactLabel} (${resolvedTargetEmail})` : resolvedTargetEmail}${extractedScreenshotCc.length > 0 ? `\n👥 *CC:* ${extractedScreenshotCc.join(', ')}` : ''}`
                     : '';
 
                   await whatsapp.sendWhatsAppButtons(
@@ -3869,7 +4123,7 @@ app.post('/webhook', async (req, res) => {
 
       if (draftingSessions.has(speakerPhone) && draftingSessions.get(speakerPhone).active) {
         const activeDraftSession = draftingSessions.get(speakerPhone);
-        await executeDraftingMode(CONFIG, null, audioBuffer, mimeType, activeDraftSession, speakerPhone, dispatchTarget);
+        await executeDraftingMode(CONFIG, null, audioBuffer, mimeType, activeDraftSession, speakerPhone, dispatchTarget, allContacts);
         return;
       }
 
@@ -3913,24 +4167,18 @@ app.post('/webhook', async (req, res) => {
           return await handleRemoteSiteCheckIn(transcript, allSites, lookupMaps, worker, callerIdentity, dispatchTarget, speakerPhone, canRemoteBind);
         }
 
-        // Post-Draft 10-Min Lock Check for Voice Confirmations (e.g., "Please send the email")
+        // Post-Draft 10-Min Lock Check for Voice Confirmations (e.g., "Reply all and send", "Send suggested", or "Please send the email")
         if (draftingSessions.has(speakerPhone)) {
           const lockedSession = draftingSessions.get(speakerPhone);
-          if (lockedSession.lockedUntil && Date.now() < lockedSession.lockedUntil && lockedSession.draftedBody) {
-            if (/\b(send|dispatch|forward)\b.*\b(email|it|reply|draft)\b|\bplease send\b/i.test(transcriptLower)) {
-              const inlineEmailMatch = transcript.match(/([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/i);
-              const finalTarget = (inlineEmailMatch && inlineEmailMatch[1]) ? inlineEmailMatch[1].toLowerCase() : lockedSession.targetEmail;
-              if (finalTarget) {
-                await dM(dispatchTarget, `⏳ Dispatching email to ${finalTarget}...`);
-                const ok = await sendGmailViaOAuth(CONFIG, finalTarget, lockedSession.subject || 'Re: Bounce Padel Commercial Inquiry', lockedSession.draftedBody);
-                if (ok) {
-                  await appendSalesTicketDispatchNote(lockedSession.salesTicketId, finalTarget);
-                  draftingSessions.delete(speakerPhone);
-                  return await dM(dispatchTarget, `✅ *Email Dispatched Successfully* to ${finalTarget}.`);
-                }
-                return await dM(dispatchTarget, `⚠️ Failed to send email via Gmail API. Check GMAIL_CLIENT_ID / GMAIL_REFRESH_TOKEN in Render.`);
+          if (lockedSession.lockedUntil && Date.now() < lockedSession.lockedUntil && (lockedSession.draftedBody || lockedSession.suggestedDraft)) {
+            if (/\b(send|dispatch|forward|reply\s+all)\b.*\b(email|it|reply|draft|suggested|all)\b|\bplease send\b/i.test(transcriptLower)) {
+              applyConversationalCcDirectives(transcript, lockedSession, allContacts);
+              const toMatch = transcript.match(/\bto\s+([a-zA-Z0-9._+-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/i);
+              const overrideTo = (toMatch && toMatch[1]) ? toMatch[1].toLowerCase() : null;
+              if (!overrideTo && !lockedSession.targetEmail) {
+                return await dM(dispatchTarget, `📧 I have your draft ready, but no primary recipient is attached yet. Reply with *"Send to name@domain.com"* to dispatch it.`);
               }
-              return await dM(dispatchTarget, `📧 I have your draft ready, but no email address is attached yet. Reply with *"Send to name@domain.com"* to dispatch it.`);
+              return await dispatchSessionEmail(CONFIG, lockedSession, overrideTo, speakerPhone, dispatchTarget, allContacts);
             }
           }
         }
@@ -4374,51 +4622,68 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Equipment module offline.`);
       }
 
-      // Active Executive Drafting Mode + 10-Minute Post-Draft Conversational Lock
+      // Active Executive Drafting Mode + 10-Minute Post-Draft Conversational Lock (Supports CC, Reply All & Zero-Dictation Suggested Send)
       if (draftingSessions.has(speakerPhone) && !interactiveButtonId) {
         const session = draftingSessions.get(speakerPhone);
 
         if (session.active) {
-          await executeDraftingMode(CONFIG, txt, null, null, session, speakerPhone, dispatchTarget);
+          if (/^(cancel|discard|nevermind|stop)$/i.test(lTxt)) {
+            session.active = false;
+            draftingSessions.delete(speakerPhone);
+            return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🗑️ Drafting mode cancelled.`);
+          }
+
+          // Zero-Dictation Fast Path inside active mode: "Send suggested" / "Reply all with suggested"
+          if (/^(?:please\s+)?(?:send|dispatch|use|approve)\s+(?:the\s+)?suggested(?:\s+(?:draft|reply))?(?:\s+to\s+all)?[.!]?$/i.test(lTxt) && session.suggestedDraft) {
+            applyConversationalCcDirectives(txt, session, allContacts);
+            session.active = false;
+            session.draftedBody = session.suggestedDraft;
+            return await dispatchSessionEmail(CONFIG, session, null, speakerPhone, dispatchTarget, allContacts);
+          }
+
+          await executeDraftingMode(CONFIG, txt, null, null, session, speakerPhone, dispatchTarget, allContacts);
           return;
         }
 
-        if (session.lockedUntil && Date.now() < session.lockedUntil && session.draftedBody) {
+        if (session.lockedUntil && Date.now() < session.lockedUntil && (session.draftedBody || session.suggestedDraft)) {
           if (/^(cancel|discard|nevermind|stop)$/i.test(lTxt)) {
             draftingSessions.delete(speakerPhone);
             return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🗑️ Draft cleared.`);
           }
 
-          const inlineEmailMatch = txt.match(/([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/i);
-          const isSendCommand = /^(?:please\s+)?(?:send|forward|dispatch|email)(?:\s+(?:it|this|the|my|email|draft|reply|now))?(?:\s+to\s+\S+)?[.!]?$/i.test(lTxt) ||
-                                (inlineEmailMatch && /\b(send|forward|dispatch|email|to)\b/i.test(lTxt));
+          // Pure CC toggle without sending yet (e.g., "Reply all", "Drop CC", "Only to sender")
+          if (/^(?:reply\s+all|include\s+cc|keep\s+cc|drop\s+cc|remove\s+cc|no\s+cc|only\s+to\s+sender|sender\s+only)$/i.test(lTxt)) {
+            applyConversationalCcDirectives(txt, session, allContacts);
+            draftingSessions.set(speakerPhone, session);
+            const activeCc = session.activeCcList || [];
+            return await whatsapp.sendWhatsAppMessage(
+              CONFIG,
+              dispatchTarget,
+              `✅ *Recipients Updated*\n*To:* ${session.targetEmail || 'Unset'}\n*CC:* ${activeCc.length > 0 ? activeCc.join(', ') : 'None (Sender only)'}\n_Tap Dispatch or reply "Send email" when ready._`
+            );
+          }
+
+          const toOverrideMatch = txt.match(/\b(?:send|forward|dispatch|email)\s+(?:it\s+)?to\s+([a-zA-Z0-9._+-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/i);
+          const isSendCommand =
+            /^(?:please\s+)?(?:reply\s+all\s+and\s+send|send\s+to\s+all|send\s+suggested|(?:send|forward|dispatch|email)(?:\s+(?:it|this|the|my|email|draft|suggested|reply|now|all))?)(?:\s+(?:with\s+)?cc\b.+|\s+to\s+\S+)?[.!]?$/i.test(lTxt) ||
+            Boolean(toOverrideMatch) ||
+            (/\b(send|dispatch)\b/i.test(lTxt) && /\bcc\b/i.test(lTxt));
 
           if (isSendCommand) {
-            const finalTarget = (inlineEmailMatch && inlineEmailMatch[1]) ? inlineEmailMatch[1].toLowerCase() : session.targetEmail;
-            if (!finalTarget) {
+            applyConversationalCcDirectives(txt, session, allContacts);
+            const overrideTo = (toOverrideMatch && toOverrideMatch[1]) ? toOverrideMatch[1].toLowerCase() : null;
+            if (!overrideTo && !session.targetEmail) {
               return await whatsapp.sendWhatsAppMessage(
                 CONFIG,
                 dispatchTarget,
-                `📧 I don't have an email address on file for this draft yet. Reply with *"Send to name@domain.com"* and I'll dispatch it immediately.`
+                `📧 I don't have a primary To address on file for this draft yet. Reply with *"Send to name@domain.com"* and I'll dispatch it immediately.`
               );
             }
-            await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⏳ Dispatching email to ${finalTarget}...`);
-            const success = await sendGmailViaOAuth(
-              CONFIG,
-              finalTarget,
-              session.subject || 'Re: Bounce Padel Commercial Inquiry',
-              session.draftedBody
-            );
-            if (success) {
-              await appendSalesTicketDispatchNote(session.salesTicketId, finalTarget);
-              draftingSessions.delete(speakerPhone);
-              return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `✅ *Email Dispatched Successfully* to ${finalTarget}.`);
-            }
-            return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Failed to send email via Gmail API. Check GMAIL_CLIENT_ID / GMAIL_REFRESH_TOKEN in Render.`);
+            return await dispatchSessionEmail(CONFIG, session, overrideTo, speakerPhone, dispatchTarget, allContacts);
           }
 
           if (/^(change|edit|revise|update|make it|add|remove|replace)\b/i.test(lTxt)) {
-            await executeDraftingMode(CONFIG, txt, null, null, session, speakerPhone, dispatchTarget);
+            await executeDraftingMode(CONFIG, txt, null, null, session, speakerPhone, dispatchTarget, allContacts);
             return;
           }
         }
@@ -4967,6 +5232,7 @@ async function processInboundEmailWebhook(req, res) {
   try {
     const b = req.body || {};
     const fromAddr = b.from || b.sender || b.From || b.email || b.Email || '';
+    const replyToAddr = b.replyTo || b.reply_to || b['Reply-To'] || '';
     const subjectLine = b.subject || b.Subject || b.title || 'Inbound Commercial Inquiry';
 
     let rawText = '';
@@ -4988,11 +5254,15 @@ async function processInboundEmailWebhook(req, res) {
 
     await handleInternalEmailRouting({
       from: fromAddr,
-      to: b.to || '',
-      cc: b.cc || '',
+      replyTo: replyToAddr,
+      to: b.to || b.To || '',
+      cc: b.cc || b.Cc || b.CC || '',
       subject: subjectLine,
       text: cleanText,
-      html: htmlBody
+      html: htmlBody,
+      threadId: b.threadId || b.thread_id || null,
+      messageIdHeader: b.messageId || b.message_id || b['Message-ID'] || null,
+      referencesHeader: b.references || b.References || null
     });
   } catch (err) {
     console.error('[Runtime Exception in Inbound Email Webhook]:', err.message);
@@ -5023,7 +5293,7 @@ app.post('/api/sync-oracle', async (req, res) => {
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'healthy',
-    version: '6.1.8',
+    version: '6.1.9',
     oracleDocsLoaded: getActiveOracleURIs().length,
     sitesCached: Array.isArray(memoryCache.sites) ? memoryCache.sites.length : 0,
     sitesTableResolved: airtableSchemaCache.sitesTable,
@@ -5074,7 +5344,7 @@ if (!globalThis.__TITAN_SERVER_INITIALIZED__) {
     : 'MISSING';
 
   console.log(`====================================================================`);
-  console.log(`🚀 TITAN OS V6.1.8 SINGLE-THREADED ORCHESTRATOR RUNNING`);
+  console.log(`🚀 TITAN OS V6.1.9 SINGLE-THREADED ORCHESTRATOR RUNNING`);
   console.log(`🔑 Airtable Auth: ${keyFingerprint} | Base: ${CONFIG.airtable.baseId}`);
   console.log(`====================================================================`);
 
