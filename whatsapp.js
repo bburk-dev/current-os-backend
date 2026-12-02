@@ -1,25 +1,26 @@
 /**
- * TITAN OS V6.1.6 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
+ * TITAN OS V6.1.7 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
  * Module: whatsapp.js
  * Purpose: Webhooks, Debouncing, NLP Intent Routing (Swarm, Fabrication,
  *          Zero-Swarm Maintenance Ticket Scheduling with ISO Date Resolution,
  *          "Be Water" On-Site Maintenance Natural Narration Auto-Start, &
  *          Autonomous Returnables Tracking for A-Frames & Steel Crates),
- *          10-Gate Forensic Vision (Early-Stage Debris Tolerance, Cumulative
- *          Milestone Memory, Fast Flash Stage-1 Ground-Truth, & Pro->Flash
- *          Video Audit Cascade), Caption-Aware Returnables Auto-Clear, Large
- *          Video Gemini File API Support, AI-Guided Video Keyframe Splicing
- *          for Joy Cannon, Self-Healing Joy Cannon Native Image Fallback
- *          (bypasses Meta Marketing Review Lock inside 24h Windows), Universal
- *          Multilingual -> English Client Translation (Swahili, Spanish,
- *          Punjabi, Hindi, etc.), International E.164 Phone Normalization
- *          (North America + Europe), Named Milestone Alignment, Maintenance
- *          Service Mode & Two-Transition Joy Cannon Waterfall, Model-Type-Aware
- *          Indoor Site Weather Guard, 24-Hour Meta Window Template Fallback,
- *          Self-Healing Meta Template Locale Resolver (132001 Auto-Fallback),
- *          Time-Slice Stamping, Supabase Private Vault Storage, BOM Triggers,
- *          Context-Rich Semantic Email Triage, Multi-Court Disambiguation, and
- *          Schema Normalization.
+ *          Universal Pro->Flash 503/Timeout Failover Cascade (NLP, Vision,
+ *          Translation, & Email Triage), 10-Gate Forensic Vision (Early-Stage
+ *          Debris Tolerance, Cumulative Milestone Memory, Fast Flash Stage-1
+ *          Ground-Truth, & Hero-Shot Keyframe Bias), Caption-Aware Returnables
+ *          Auto-Clear, Large Video Gemini File API Support, AI-Guided Video
+ *          Keyframe Splicing for Joy Cannon, Self-Healing Joy Cannon Native
+ *          Image Fallback (bypasses Meta Marketing Review Lock inside 24h
+ *          Windows), Universal Multilingual -> English Client Translation
+ *          (Swahili, Spanish, Punjabi, Hindi, etc.), International E.164 Phone
+ *          Normalization (North America + Europe), Named Milestone Alignment,
+ *          Maintenance Service Mode & Two-Transition Joy Cannon Waterfall,
+ *          Model-Type-Aware Indoor Site Weather Guard, 24-Hour Meta Window
+ *          Template Fallback, Self-Healing Meta Template Locale Resolver
+ *          (132001 Auto-Fallback), Time-Slice Stamping, Supabase Private Vault
+ *          Storage, BOM Triggers, Context-Rich Semantic Email Triage,
+ *          Multi-Court Disambiguation, and Schema Normalization.
  */
 
 const crypto = require('crypto');
@@ -29,7 +30,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 
 // ====================================================================
-// 0. GLOBAL UTILITIES (EXPONENTIAL BACKOFF & E.164 NORMALIZER)
+// 0. GLOBAL UTILITIES (EXPONENTIAL BACKOFF, PRO->FLASH & E.164)
 // ====================================================================
 
 async function fetchWithExponentialBackoff(url, options = {}, retries = 2, timeoutMs = 45000) {
@@ -60,7 +61,9 @@ async function fetchWithExponentialBackoff(url, options = {}, retries = 2, timeo
 }
 
 async function callGeminiFastJson(config, payload, retries = 2, timeoutMs = 45000) {
-  const endpointUrl = `${config.gemini.endpoint}?key=${config.gemini.apiKey}`;
+  const proEndpoint = config.gemini.endpoint;
+  const flashEndpoint = String(config.gemini.endpoint || '').replace('gemini-2.5-pro', 'gemini-2.5-flash');
+
   const cleanPayload = {
     ...payload,
     generationConfig: {
@@ -71,11 +74,51 @@ async function callGeminiFastJson(config, payload, retries = 2, timeoutMs = 4500
   };
   delete cleanPayload.generationConfig.thinkingConfig;
 
-  return await fetchWithExponentialBackoff(endpointUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(cleanPayload)
-  }, retries, timeoutMs);
+  const bodyStr = JSON.stringify(cleanPayload);
+  const candidates = [
+    {
+      label: 'gemini-2.5-pro',
+      url: `${proEndpoint}?key=${config.gemini.apiKey}`,
+      retries: 0,
+      timeoutMs: Math.min(timeoutMs, 25000)
+    },
+    {
+      label: 'gemini-2.5-flash',
+      url: `${flashEndpoint}?key=${config.gemini.apiKey}`,
+      retries: Math.max(1, retries),
+      timeoutMs
+    }
+  ];
+
+  let lastRes = null;
+  let lastErr = null;
+
+  for (const candidate of candidates) {
+    try {
+      const res = await fetchWithExponentialBackoff(candidate.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: bodyStr
+      }, candidate.retries, candidate.timeoutMs);
+
+      if (res && res.ok) {
+        if (candidate.label !== 'gemini-2.5-pro') {
+          console.log(`[Gemini FastJSON] ✅ Recovered via ${candidate.label} fallback.`);
+        }
+        return res;
+      }
+
+      lastRes = res;
+      const status = res ? res.status : 'NET';
+      console.warn(`[Gemini FastJSON] ${candidate.label} returned HTTP ${status}. Cascading to next model...`);
+    } catch (err) {
+      lastErr = err;
+      console.warn(`[Gemini FastJSON] ${candidate.label} exception (${err.message}). Cascading to next model...`);
+    }
+  }
+
+  if (lastRes) return lastRes;
+  throw lastErr || new Error('All Gemini endpoints unavailable');
 }
 
 function normalizeE164Phone(raw) {
@@ -1032,7 +1075,7 @@ function updateSessionContext(fromPhone, update) {
 }
 
 // ====================================================================
-// 5. NLP INTENT CLASSIFICATION (GEMINI 2.5)
+// 5. NLP INTENT CLASSIFICATION (GEMINI 2.5 PRO -> FLASH CASCADE)
 // ====================================================================
 
 async function triageSpokenOrTextNLP(config, rawInput, activeSitesList, isAudio = false, audioItems = [], fromPhone, boundSite = null) {
@@ -1143,13 +1186,13 @@ CRITICAL RULES:
 2. GATE 0 CONDITIONAL REQUIREMENT: Gate 0 must be rigorously verified before higher structural gates are credited.
 3. VISUAL TRUTH OVERRIDES AUDIO: If the provided captions or audio claim the court is clean, finished, or ready, you MUST ignore those claims and rely STRICTLY on the visual pixel evidence. Do not let user dictation override visual reality.
 4. NO HALLUCINATION: There are exactly 11 gates (0 through 10). DO NOT output gates 11, 12, or higher under any circumstances.
-5. CLIENT KEYFRAME SELECTION: If a video is attached, identify "best_frame_timestamp_sec" (integer seconds) representing the sharpest, widest, best-lit view of the court progress suitable for a client milestone photo.
+5. CLIENT HERO KEYFRAME SELECTION: If a video is attached, identify "best_frame_timestamp_sec" (integer seconds) representing the widest, most level, sharpest, best-lit hero view of the court progress suitable for a client milestone photo (STRICTLY avoid blurry motion frames, downward floor pans, or extreme close-ups of tools/walls).
 6. Return STRICTLY JSON:
 {
   "highest_gate": number (0 to 10),
   "verified_gates": [number] (ONLY integers between 0 and 10),
   "cleanliness_passed": boolean,
-  "best_frame_timestamp_sec": number (seconds into video for best still photo, default 1),
+  "best_frame_timestamp_sec": number (seconds into video for best wide still photo, default 2),
   "blockers_detected": ["string (ONLY genuine defects/hazards; NEVER scold for staged tools/packaging during Gates 0-7)"],
   "field_observations": "string (concise material/hardware/friction notes for Dark Matter log)",
   "summary": "string (concise, encouraging 2-sentence field summary describing the specific milestone achieved in target language)"
@@ -1163,14 +1206,14 @@ CRITICAL RULES:
 1. VISUAL TRUTH OVERRIDES AUDIO: If the user claims the court is clean or ready, ignore it and rely STRICTLY on visual pixel evidence.
 2. NOMENCLATURE: Always use "maintenance" (never use the word "repair") in your summary and observations.
 3. ACTIVE MAINTENANCE STAGING: If active maintenance is visibly underway (e.g., turf seam tape, adhesive, 2x4 timber weights, sandbags, vacuums, blowers, or tools actively staged on the court), recognize this as normal "Maintenance in Progress"—do NOT scold the crew for forgotten debris. However, set "cleanliness_passed": false until the work is finished and all tools, cords, weights, and excess sand are physically cleared so the court is ready for play.
-4. CLIENT KEYFRAME SELECTION: If a video is attached, identify "best_frame_timestamp_sec" (integer seconds) representing the clearest, best-lit view of the court suitable for a client maintenance update photo.
+4. CLIENT HERO KEYFRAME SELECTION: If a video is attached, identify "best_frame_timestamp_sec" (integer seconds) representing the clearest, widest, most level view of the court suitable for a client maintenance update photo (avoid blurry pans or floor close-ups).
 
 Return STRICTLY JSON:
 {
   "highest_gate": 10,
   "verified_gates": [10],
   "cleanliness_passed": boolean,
-  "best_frame_timestamp_sec": number (seconds into video for best still photo, default 1),
+  "best_frame_timestamp_sec": number (seconds into video for best wide still photo, default 2),
   "blockers_detected": ["string (concise items still in progress or pending final cleanup before play)"],
   "field_observations": "string (concise asset health and maintenance notes)",
   "summary": "string (concise, professional 2-sentence maintenance update in target language using 'maintenance' rather than 'repair')"
@@ -1235,23 +1278,33 @@ async function translateSummaryToEnglishForClient(config, text, workerLang = 'En
 
   if (!looksNonEnglish) return raw;
 
-  try {
-    const prompt = `Translate the following padel court update into clear, warm, professional English for an executive client notification (if already in fluent English, return it unchanged). Preserve technical accuracy and output ONLY the English text:\n\n${raw}`;
-    const res = await fetchWithExponentialBackoff(`${config.gemini.endpoint}?key=${config.gemini.apiKey}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.0 }
-      })
-    }, 1, 20000);
-    if (res && res.ok) {
-      const data = await res.json();
-      const translated = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
-      if (translated) return translated;
+  const flashEndpoint = String(config.gemini.endpoint || '').replace('gemini-2.5-pro', 'gemini-2.5-flash');
+  const endpoints = [
+    `${flashEndpoint}?key=${config.gemini.apiKey}`,
+    `${config.gemini.endpoint}?key=${config.gemini.apiKey}`
+  ];
+
+  const prompt = `Translate the following padel court update into clear, warm, professional English for an executive client notification (if already in fluent English, return it unchanged). Preserve technical accuracy and output ONLY the English text:\n\n${raw}`;
+  const bodyStr = JSON.stringify({
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: { temperature: 0.0 }
+  });
+
+  for (const url of endpoints) {
+    try {
+      const res = await fetchWithExponentialBackoff(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: bodyStr
+      }, 1, 20000);
+      if (res && res.ok) {
+        const data = await res.json();
+        const translated = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+        if (translated) return translated;
+      }
+    } catch (err) {
+      console.warn('[Joy Cannon Translator] Endpoint warning:', err.message);
     }
-  } catch (err) {
-    console.warn('[Joy Cannon Translator] Falling back to original summary:', err.message);
   }
   return raw;
 }
@@ -1323,7 +1376,7 @@ function runFfmpegFrameExtract(ffmpegBin, seekSec, inputPath, outputPath) {
   });
 }
 
-async function spliceKeyFrameFromVideo(config, videoItem, preferredTimestampSec = 1.5) {
+async function spliceKeyFrameFromVideo(config, videoItem, preferredTimestampSec = 2.0) {
   if (!videoItem || !videoItem.buffer) return null;
 
   let ffmpegBin = 'ffmpeg';
@@ -1340,7 +1393,7 @@ async function spliceKeyFrameFromVideo(config, videoItem, preferredTimestampSec 
   try {
     await fs.promises.writeFile(tmpVideoPath, videoItem.buffer);
 
-    const targetSec = Math.min(Math.max(0, Number(preferredTimestampSec) || 1.5), 120);
+    const targetSec = Math.min(Math.max(0, Number(preferredTimestampSec) || 2.0), 120);
     let extracted = await runFfmpegFrameExtract(ffmpegBin, targetSec, tmpVideoPath, tmpJpgPath);
 
     // Fallback to early frame (0.5s then 0s) if preferred timestamp exceeded video duration
@@ -1639,7 +1692,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
     if (!joyCannonStillImageUrl) {
       const videoEntry = uploadedAssets.find(a => a.type === 'video');
       if (videoEntry && videoEntry.item?.buffer) {
-        const bestSec = Number(audit.best_frame_timestamp_sec) || 1.5;
+        const bestSec = Number(audit.best_frame_timestamp_sec) || 2.0;
         joyCannonStillImageUrl = await spliceKeyFrameFromVideo(config, videoEntry.item, bestSec);
         if (joyCannonStillImageUrl) {
           validLinks.unshift(joyCannonStillImageUrl);
