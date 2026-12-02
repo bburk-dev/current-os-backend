@@ -1,22 +1,25 @@
 /**
-- TITAN OS V6.1.3 — HEADLESS ERP ORCHESTRATOR
-- Module: server.js
-- Purpose: Single-Threaded Atomic Boot, Native Meta Webhooks, Credential
--          Sanitization, Rate-Limited Airtable Pacer & Linked-Record Resolver,
--          Canonical 9-Gate Named Milestones (with Passive Gate 5 Silicone &
--          Conditional Gate 6 Lights Y/N Logic), Maintenance Service Mode Guard,
--          Context-Aware Zero-Swarm Maintenance Ticket Creation (Idempotent
--          Update + On-Site Auto-Start + Explicit Site Override + Scheduled
--          Date Resolution), Fixed 3-Arg Inventory Transport + Direct
--          /inventory & /equipment Slash Commands, Indoor Site Weather Guard,
--          Schema-Exact Reports 2 & Sites Sync, Bilingual Forensic Pipeline,
--          Large Video Gemini File API Ingestion (>12MB), Retroactive "Be Water"
--          Media Binding Buffer, QBO Finance Copilot, Atomic Message
--          Deduplication, Voice Estimates, Full-Ledger Analytics, Court
--          Configuration Inspector, IoT Telemetry, RBAC Bouncer, Zero-UI Site
--          Provisioning, Virtual Readiness, Executive Drafting Mode (Screenshot
--          Contact Lookup + 10-Min Post-Draft Send Lock), Delegated Gmail
--          Diagnostic & 2-Min Poller, and Field & Shop Swarm Dispatch.
+ * TITAN OS V6.1.4 — HEADLESS ERP ORCHESTRATOR
+ * Module: server.js
+ * Purpose: Single-Threaded Atomic Boot, Native Meta Webhooks, Credential
+ *          Sanitization, Rate-Limited Airtable Pacer & Linked-Record Resolver,
+ *          Canonical 9-Gate Named Milestones (with Passive Gate 5 Silicone &
+ *          Conditional Gate 6 Lights Y/N Logic), Maintenance Service Mode Guard,
+ *          Context-Aware Zero-Swarm Maintenance Ticket Creation (Idempotent
+ *          Update + On-Site Auto-Start + Explicit Site Override + Scheduled
+ *          Date Resolution), Autonomous Returnables Engine (A-Frames & Steel
+ *          Crates Tracker + Pickup), Multi-Court >3 Venue Disambiguation
+ *          (Court X 1-10 & T10 Support), Fixed 3-Arg Inventory Transport +
+ *          Direct /inventory, /equipment & /returnables Slash Commands,
+ *          Model-Type Indoor Weather Guard, Schema-Exact Reports 2 & Sites Sync,
+ *          Universal Multilingual->English Forensic Pipeline (Punjabi/Hindi/ES),
+ *          Large Video Gemini File API Ingestion (>12MB), Retroactive "Be Water"
+ *          Media Binding Buffer, QBO Finance Copilot, Atomic Message
+ *          Deduplication, Voice Estimates, Full-Ledger Analytics, Court
+ *          Configuration Inspector, IoT Telemetry, RBAC Bouncer, Zero-UI Site
+ *          Provisioning, Virtual Readiness, Executive Drafting Mode (Screenshot
+ *          Contact Lookup + 10-Min Post-Draft Send Lock), Delegated Gmail
+ *          Diagnostic & 2-Min Poller, and Field & Shop Swarm Dispatch.
  */
 
 // ====================================================================
@@ -329,9 +332,11 @@ let oracleFileURIs = [];
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const ASSIGNMENTS_CACHE_TTL_MS = 3 * 60 * 1000;
 const UNBOUND_MEDIA_TTL_MS = 10 * 60 * 1000;
+const MULTI_COURT_SELECT_TTL_MS = 10 * 60 * 1000;
 const DRAFT_LOCK_TTL_MS = 10 * 60 * 1000;
 const pendingNewSiteRequests = new Map();
 const pendingUnboundMediaBatches = new Map();
+const pendingCourtSelections = new Map(); // Key: speakerPhone -> { candidates: [], timestamp: number }
 const processedMessageIds = new Map();
 const processedGmailIds = new Set();
 const DEDUP_TTL_MS = 300 * 1000;
@@ -363,6 +368,18 @@ const memoryCache = {
   coordinates: new Map(),
   qbo: { accessToken: null, refreshToken: null, expiresAt: null }
 };
+
+function isExecutiveOrOperationalSite(siteRecord) {
+  if (!siteRecord) return false;
+  if (whatsapp && typeof whatsapp.isOperationalOrExecutiveSite === 'function') {
+    return whatsapp.isOperationalOrExecutiveSite(siteRecord);
+  }
+  const f = siteRecord.fields || {};
+  const mode = String(f['Workflow Mode'] || '').trim().toUpperCase();
+  const readiness = String(f['Build Readiness Gate'] || '').toUpperCase();
+  const name = String(f['Site Name'] || '').trim().toLowerCase();
+  return mode === 'EXECUTIVE' || readiness.includes('OPERATIONAL') || name === 'factory';
+}
 
 function getActiveOracleURIs() {
   if (Array.isArray(oracleFileURIs) && oracleFileURIs.length > 0) {
@@ -459,7 +476,7 @@ async function discoverAirtableBaseSchema(force = false) {
 
       const sitesMeta =
         tables.find(t => t.name.trim().toLowerCase() === 'sites') ||
-        tables.find(t => t.id === 'tblxtDkCjankGSI1J') ||
+        tables.find(t => t.id === 'tblxtDkCjankGSl1J') ||
         tables.find(t => /\b(sites|courts)\b/i.test(t.name) && !/inbound|message|report|assign/i.test(t.name));
 
       if (sitesMeta) {
@@ -570,9 +587,10 @@ async function getCachedSites(forceRefresh = false) {
         memoryCache.sitesLastFetched = Date.now();
         console.log(`[Cache Engine] Refreshed ${memoryCache.sites.length} Sites from Airtable into RAM`);
 
-        // Autonomous Geocoding Background Check
+        // Autonomous Geocoding Background Check (skips EXECUTIVE / Factory rows)
         setTimeout(async () => {
           for (const s of memoryCache.sites) {
+            if (isExecutiveOrOperationalSite(s)) continue;
             try { await whatsapp.resolveCoordinates(CONFIG, memoryCache, s, airtableWriteWithAutoDrop); } catch (e) {}
           }
         }, 1000);
@@ -729,7 +747,7 @@ async function hydrateQBOCache() {
 }
 
 async function airtableWriteWithAutoDrop(tableName, payload, recordId = null, retries = 2) {
-  if (Object.keys(payload).length === 0) return { success: false, writtenFields: {}, record: null };
+  if (!payload || Object.keys(payload).length === 0) return { success: false, writtenFields: {}, record: null };
   let resolvedTable = tableName;
   if (tableName === 'Sites') resolvedTable = airtableSchemaCache.sitesTable;
   else if (tableName === 'Reports 2') resolvedTable = airtableSchemaCache.reportsTable;
@@ -739,7 +757,7 @@ async function airtableWriteWithAutoDrop(tableName, payload, recordId = null, re
     ? `${CONFIG.airtable.endpoint}/${CONFIG.airtable.baseId}/${encodeURIComponent(resolvedTable)}/${recordId}`
     : `${CONFIG.airtable.endpoint}/${CONFIG.airtable.baseId}/${encodeURIComponent(resolvedTable)}`;
   const method = recordId ? 'PATCH' : 'POST';
-  let currentPayload = { fields: { ...payload } };
+  let currentPayload = { fields: { ...payload }, typecast: true };
 
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
@@ -787,10 +805,11 @@ async function airtableWriteWithAutoDrop(tableName, payload, recordId = null, re
 // Expose core helpers on CONFIG for whatsapp.js without circular require('./server')
 CONFIG.getCachedOpenAssignments = getCachedOpenAssignments;
 CONFIG.getCachedContacts = getCachedContacts;
+CONFIG.getCachedSites = getCachedSites;
 CONFIG.airtableWriteWithAutoDrop = airtableWriteWithAutoDrop;
 
 // ====================================================================
-// 2B. BILINGUAL FORENSIC PAYLOAD BUILDER, LARGE VIDEO UPLOADER & LEDGER NORMALIZER
+// 2B. MULTILINGUAL FORENSIC PAYLOAD BUILDER, LARGE VIDEO UPLOADER & LEDGER NORMALIZER
 // ====================================================================
 
 async function uploadMediaBufferToGeminiFileApi(config, buffer, mimeType, displayName = 'titan_media') {
@@ -868,8 +887,9 @@ async function uploadMediaBufferToGeminiFileApi(config, buffer, mimeType, displa
 function looksNonEnglish(text) {
   const s = String(text || '').trim();
   if (!s) return false;
-  if (/[¡¿áéíóúñüàèìòùâêîôûç]/i.test(s)) return true;
-  if (/\b(el|la|los|las|está|están|pista|jaula|vidrio|luces|progreso|trabajo|instalación|completado|pendiente|con|para|del|por|sin|sobre|equipo|material|cancha|malla|césped|base)\b/i.test(s)) {
+  // Detect Gurmukhi (Punjabi), Devanagari (Hindi), Arabic, CJK, or accented European characters (excluding standard emoji/punctuation)
+  if (/[\u0900-\u097F\u0A00-\u0A7F\u0600-\u06FF\u00C0-\u017F]/.test(s)) return true;
+  if (/\b(el|la|los|las|está|están|pista|jaula|vidrio|luces|progreso|trabajo|instalación|completado|pendiente|cancha|malla|césped)\b/i.test(s)) {
     return true;
   }
   return false;
@@ -880,7 +900,7 @@ async function translateTextToEnglish(text) {
   if (!raw || !looksNonEnglish(raw) || !CONFIG.gemini.apiKey) return raw;
 
   try {
-    const prompt = `Translate the following construction site status note into clear, concise, professional English for an executive client update and engineering ledger. Preserve all technical terms, numbers, and milestone references accurately. Output ONLY the translated English text with no preamble or quotes:\n\n${raw}`;
+    const prompt = `Translate the following construction site status note into clear, concise, professional English for an executive client update and engineering ledger (if already English, return unchanged). Preserve all technical terms, URLs, numbers, and milestone references accurately. Output ONLY the translated English text with no preamble or quotes:\n\n${raw}`;
     const res = await fetchWithExponentialBackoff(`${CONFIG.gemini.endpoint}?key=${CONFIG.gemini.apiKey}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -896,7 +916,7 @@ async function translateTextToEnglish(text) {
       if (translated) return translated;
     }
   } catch (err) {
-    console.warn('[Bilingual Translator] Falling back to original text:', err.message);
+    console.warn('[Multilingual Translator] Falling back to original text:', err.message);
   }
   return raw;
 }
@@ -1099,12 +1119,16 @@ function createForensicAirtableWriter(baseWriteFn, batchContext) {
       if (typeof enrichedPayload['Last Note'] === 'string') {
         let noteText = enrichedPayload['Last Note'];
         if (looksNonEnglish(noteText)) {
-          const prefixMatch = noteText.match(/^(\[[^\]]+\]\s*[^:]+:\s*(?:Gate\s*\d+\s*\([^)]+\)\.\s*)?)(.*)$/s);
+          const vaultSplit = noteText.split('\nVault:');
+          const mainNote = vaultSplit[0];
+          const vaultSuffix = vaultSplit.length > 1 ? `\nVault:${vaultSplit.slice(1).join('\nVault:')}` : '';
+          const prefixMatch = mainNote.match(/^(\[[^\]]+\]\s*[^:]+:\s*[^.]+\.\s*)(.*)$/s);
           if (prefixMatch && prefixMatch[2]) {
             const translatedBody = await translateTextToEnglish(prefixMatch[2]);
-            noteText = `${prefixMatch[1]}${translatedBody}`;
+            noteText = `${prefixMatch[1]}${translatedBody}${vaultSuffix}`;
           } else {
-            noteText = await translateTextToEnglish(noteText);
+            const translatedMain = await translateTextToEnglish(mainNote);
+            noteText = `${translatedMain}${vaultSuffix}`;
           }
         }
         enrichedPayload['Last Note'] = replaceGateNumbersWithNames(noteText, 'en', targetSite);
@@ -1133,7 +1157,8 @@ function createForensicAirtableWriter(baseWriteFn, batchContext) {
 
       const rawNote = enrichedPayload['Last Note'] || enrichedPayload['Joy Cannon Update'] || enrichedPayload['Worker Summary'];
       if (rawNote) {
-        const translatedNote = await translateTextToEnglish(rawNote);
+        const cleanRawNote = String(rawNote).split('\nVault:')[0];
+        const translatedNote = await translateTextToEnglish(cleanRawNote);
         const namedEnglishNote = replaceGateNumbersWithNames(translatedNote, 'en', targetSite);
         delete enrichedPayload['Last Note'];
         if (rCols.includes('Joy Cannon Update')) {
@@ -1306,6 +1331,51 @@ function hydrateUserSiteMap(phone, siteId) {
   else if (cleanDigits.length === 11 && cleanDigits.startsWith('1')) whatsapp.userActiveSiteMap.set(cleanDigits.slice(1), siteId);
 }
 
+async function completeSiteBindingFlow(selectedSite, worker, callerIdentity, dispatchTarget, speakerPhone) {
+  const userLat = whatsapp.lastDroppedCoordinates?.get(speakerPhone)?.lat;
+  const userLon = whatsapp.lastDroppedCoordinates?.get(speakerPhone)?.lon;
+
+  let dist = 0;
+  if (userLat && userLon) {
+    try {
+      const coords = await whatsapp.resolveCoordinates(CONFIG, memoryCache, selectedSite, airtableWriteWithAutoDrop);
+      if (coords) {
+        dist = whatsapp.haversineDistanceKm(userLat, userLon, coords.lat, coords.lon) * 1000;
+      }
+    } catch (geocodingBindingErr) {
+      console.warn(`[Geocoding Error] Failed to resolve coordinates for binding: ${geocodingBindingErr.message}`);
+    }
+  }
+
+  let weatherStr = '';
+  if (userLat && userLon) {
+    try {
+      const weatherCheck = await evaluateWeatherTripwires(userLat, userLon, selectedSite);
+      if (weatherCheck.indoorBypass) {
+        weatherStr = '';
+      } else if (!weatherCheck.safe) {
+        weatherStr = `⚠️ *WEATHER HOLD*\n${weatherCheck.warnings.join('\n')}`;
+      } else if (weatherCheck.telemetry) {
+        weatherStr = `🟢 *Conditions Clear:* Wind (${weatherCheck.telemetry.wind_gusts_10m} mph), Temp (${weatherCheck.telemetry.temperature_2m}°C).`;
+      }
+    } catch (wError) {
+      console.warn(`[Meteorology Error] Failed to evaluate weather during binding: ${wError.message}`);
+    }
+  }
+
+  try {
+    hydrateUserSiteMap(speakerPhone, selectedSite.id);
+    if (selectedSite.fields) {
+      selectedSite.fields['Last Note'] = `[SITE BOUND] ${callerIdentity.name} checked in (${Math.round(dist)}m from court).`;
+      selectedSite.fields['Last Report Time'] = new Date().toISOString();
+    }
+    await whatsapp.bindSiteContext(CONFIG, selectedSite, worker, callerIdentity, dispatchTarget, speakerPhone, dist, userLat, userLon, airtableWriteWithAutoDrop, fetchDadJoke, weatherStr);
+    await replayPendingUnboundMediaBatch(speakerPhone, selectedSite, dispatchTarget);
+  } catch (e) {
+    console.error('[Context Binding Error]:', e.message);
+  }
+}
+
 function recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget) {
   let boundId = whatsapp.getUserBoundSiteId
     ? (whatsapp.getUserBoundSiteId(dispatchTarget) || whatsapp.getUserBoundSiteId(speakerPhone))
@@ -1324,7 +1394,7 @@ function recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speaker
   if (!boundId && Array.isArray(allSites) && callerIdentity?.name) {
     const escapedName = String(callerIdentity.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const checkInRegex = new RegExp(`\\[SITE BOUND\\]\\s*${escapedName}\\s+checked in`, 'i');
-    const matchingSites = allSites.filter(s => checkInRegex.test(String(s.fields?.['Last Note'] || '')));
+    const matchingSites = allSites.filter(s => !isExecutiveOrOperationalSite(s) && checkInRegex.test(String(s.fields?.['Last Note'] || '')));
 
     if (matchingSites.length > 0) {
       matchingSites.sort((a, b) => {
@@ -1452,7 +1522,8 @@ function findMatchingSite(allSites, queryText, fallbackBoundSite = null, lookupM
     'in', 'on', 'at', 'with', 'about', 'me', 'my', 'i', 'get', 'give', 'show', 'tell', 'please',
     'court', 'courts', 'site', 'sites', 'details', 'detail', 'config', 'configuration', 'specs',
     'specifications', 'directions', 'direction', 'location', 'map', 'lights', 'light', 'turf',
-    'steel', 'color', 'colour', 'supplier', 'manufacturer', 'status', 'gate', 'address', 'info'
+    'steel', 'color', 'colour', 'supplier', 'manufacturer', 'status', 'gate', 'address', 'info',
+    'aframe', 'aframes', 'frame', 'frames', 'crate', 'crates', 'picked', 'picking', 'up', 'back', 'factory'
   ]);
 
   const queryTokens = qClean
@@ -1463,6 +1534,8 @@ function findMatchingSite(allSites, queryText, fallbackBoundSite = null, lookupM
   let bestScore = 0;
 
   for (const site of allSites) {
+    if (isExecutiveOrOperationalSite(site) && !qClean.includes('factory')) continue;
+
     const enriched = enrichRecordFields(site, lookupMaps);
     const primaryDisplayName = getSiteDisplayName(site).toLowerCase();
 
@@ -1498,7 +1571,7 @@ function findMatchingSite(allSites, queryText, fallbackBoundSite = null, lookupM
       .replace(/['’]s\b/g, '')
       .replace(/[^a-z0-9\s]/g, ' ')
       .split(/\s+/)
-      .filter(w => w.length >= 2 && !stopWords.has(w));
+      .filter(w => w.length >= 1 && !stopWords.has(w));
 
     for (const qTok of queryTokens) {
       if (qTok.length < 3 && !/^\d+$/.test(qTok)) continue;
@@ -1586,10 +1659,10 @@ ${JSON.stringify(enrichedRecord, null, 2)}
 Instructions:
 1. Answer the user's question directly and accurately using ONLY the record above.
 2. If the user asks for general court configuration or court details, present a crisp WhatsApp summary covering:
-  - Site Name, Client Name / Partner, & Site Location
-  - Model Type, Manufacturer, & Court Classification
+  - Site Name, Client Name / Partner, & Site location
+  - Model Type, Manufacturer, & Foundation Type
   - Steel Color, Turf Color, & Turf Supplier
-  - Foundation Type & Lights (from the "Lights" field)
+  - Lights (from the "Lights" field) & Returnables on site ("A-Frames On Site", "Steel Crates On Site") if populated
   - Current Milestone (from "Current Gate"), Completion %, Site Status, Workflow Mode, Year Installed, & Deposit Status (if populated)
 3. If a specific field requested (such as Lights, Turf Supplier, or Steel Color) is not populated in the record, clearly state that it is not documented in the Airtable ledger yet.
 4. Keep formatting concise, scannable, and WhatsApp-friendly (use *bold* bullets, no tables).`;
@@ -1624,7 +1697,7 @@ Instructions:
     `🏟️ *TITAN OS | ${siteName.toUpperCase()}*\n` +
     `──────────────────────────────\n` +
     `• *Client / Venue:* ${f['Client Name'] || f['Parent Venue / Complex'] || 'Not specified'}\n` +
-    `• *Site Location:* ${f['Site Location'] || 'Not specified'}\n` +
+    `• *Site Location:* ${f['Site location'] || f['Site Location'] || 'Not specified'}\n` +
     `• *Status / Milestone:* ${f['Site Status'] || 'Active'} (${replaceGateNumbersWithNames(f['Current Gate'] || 'Unset', 'en', targetSite)})\n` +
     `• *Manufacturer / Model:* ${f['Manufacturer'] || 'Unspecified'} — ${f['Model Type'] || 'Standard'}\n` +
     `• *Steel Color:* ${f['Steel Color'] || 'Unspecified'}\n` +
@@ -1636,6 +1709,13 @@ Instructions:
 }
 
 async function executeLedgerQuery(config, queryText, dispatchTarget) {
+  // Fast deterministic path for A-Frames & Steel Crates ("Where are my A-frames?")
+  if (/\b(a[-\s]?frames?|steel\s+crates?|forgotten\s+crates?|where\s+are\s+(?:my|the|our)\s+crates?)\b/i.test(String(queryText || '')) && whatsapp.buildReturnablesTrackerCard) {
+    const freshSites = await getCachedSites(true);
+    const card = whatsapp.buildReturnablesTrackerCard(freshSites);
+    return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, card);
+  }
+
   await whatsapp.sendWhatsAppMessage(config, dispatchTarget, `⏳ Querying Airtable ledgers...`);
   try {
     let [sites, workers, contacts, openAssignments] = await Promise.all([
@@ -1657,10 +1737,11 @@ async function executeLedgerQuery(config, queryText, dispatchTarget) {
       );
     }
 
-    console.log(`[Ledger Query] Analyzing ${sites.length} Sites, ${openAssignments.length} Open Assignments, ${workers.length} Workers, ${contacts.length} Contacts`);
+    const customerCourts = sites.filter(s => !isExecutiveOrOperationalSite(s));
+    console.log(`[Ledger Query] Analyzing ${customerCourts.length} Customer Courts, ${openAssignments.length} Open Assignments, ${workers.length} Workers, ${contacts.length} Contacts`);
 
     const lookupMaps = buildRecordLookupMaps(sites, workers, contacts);
-    const fullSites = sites.map(s => enrichRecordFields(s, lookupMaps));
+    const fullSites = customerCourts.map(s => enrichRecordFields(s, lookupMaps));
     const fullAssignments = openAssignments.map(a => {
       const enriched = enrichRecordFields(a, lookupMaps);
       if (typeof enriched['Notes'] === 'string' && enriched['Notes'].length > 300) {
@@ -1677,12 +1758,12 @@ The user asked: "${queryText}"
 
 Calculate the exact answer strictly from the live Airtable JSON tables provided below.
 Rules:
-1. Count and list matching records accurately (inspect all fields on every record, including 'Deposit Status', 'Year Installed', 'Total Courts', 'Site Status', 'Workflow Mode', 'Slab Pour Date', 'Install Started', 'Install Completed', 'Current Gate', 'Manufacturer', 'Model Type', 'Steel Color', 'Turf Color', 'Turf Supplier', 'Lights', 'Site Location', 'Client Name', 'Partner', 'Parent Venue / Complex', and any date/year strings).
+1. Count and list matching records accurately (inspect all fields on every record, including 'Deposit Status', 'Year Installed', 'Total Courts', 'Site Status', 'Workflow Mode', 'Slab Pour Date', 'Install Started', 'Install Completed', 'Current Gate', 'Manufacturer', 'Model Type', 'Steel Color', 'Turf Color', 'Turf Supplier', 'Lights', 'A-Frames On Site', 'Steel Crates On Site', 'A-Frames Retrieved', 'Site location', 'Client Name', 'Partner', 'Parent Venue / Complex', and any date/year strings).
 2. If 'Total Courts' is specified on a site record, report both the site record count and the sum of courts.
 3. Never hallucinate numbers or records. If a specific year (like 2027 or 2024) does not appear on any record, list what deposit statuses or installation years ARE currently documented in the ledger so the user has full clarity.
 4. Format concisely for WhatsApp with *bold* highlights and bullet points.
 
-AIRTABLE SITES (${fullSites.length} records):
+AIRTABLE CUSTOMER SITES (${fullSites.length} records):
 ${JSON.stringify(fullSites)}
 
 OPEN DAILY ASSIGNMENTS / TICKETS (${fullAssignments.length} records):
@@ -1732,7 +1813,7 @@ async function fetchDadJoke() {
 }
 
 async function evaluateWeatherTripwires(lat, lon, siteRecord = null) {
-  // Indoor Site Weather Guard: skip outdoor holds for indoor courts
+  // Indoor Site Weather Guard: skip outdoor holds for indoor courts (checks Model Type, Foundation Type, etc.)
   if (siteRecord && whatsapp && typeof whatsapp.isIndoorSite === 'function' && whatsapp.isIndoorSite(siteRecord)) {
     return { safe: true, telemetry: null, warnings: [], indoorBypass: true };
   }
@@ -1950,8 +2031,9 @@ async function handleInternalEmailRouting(emailPayload) {
   const fromAddr = String(emailPayload.from || '').trim();
   const subjectLine = String(emailPayload.subject || 'Inbound Commercial Inquiry').trim();
   const cleanText = String(emailPayload.text || '').replace(/<[^>]*>?/gm, '').trim();
+  const htmlText = String(emailPayload.html || '').trim();
 
-  if (cleanText.length < 5 || cleanText === '{}') return;
+  if (cleanText.length < 5 && htmlText.length < 5) return;
 
   const emailMatch = fromAddr.match(/([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/i);
   if (emailMatch && emailMatch[1]) {
@@ -1972,12 +2054,12 @@ async function handleInternalEmailRouting(emailPayload) {
       cc: emailPayload.cc || '',
       subject: subjectLine,
       text: cleanText,
-      html: emailPayload.html || ''
+      html: htmlText
     }, getCachedContacts);
   }
 }
 
-// V6.1.3: Delegated Gmail Poller with Startup Scope Diagnostic (loud 403 / verified logging)
+// Delegated Gmail Poller with Startup Scope Diagnostic (loud 403 / verified logging)
 async function pollUnreadInboundEmails() {
   if (gmail && typeof gmail.pollUnreadInboundEmails === 'function') {
     if (!globalThis.__GMAIL_DIAGNOSTIC_RAN__ && typeof gmail.verifyGmailConnection === 'function') {
@@ -2098,8 +2180,14 @@ async function dispatchExecutiveNewsletter() {
   const sites = await getCachedSites(true);
   const assignments = await getCachedOpenAssignments(true);
 
-  const activeBuilds = sites.filter(s => s.fields['Workflow Mode'] === 'INSTALLATION').length;
-  const nominalMaintenance = sites.filter(s => s.fields['Workflow Mode'] === 'MAINTENANCE' && s.fields['Site Status'] !== 'WINTERIZED_CLOSED').length;
+  const customerSites = sites.filter(s => !isExecutiveOrOperationalSite(s));
+  const activeBuilds = customerSites.filter(s => s.fields['Workflow Mode'] === 'INSTALLATION').length;
+  const nominalMaintenance = customerSites.filter(s => s.fields['Workflow Mode'] === 'MAINTENANCE' && s.fields['Site Status'] !== 'WINTERIZED_CLOSED').length;
+  const forgottenReturnables = customerSites.filter(s => {
+    const f = s.fields || {};
+    const hasItems = String(f['A-Frames On Site'] || '').toLowerCase() === 'yes' || String(f['Steel Crates On Site'] || '').toLowerCase() === 'yes';
+    return hasItems && (f['Workflow Mode'] === 'MAINTENANCE' || f['Site Status'] === 'OPEN_FOR_PLAY');
+  }).length;
   const openTickets = assignments.length;
   let darkMatterContent = '• No actionable field intelligence signals detected this week.';
 
@@ -2153,12 +2241,16 @@ Only report categories with actual evidence. Be concise. No preamble.`;
     }
   }
 
+  const returnablesLine = forgottenReturnables > 0
+    ? `\n🚨 Completed Courts Awaiting A-Frame/Crate Pickup: ${forgottenReturnables}`
+    : '';
+
   const msg = `📊 *TITAN OS | WEEKLY EXECUTIVE BRIEFING*\n` +
               `━━━━━━━━━━━━━━━━━━━━\n` +
               `*FLEET CAPACITY*\n` +
               `🏗️ Active Installs Underway: ${activeBuilds}\n` +
               `🎾 Maintained VIP Assets: ${nominalMaintenance}\n` +
-              `🛠️ Open Fleet Work Orders: ${openTickets}\n` +
+              `🛠️ Open Fleet Work Orders: ${openTickets}${returnablesLine}\n` +
               `━━━━━━━━━━━━━━━━━━━━\n` +
               `🌑 *FIELD INTELLIGENCE SIGNAL (7-Day Exhaust)*\n` +
               `${darkMatterContent}\n\n` +
@@ -2326,6 +2418,68 @@ async function handleMaintenanceTicketCreation(config, triage, rawText, allSites
   }
 }
 
+// Helper: Returnables Pickup Handler ("Be Water" A-Frames & Steel Crates)
+async function handleReturnablesPickupFlow(triage, rawText, allSites, activeBoundSite, lookupMaps, callerIdentity, dispatchTarget, dM) {
+  try {
+    const explicitSiteHint = triage?.referenced_site_name && !/^(none|null|n\/a|unknown)$/i.test(String(triage.referenced_site_name).trim())
+      ? String(triage.referenced_site_name).trim()
+      : null;
+
+    const targetSite = explicitSiteHint
+      ? findMatchingSite(allSites, explicitSiteHint, activeBoundSite, lookupMaps)
+      : activeBoundSite;
+
+    if (!targetSite) {
+      return await dM(
+        dispatchTarget,
+        `📍 *SITE REQUIRED FOR PICKUP*\nDrop a WhatsApp Location Pin at the court or specify the court name (e.g., *"Picked up A-frame and crates from Courtside 1"*).`
+      );
+    }
+
+    const siteName = getSiteDisplayName(targetSite);
+    let ok = false;
+
+    if (whatsapp && typeof whatsapp.executeReturnablesPickup === 'function') {
+      ok = await whatsapp.executeReturnablesPickup(CONFIG, targetSite, callerIdentity.name, rawText, airtableWriteWithAutoDrop);
+    } else {
+      const lower = String(rawText || '').toLowerCase();
+      const onlyAFrame = /a[-\s]?frame/i.test(lower) && !/crate/i.test(lower);
+      const onlyCrates = /crate/i.test(lower) && !/a[-\s]?frame/i.test(lower);
+      const patch = {
+        'Last Note': `[RETURNABLES PICKUP] ${callerIdentity.name} retrieved ${onlyAFrame ? 'A-Frame' : (onlyCrates ? 'Steel Crates' : 'A-Frame & Steel Crates')} on ${new Date().toLocaleDateString('en-CA')}.`
+      };
+      if (!onlyCrates) {
+        patch['A-Frames On Site'] = 'No';
+        patch['A-Frames Retrieved'] = true;
+      }
+      if (!onlyAFrame) {
+        patch['Steel Crates On Site'] = 'No';
+      }
+      const res = await airtableWriteWithAutoDrop('Sites', patch, targetSite.id);
+      ok = Boolean(res?.success);
+    }
+
+    await getCachedSites(true);
+
+    if (ok) {
+      return await dM(
+        dispatchTarget,
+        `🏗️ *TITAN OS | RETURNABLES CLEARED*\n` +
+        `──────────────────────────────\n` +
+        `🏟️ *Court:* ${siteName}\n` +
+        `👤 *Operative:* ${callerIdentity.name}\n` +
+        `📦 *Status:* Cleared from site (Returned to Factory)\n` +
+        `──────────────────────────────\n` +
+        `✅ Master court ledger & map pins updated.`
+      );
+    }
+    return await dM(dispatchTarget, `⚠️ Could not update returnables status on *${siteName}*.`);
+  } catch (err) {
+    console.error('[Returnables Pickup Flow Error]:', err.message);
+    return await dM(dispatchTarget, `⚠️ Returnables update error: ${err.message}`);
+  }
+}
+
 // Single-Threaded Atomic Deduplication Flow
 app.post('/webhook', async (req, res) => {
   res.sendStatus(200);
@@ -2409,7 +2563,7 @@ app.post('/webhook', async (req, res) => {
 
     if (!site && allSites.length > 0) {
       site = allSites.find(s => {
-        const gid = String(s.fields['WhatsApp Group ID'] || s.fields['Client Whatsapp Group ID'] || '').trim();
+        const gid = String(s.fields['WhatsApp Group ID'] || s.fields['Client Whatsapp Group ID'] || s.fields['Client WhatsApp Group ID'] || '').trim();
         return gid && (gid === dispatchTarget || dispatchTarget.includes(gid));
       }) || null;
     }
@@ -2611,51 +2765,11 @@ app.post('/webhook', async (req, res) => {
       }
 
       if (interactiveButtonId.startsWith('BIND_SITE_')) {
+        pendingCourtSelections.delete(speakerPhone);
         const selectedSiteId = interactiveButtonId.replace('BIND_SITE_', '');
         const selectedSite = allSites.find(s => s.id === selectedSiteId);
         if (selectedSite) {
-          const userLat = whatsapp.lastDroppedCoordinates?.get(speakerPhone)?.lat;
-          const userLon = whatsapp.lastDroppedCoordinates?.get(speakerPhone)?.lon;
-
-          let dist = 0;
-          if (userLat && userLon) {
-            try {
-              const coords = await whatsapp.resolveCoordinates(CONFIG, memoryCache, selectedSite, airtableWriteWithAutoDrop);
-              if (coords) {
-                dist = whatsapp.haversineDistanceKm(userLat, userLon, coords.lat, coords.lon) * 1000;
-              }
-            } catch (geocodingBindingErr) {
-              console.warn(`[Geocoding Error] Failed to resolve coordinates for binding: ${geocodingBindingErr.message}`);
-            }
-          }
-
-          let weatherStr = '';
-          if (userLat && userLon) {
-            try {
-              const weatherCheck = await evaluateWeatherTripwires(userLat, userLon, selectedSite);
-              if (weatherCheck.indoorBypass) {
-                weatherStr = '';
-              } else if (!weatherCheck.safe) {
-                weatherStr = `⚠️ *WEATHER HOLD*\n${weatherCheck.warnings.join('\n')}`;
-              } else if (weatherCheck.telemetry) {
-                weatherStr = `🟢 *Conditions Clear:* Wind (${weatherCheck.telemetry.wind_gusts_10m} mph), Temp (${weatherCheck.telemetry.temperature_2m}°C).`;
-              }
-            } catch (wError) {
-              console.warn(`[Meteorology Error] Failed to evaluate weather during binding: ${wError.message}`);
-            }
-          }
-
-          try {
-            hydrateUserSiteMap(speakerPhone, selectedSite.id);
-            if (selectedSite.fields) {
-              selectedSite.fields['Last Note'] = `[SITE BOUND] ${callerIdentity.name} checked in (${Math.round(dist)}m from court).`;
-              selectedSite.fields['Last Report Time'] = new Date().toISOString();
-            }
-            await whatsapp.bindSiteContext(CONFIG, selectedSite, worker, callerIdentity, dispatchTarget, speakerPhone, dist, userLat, userLon, airtableWriteWithAutoDrop, fetchDadJoke, weatherStr);
-            await replayPendingUnboundMediaBatch(speakerPhone, selectedSite, dispatchTarget);
-          } catch (e) {
-            console.error('[Context Binding Error]:', e.message);
-          }
+          await completeSiteBindingFlow(selectedSite, worker, callerIdentity, dispatchTarget, speakerPhone);
         }
         return;
       }
@@ -2810,7 +2924,7 @@ app.post('/webhook', async (req, res) => {
     }
 
     // ------------------------------------------------------------------
-    // ROUTE B: WHATSAPP LOCATION PIN CHECK-IN
+    // ROUTE B: WHATSAPP LOCATION PIN CHECK-IN (SUPPORTS >3 MULTI-COURT VENUES)
     // ------------------------------------------------------------------
     if (message.type === 'location') {
       console.log(`[Location Triage] Received pin from ${speakerPhone} in thread ${dispatchTarget}. Triggering reaction...`);
@@ -2837,6 +2951,7 @@ app.post('/webhook', async (req, res) => {
         const nearby = [];
 
         for (const s of currentSites) {
+          if (isExecutiveOrOperationalSite(s)) continue;
           try {
             const coords = await whatsapp.resolveCoordinates(CONFIG, memoryCache, s, airtableWriteWithAutoDrop);
             if (coords) {
@@ -2852,47 +2967,40 @@ app.post('/webhook', async (req, res) => {
 
         if (nearby.length === 1) {
           console.log(`[Location Triage] Single site found (${getSiteDisplayName(nearby[0].site)}). Binding context.`);
-
-          let weatherStr = '';
-          try {
-            const weatherCheck = await evaluateWeatherTripwires(userLat, userLon, nearby[0].site);
-            if (weatherCheck.indoorBypass) {
-              weatherStr = '';
-            } else if (!weatherCheck.safe) {
-              weatherStr = `⚠️ *WEATHER HOLD*\n${weatherCheck.warnings.join('\n')}\n_Certain physical workflows may be suspended._`;
-            } else if (weatherCheck.telemetry) {
-              weatherStr = `🟢 *Conditions Clear:* Wind (${weatherCheck.telemetry.wind_gusts_10m} mph), Temp (${weatherCheck.telemetry.temperature_2m}°C).`;
-            }
-          } catch (weatherError) {
-            console.warn(`[Meteorology Error] Failed to evaluate weather for ${speakerPhone}:`, weatherError.message);
-          }
-
-          try {
-            hydrateUserSiteMap(speakerPhone, nearby[0].site.id);
-            if (nearby[0].site.fields) {
-              nearby[0].site.fields['Last Note'] = `[SITE BOUND] ${callerIdentity.name} checked in (${Math.round(nearby[0].distance)}m from court).`;
-              nearby[0].site.fields['Last Report Time'] = new Date().toISOString();
-            }
-            await whatsapp.bindSiteContext(CONFIG, nearby[0].site, worker, callerIdentity, dispatchTarget, speakerPhone, nearby[0].distance, userLat, userLon, airtableWriteWithAutoDrop, fetchDadJoke, weatherStr);
-            await replayPendingUnboundMediaBatch(speakerPhone, nearby[0].site, dispatchTarget);
-          } catch (e) {
-            console.error('[Context Binding Error]:', e.message);
-          }
+          pendingCourtSelections.delete(speakerPhone);
+          await completeSiteBindingFlow(nearby[0].site, worker, callerIdentity, dispatchTarget, speakerPhone);
         } else if (nearby.length > 1) {
-          console.log(`[Location Triage] Multiple sites found. Dispatching selector buttons.`);
-
-          const buttons = nearby.slice(0, 3).map((n) => {
-            let safeTitle = getSiteDisplayName(n.site).trim();
-            if (safeTitle.length > 20) {
-              safeTitle = safeTitle.substring(0, 20).trim();
-            }
-            return {
-              id: `BIND_SITE_${n.site.id}`,
-              title: safeTitle
-            };
+          const candidateRecords = nearby.map(n => {
+            n.site.distanceMeters = n.distance;
+            return n.site;
+          });
+          pendingCourtSelections.set(speakerPhone, {
+            candidates: candidateRecords,
+            timestamp: Date.now()
           });
 
-          await whatsapp.sendWhatsAppButtons(CONFIG, dispatchTarget, `📍 Multiple courts detected within 800m. Please select your active zone:`, buttons);
+          if (nearby.length <= 3) {
+            console.log(`[Location Triage] ${nearby.length} sites found within 800m. Dispatching interactive buttons.`);
+            const buttons = nearby.map((n) => {
+              let safeTitle = getSiteDisplayName(n.site).trim();
+              if (safeTitle.length > 20) {
+                safeTitle = safeTitle.substring(0, 20).trim();
+              }
+              return {
+                id: `BIND_SITE_${n.site.id}`,
+                title: safeTitle
+              };
+            });
+            await whatsapp.sendWhatsAppButtons(CONFIG, dispatchTarget, `📍 Multiple courts detected within 800m. Please select your active zone:`, buttons);
+          } else {
+            // >3 courts at one venue (e.g., Court X 1-10 or T10): Meta caps interactive buttons at 3, so send full numbered list
+            console.log(`[Location Triage] ${nearby.length} sites found within 800m (>3 Meta button cap). Dispatching numbered prompt.`);
+            const multiPrompt = whatsapp.buildMultiCourtPrompt
+              ? whatsapp.buildMultiCourtPrompt(candidateRecords, 800)
+              : `📍 Multiple courts found within 800m. Reply with the court number or exact name:\n` +
+                candidateRecords.map((s, idx) => `${idx + 1}. ${getSiteDisplayName(s)} (${Math.round(s.distanceMeters || 0)}m)`).join('\n');
+            await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, multiPrompt);
+          }
         } else {
           console.log(`[Site Engine] Unmapped location pin dropped at (${userLat.toFixed(5)}, ${userLon.toFixed(5)}) by ${speakerPhone}`);
 
@@ -2908,7 +3016,7 @@ app.post('/webhook', async (req, res) => {
             `No Bounce Padel courts were located within 800m.\n\n` +
             `Would you like to register this as a *NEW SITE*?\n\n` +
             `Reply with the site name:\n` +
-            `👉 *CREATE SITE: [Site Name]*\n` +
+            `*CREATE SITE: [Site Name]*\n` +
             `_(e.g., CREATE SITE: RCOR Court 1)_`;
 
           await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, promptMsg);
@@ -3198,7 +3306,7 @@ app.post('/webhook', async (req, res) => {
           return;
         }
 
-        const registeredSiteNames = allSites.map(s => getSiteDisplayName(s)).filter(Boolean);
+        const registeredSiteNames = allSites.filter(s => !isExecutiveOrOperationalSite(s)).map(s => getSiteDisplayName(s)).filter(Boolean);
         const boundSiteId = recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget);
         const activeBoundSite = boundSiteId ? allSites.find(s => s.id === boundSiteId) : site;
 
@@ -3236,7 +3344,23 @@ app.post('/webhook', async (req, res) => {
             }
           }
 
-          // V6.1.3: Context-Aware Zero-Swarm Maintenance Ticket Creation (Idempotent + On-Site Auto-Start)
+          // Autonomous Returnables ("Where are my A-frames?" & "Picked up A-frames and crates")
+          if (spokenTriage.intent === 'RETURNABLES_QUERY' || spokenTriage.structured_payload?.returnables_lookup === true) {
+            const freshSites = await getCachedSites(true);
+            return await dM(dispatchTarget, whatsapp.buildReturnablesTrackerCard(freshSites));
+          }
+
+          if (
+            spokenTriage.intent === 'RETURNABLES_PICKUP' ||
+            (
+              /\b(pick(?:ed|ing)?\s+up|retriev(?:ed|ing)|grab(?:bed|bing)?|taking\s+back|clearing)\b/i.test(transcriptLower) &&
+              /\b(a[-\s]?frames?|crates?)\b/i.test(transcriptLower)
+            )
+          ) {
+            return await handleReturnablesPickupFlow(spokenTriage, transcript, allSites, activeBoundSite, lookupMaps, callerIdentity, dispatchTarget, dM);
+          }
+
+          // Context-Aware Zero-Swarm Maintenance Ticket Creation (Idempotent + On-Site Auto-Start)
           if (spokenTriage.intent === 'CREATE_MAINTENANCE_TICKET') {
             return await handleMaintenanceTicketCreation(CONFIG, spokenTriage, transcript, allSites, activeBoundSite, lookupMaps, callerIdentity, worker, speakerPhone, dispatchTarget, dM);
           }
@@ -3420,7 +3544,7 @@ app.post('/webhook', async (req, res) => {
                 satUrl = `https://www.google.com/maps/@?api=1&map_action=map&center=${coords.lat},${coords.lon}&zoom=19&basemap=satellite`;
                 locDisp = `🌐 *Coordinates:* \`${Number(coords.lat).toFixed(5)}, ${Number(coords.lon).toFixed(5)}\``;
               } else {
-                const rawLoc = activeTargetSite.fields['Site Location'] || activeTargetSite.fields['Site location'] || activeTargetSite.fields['Address'];
+                const rawLoc = activeTargetSite.fields['Site location'] || activeTargetSite.fields['Site Location'] || activeTargetSite.fields['Address'];
                 if (rawLoc) {
                   mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(rawLoc)}`;
                   satUrl = `_Satellite view unavailable for text addresses._`;
@@ -3443,8 +3567,8 @@ app.post('/webhook', async (req, res) => {
           }
 
           // DYNAMIC SITE UPDATE OR QUESTION FOR SPOKEN MEMOS
-          const isFleetAnalytical = /\b(how many|count|total|list all|which sites|which courts|2024|2025|2026|2027|deposits?)\b/i.test(transcriptLower);
-          if (isFleetAnalytical) {
+          const isFleetAnalytical = /\b(how many|count|total|list all|which sites|which courts|2024|2025|2026|2027|deposits?|a[-\s]?frames?)\b/i.test(transcriptLower);
+          if (isFleetAnalytical && spokenTriage?.intent !== 'DYNAMIC_SITE_UPDATE') {
             return await executeLedgerQuery(CONFIG, transcript, dispatchTarget);
           }
 
@@ -3462,15 +3586,20 @@ app.post('/webhook', async (req, res) => {
               const protectedColumns = [
                 'Current Gate', 'Gate Number', 'Current Gate Rank', 'Completion %',
                 'Workflow Mode', 'Site Mode', 'Site Status', 'Deposit Status',
-                'WhatsApp Group ID', 'Client Whatsapp Group ID', 'Subscribed Phones',
+                'WhatsApp Group ID', 'Client Whatsapp Group ID', 'Client WhatsApp Group ID', 'Subscribed Phones',
                 'Last Note', 'Last Intent', 'Last Report Time', 'Worker', 'Assigned Workers',
                 'Assignment ID', 'Daily Assignments', 'Open Tickets', 'Site Record ID',
-                'Current Task ID', 'Current Pulse Report ID', 'Site Location', 'Map Cache',
+                'Current Task ID', 'Current Pulse Report ID', 'Site location', 'Site Location', 'Map Cache',
                 'Cleared Milestones', 'Verified Milestones', 'Milestone Timestamps',
                 'Milestone Timestamps JSON', 'Reports 2', 'Reports 2 (2)', 'Inbound Messages 2',
                 'Technical Docs', 'Latest Video Link', 'ToolKit URL', 'Finance & AR'
               ];
-              const knownColumns = new Set(['Maintenance Subscribers']);
+              const knownColumns = new Set([
+                'Maintenance Subscribers',
+                'A-Frames On Site',
+                'Steel Crates On Site',
+                'A-Frames Retrieved'
+              ]);
               allSites.forEach(s => {
                 if (s.fields) {
                   Object.keys(s.fields).forEach(k => {
@@ -3481,56 +3610,65 @@ app.post('/webhook', async (req, res) => {
                 }
               });
 
-              const extractionPrompt = `You are an AI extracting database patches for the 'Sites' table.
+              const preExtracted = (spokenTriage.structured_payload && Object.keys(spokenTriage.structured_payload).length > 0 && !spokenTriage.structured_payload.item)
+                ? spokenTriage.structured_payload
+                : null;
+
+              let parsed = preExtracted;
+              if (!parsed) {
+                const extractionPrompt = `You are an AI extracting database patches for the 'Sites' table.
 Transcript: "${transcript}"
 Known Airtable Columns: ${JSON.stringify(Array.from(knownColumns))}
 
 Extract any fields the user wants updated. Match extracted keys EXACTLY to the 'Known Airtable Columns' above.
 DO NOT hallucinate or extract financial status, milestones, or system configuration columns.
-Format Single Select dropdowns in Title Case (e.g. "Green", "Mondo", "Yes").
+Format Single Select dropdowns in Title Case (e.g. "Green", "Mondo", "Yes", "No").
 Format Checkboxes as strictly boolean true or false.
 Return ONLY valid JSON mapping exact field names to values.
 Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
 
-              const geminiRes = await fetchWithExponentialBackoff(`${CONFIG.gemini.endpoint}?key=${CONFIG.gemini.apiKey}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  contents: [{ role: 'user', parts: [{ text: extractionPrompt }] }],
-                  generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }
-                })
-              }, 2);
+                const geminiRes = await fetchWithExponentialBackoff(`${CONFIG.gemini.endpoint}?key=${CONFIG.gemini.apiKey}`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    contents: [{ role: 'user', parts: [{ text: extractionPrompt }] }],
+                    generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }
+                  })
+                }, 2);
 
-              if (geminiRes && geminiRes.ok) {
-                const data = await geminiRes.json();
-                const rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text;
-                if (rawJson) {
-                  const cleanJson = rawJson.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
-                  const parsed = JSON.parse(cleanJson);
-                  const normalized = whatsapp.normalizeSitePayload ? whatsapp.normalizeSitePayload(parsed, activeTargetSite) : parsed;
-
-                  const englishTranscript = await translateTextToEnglish(transcript);
-                  const payload = { 'Last Note': `[VOICE UPDATE] ${callerIdentity.name}: "${englishTranscript}"`, 'Last Intent': 'DYNAMIC_SITE_UPDATE' };
-                  for (const [key, value] of Object.entries(normalized)) {
-                    if (!protectedColumns.includes(key) && !/^(Summary|Headline|Title)\s*\(/i.test(key)) {
-                      payload[key] = value;
-                    }
+                if (geminiRes && geminiRes.ok) {
+                  const data = await geminiRes.json();
+                  const rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text;
+                  if (rawJson) {
+                    const cleanJson = rawJson.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+                    parsed = JSON.parse(cleanJson);
                   }
-
-                  const writeResult = await airtableWriteWithAutoDrop('Sites', payload, activeTargetSite.id);
-                  await getCachedSites(true);
-                  if (metrics && metrics.incrementMetric) metrics.incrementMetric('sites_updated');
-
-                  if (writeResult && writeResult.success) {
-                    const writtenKeys = Object.keys(writeResult.writtenFields).filter(k => k !== 'Last Note' && k !== 'Last Intent');
-                    if (writtenKeys.length > 0) {
-                      const writtenSummary = writtenKeys.map(k => `${k}: *${writeResult.writtenFields[k]}*`).join('\n• ');
-                      return await dM(dispatchTarget, `✅ Logged to the *${getSiteDisplayName(activeTargetSite)}* ledger.\n\n*Successfully Updated:*\n• ${writtenSummary}`);
-                    }
-                    return await dM(dispatchTarget, `⚠️ Logged to the *${getSiteDisplayName(activeTargetSite)}* ledger, but Airtable rejected the specific column updates (Schema mismatch).`);
-                  }
-                  return await dM(dispatchTarget, `❌ Failed to update the *${getSiteDisplayName(activeTargetSite)}* ledger.`);
                 }
+              }
+
+              if (parsed) {
+                const normalized = whatsapp.normalizeSitePayload ? whatsapp.normalizeSitePayload(parsed, activeTargetSite) : parsed;
+                const englishTranscript = await translateTextToEnglish(transcript);
+                const payload = { 'Last Note': `[VOICE UPDATE] ${callerIdentity.name}: "${englishTranscript}"`, 'Last Intent': 'DYNAMIC_SITE_UPDATE' };
+                for (const [key, value] of Object.entries(normalized)) {
+                  if (!protectedColumns.includes(key) && !/^(Summary|Headline|Title)\s*\(/i.test(key)) {
+                    payload[key] = value;
+                  }
+                }
+
+                const writeResult = await airtableWriteWithAutoDrop('Sites', payload, activeTargetSite.id);
+                await getCachedSites(true);
+                if (metrics && metrics.incrementMetric) metrics.incrementMetric('sites_updated');
+
+                if (writeResult && writeResult.success) {
+                  const writtenKeys = Object.keys(writeResult.writtenFields).filter(k => k !== 'Last Note' && k !== 'Last Intent');
+                  if (writtenKeys.length > 0) {
+                    const writtenSummary = writtenKeys.map(k => `${k}: *${writeResult.writtenFields[k]}*`).join('\n• ');
+                    return await dM(dispatchTarget, `✅ Logged to the *${getSiteDisplayName(activeTargetSite)}* ledger.\n\n*Successfully Updated:*\n• ${writtenSummary}`);
+                  }
+                  return await dM(dispatchTarget, `⚠️ Logged to the *${getSiteDisplayName(activeTargetSite)}* ledger, but Airtable rejected the specific column updates (Schema mismatch).`);
+                }
+                return await dM(dispatchTarget, `❌ Failed to update the *${getSiteDisplayName(activeTargetSite)}* ledger.`);
               }
             } catch (e) {
               console.error('[Dynamic Extraction Failure]', e.message);
@@ -3546,7 +3684,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
           }
 
           if (transcript) {
-            return await dM(dispatchTarget, `🎙️ *Heard:* "${transcript}"\n\nReply with a specific court name, \`/help\` for commands, or ask any question about your sites, AR, inventory, or blueprints.`);
+            return await dM(dispatchTarget, `🎙️ *Heard:* "${transcript}"\n\nReply with a specific court name, \`/help\` for commands, or ask any question about your sites, AR, inventory, returnables, or blueprints.`);
           }
         }
       }
@@ -3562,6 +3700,21 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
       const lTxt = txt.toLowerCase();
 
       console.log(`[Text Engine] Parsing payload: "${txt}" from ${dispatchTarget} (Caller: ${callerIdentity.name}, Roles: [${userRoles.join(', ')}])`);
+
+      // Pending Multi-Court Disambiguation Reply Interceptor (e.g., "4" or "Court X 4")
+      if (!interactiveButtonId && pendingCourtSelections.has(speakerPhone)) {
+        const pendingSel = pendingCourtSelections.get(speakerPhone);
+        if (Date.now() - pendingSel.timestamp <= MULTI_COURT_SELECT_TTL_MS && whatsapp.resolveCourtSelection) {
+          const chosenSite = whatsapp.resolveCourtSelection(txt, pendingSel.candidates);
+          if (chosenSite) {
+            pendingCourtSelections.delete(speakerPhone);
+            await completeSiteBindingFlow(chosenSite, worker, callerIdentity, dispatchTarget, speakerPhone);
+            return;
+          }
+        } else {
+          pendingCourtSelections.delete(speakerPhone);
+        }
+      }
 
       // Manual RAM Cache Buster
       if (lTxt === '/refresh') {
@@ -3583,6 +3736,14 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
           return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `✅ *Titan OS RAM Hydrated.*\nSites (${memoryCache.sites?.length || 0}), Workers (${memoryCache.workers?.length || 0}), Contacts (${memoryCache.contacts?.length || 0}), Inventory, Assignments, and QBO tokens refreshed.`);
         } catch (e) {
           return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Failed to rebuild cache: ${e.message}`);
+        }
+      }
+
+      // Direct /returnables, /aframes, /crates Slash Commands
+      if (lTxt === '/returnables' || lTxt === '/aframes' || lTxt === '/crates') {
+        const freshSites = await getCachedSites(true);
+        if (whatsapp.buildReturnablesTrackerCard) {
+          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, whatsapp.buildReturnablesTrackerCard(freshSites));
         }
       }
 
@@ -3669,8 +3830,8 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
                          `• Voice: "Create a maintenance ticket at T10 Court 4 for Wednesday for glass replacement"\n\n` +
                          `*🏟️ Court Specs & Airtable Analytics*\n` +
                          `• "What court configuration does Weiss have?"\n` +
-                         `• "Does Rosenberg's court have lights?"\n` +
-                         `• "How many courts do we have deposits on for 2027?"\n\n` +
+                         `• "Where are my A-frames?" or \`/returnables\`\n` +
+                         `• "Picked up A-frames and crates, heading to factory"\n\n` +
                          `*🚚 Navigation, Oracle & Telemetry*\n` +
                          `• \`/map [Site]\` or "Directions to Rosenberg"\n` +
                          `• \`/docs\` or ask any engineering/blueprint question\n` +
@@ -3703,7 +3864,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
             satUrl = `https://www.google.com/maps/@?api=1&map_action=map&center=${coords.lat},${coords.lon}&zoom=19&basemap=satellite`;
             locDisp = `🌐 *Coordinates:* \`${Number(coords.lat).toFixed(5)}, ${Number(coords.lon).toFixed(5)}\``;
           } else {
-            const rawLoc = targetSite.fields['Site Location'] || targetSite.fields['Site location'] || targetSite.fields['Address'];
+            const rawLoc = targetSite.fields['Site location'] || targetSite.fields['Site Location'] || targetSite.fields['Address'];
             if (rawLoc) {
               mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(rawLoc)}`;
               satUrl = `_Satellite view unavailable for text addresses._`;
@@ -3755,11 +3916,13 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         }
 
         const primaryField = airtableSchemaCache.sitesPrimaryField || 'Site Name';
+        const locationColName = (airtableSchemaCache.sitesFields || []).find(k => k.toLowerCase() === 'site location') || 'Site location';
+
         const newRecord = await airtableWriteWithAutoDrop('Sites', {
           [primaryField]: siteName,
           'Workflow Mode': 'INSTALLATION',
           'Site Status': 'ACTIVE',
-          'Site Location': `${pendingGeo.lat.toFixed(6)}, ${pendingGeo.lon.toFixed(6)}`
+          [locationColName]: `${pendingGeo.lat.toFixed(6)}, ${pendingGeo.lon.toFixed(6)}`
         });
 
         if (newRecord?.success) {
@@ -3770,8 +3933,14 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         return;
       }
 
+      // Fast deterministic text check for A-Frames & Steel Crates before LLM call
+      if (/\b(where\s+are\s+(?:my|our|the)\s+(?:a[-\s]?frames?|crates?)|which\s+(?:courts?|sites?)\s+have\s+(?:a[-\s]?frames?|crates?))\b/i.test(lTxt) && whatsapp.buildReturnablesTrackerCard) {
+        const freshSites = await getCachedSites(true);
+        return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, whatsapp.buildReturnablesTrackerCard(freshSites));
+      }
+
       // Symmetric Text & Voice NLP Triage
-      const registeredSiteNames = allSites.map(s => getSiteDisplayName(s)).filter(Boolean);
+      const registeredSiteNames = allSites.filter(s => !isExecutiveOrOperationalSite(s)).map(s => getSiteDisplayName(s)).filter(Boolean);
       const boundSiteId = recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget);
       const boundSite = boundSiteId ? allSites.find(s => s.id === boundSiteId) : site;
 
@@ -3780,7 +3949,23 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
       const dB = (t, m, b) => whatsapp.sendWhatsAppButtons(CONFIG, t, m, b);
 
       if (triage) {
-        // V6.1.3: Context-Aware Zero-Swarm Maintenance Ticket Creation (Idempotent + On-Site Auto-Start)
+        // Autonomous Returnables ("Where are my A-frames?" & "Picked up A-frames and crates")
+        if (triage.intent === 'RETURNABLES_QUERY' || triage.structured_payload?.returnables_lookup === true) {
+          const freshSites = await getCachedSites(true);
+          return await dM(dispatchTarget, whatsapp.buildReturnablesTrackerCard(freshSites));
+        }
+
+        if (
+          triage.intent === 'RETURNABLES_PICKUP' ||
+          (
+            /\b(pick(?:ed|ing)?\s+up|retriev(?:ed|ing)|grab(?:bed|bing)?|taking\s+back|clearing)\b/i.test(lTxt) &&
+            /\b(a[-\s]?frames?|crates?)\b/i.test(lTxt)
+          )
+        ) {
+          return await handleReturnablesPickupFlow(triage, txt, allSites, boundSite, lookupMaps, callerIdentity, dispatchTarget, dM);
+        }
+
+        // Context-Aware Zero-Swarm Maintenance Ticket Creation (Idempotent + On-Site Auto-Start)
         if (triage.intent === 'CREATE_MAINTENANCE_TICKET') {
           return await handleMaintenanceTicketCreation(CONFIG, triage, txt, allSites, boundSite, lookupMaps, callerIdentity, worker, speakerPhone, dispatchTarget, dM);
         }
@@ -3965,7 +4150,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
               satUrl = `https://www.google.com/maps/@?api=1&map_action=map&center=${coords.lat},${coords.lon}&zoom=19&basemap=satellite`;
               locDisp = `🌐 *Coordinates:* \`${Number(coords.lat).toFixed(5)}, ${Number(coords.lon).toFixed(5)}\``;
             } else {
-              const rawLoc = activeTargetSite.fields['Site Location'] || activeTargetSite.fields['Site location'] || activeTargetSite.fields['Address'];
+              const rawLoc = activeTargetSite.fields['Site location'] || activeTargetSite.fields['Site Location'] || activeTargetSite.fields['Address'];
               if (rawLoc) {
                 mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(rawLoc)}`;
                 satUrl = `_Satellite view unavailable for text addresses._`;
@@ -3988,8 +4173,8 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         }
 
         // Fallback Site Update or Question Triage
-        const isFleetAnalytical = /\b(how many|count|total|list all|which sites|which courts|2024|2025|2026|2027|deposits?)\b/i.test(lTxt);
-        if (isFleetAnalytical) {
+        const isFleetAnalytical = /\b(how many|count|total|list all|which sites|which courts|2024|2025|2026|2027|deposits?|a[-\s]?frames?)\b/i.test(lTxt);
+        if (isFleetAnalytical && triage?.intent !== 'DYNAMIC_SITE_UPDATE') {
           return await executeLedgerQuery(CONFIG, txt, dispatchTarget);
         }
 
@@ -4005,15 +4190,20 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
           const protectedColumns = [
             'Current Gate', 'Gate Number', 'Current Gate Rank', 'Completion %',
             'Workflow Mode', 'Site Mode', 'Site Status', 'Deposit Status',
-            'WhatsApp Group ID', 'Client Whatsapp Group ID', 'Subscribed Phones',
+            'WhatsApp Group ID', 'Client Whatsapp Group ID', 'Client WhatsApp Group ID', 'Subscribed Phones',
             'Last Note', 'Last Intent', 'Last Report Time', 'Worker', 'Assigned Workers',
             'Assignment ID', 'Daily Assignments', 'Open Tickets', 'Site Record ID',
-            'Current Task ID', 'Current Pulse Report ID', 'Site Location', 'Map Cache',
+            'Current Task ID', 'Current Pulse Report ID', 'Site location', 'Site Location', 'Map Cache',
             'Cleared Milestones', 'Verified Milestones', 'Milestone Timestamps',
             'Milestone Timestamps JSON', 'Reports 2', 'Reports 2 (2)', 'Inbound Messages 2',
             'Technical Docs', 'Latest Video Link', 'ToolKit URL', 'Finance & AR'
           ];
-          const knownColumns = new Set(['Maintenance Subscribers']);
+          const knownColumns = new Set([
+            'Maintenance Subscribers',
+            'A-Frames On Site',
+            'Steel Crates On Site',
+            'A-Frames Retrieved'
+          ]);
           allSites.forEach(s => {
             if (s.fields) {
               Object.keys(s.fields).forEach(k => {
@@ -4024,45 +4214,54 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
             }
           });
 
-          const extractPrompt = `Extract key-value pairs for Airtable Sites table update:\n"${txt}"\nKnown Columns: ${JSON.stringify(Array.from(knownColumns))}\nReturn JSON strictly matching Known Columns.`;
-          const geminiRes = await fetchWithExponentialBackoff(`${CONFIG.gemini.endpoint}?key=${CONFIG.gemini.apiKey}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ role: 'user', parts: [{ text: extractPrompt }] }],
-              generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }
-            })
-          }, 2);
+          const preExtracted = (triage.structured_payload && Object.keys(triage.structured_payload).length > 0 && !triage.structured_payload.item)
+            ? triage.structured_payload
+            : null;
 
-          if (geminiRes && geminiRes.ok) {
-            const data = await geminiRes.json();
-            const rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (rawJson) {
-              const parsed = JSON.parse(rawJson.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
-              const normalized = whatsapp.normalizeSitePayload ? whatsapp.normalizeSitePayload(parsed, activeTargetSite) : parsed;
+          let parsed = preExtracted;
+          if (!parsed) {
+            const extractPrompt = `Extract key-value pairs for Airtable Sites table update:\n"${txt}"\nKnown Columns: ${JSON.stringify(Array.from(knownColumns))}\nFormat Single Select dropdowns in Title Case (e.g. "Yes", "No", "Blue") and Checkboxes as boolean true/false.\nReturn JSON strictly matching Known Columns.`;
+            const geminiRes = await fetchWithExponentialBackoff(`${CONFIG.gemini.endpoint}?key=${CONFIG.gemini.apiKey}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [{ role: 'user', parts: [{ text: extractPrompt }] }],
+                generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }
+              })
+            }, 2);
 
-              const englishTxt = await translateTextToEnglish(txt);
-              const payload = { 'Last Note': `[TEXT UPDATE] ${callerIdentity.name}: "${englishTxt}"`, 'Last Intent': 'DYNAMIC_SITE_UPDATE' };
-              for (const [key, value] of Object.entries(normalized)) {
-                if (!protectedColumns.includes(key) && !/^(Summary|Headline|Title)\s*\(/i.test(key)) {
-                  payload[key] = value;
-                }
+            if (geminiRes && geminiRes.ok) {
+              const data = await geminiRes.json();
+              const rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text;
+              if (rawJson) {
+                parsed = JSON.parse(rawJson.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
               }
-
-              const writeResult = await airtableWriteWithAutoDrop('Sites', payload, activeTargetSite.id);
-              await getCachedSites(true);
-              if (metrics && metrics.incrementMetric) metrics.incrementMetric('sites_updated');
-
-              if (writeResult && writeResult.success) {
-                const writtenKeys = Object.keys(writeResult.writtenFields).filter(k => k !== 'Last Note' && k !== 'Last Intent');
-                if (writtenKeys.length > 0) {
-                  const writtenSummary = writtenKeys.map(k => `${k}: *${writeResult.writtenFields[k]}*`).join('\n• ');
-                  return await dM(dispatchTarget, `✅ Logged to the *${getSiteDisplayName(activeTargetSite)}* ledger.\n\n*Successfully Updated:*\n• ${writtenSummary}`);
-                }
-                return await dM(dispatchTarget, `⚠️ Logged to the *${getSiteDisplayName(activeTargetSite)}* ledger, but Airtable rejected the specific column updates (Schema mismatch).`);
-              }
-              return await dM(dispatchTarget, `❌ Failed to update the *${getSiteDisplayName(activeTargetSite)}* ledger.`);
             }
+          }
+
+          if (parsed) {
+            const normalized = whatsapp.normalizeSitePayload ? whatsapp.normalizeSitePayload(parsed, activeTargetSite) : parsed;
+            const englishTxt = await translateTextToEnglish(txt);
+            const payload = { 'Last Note': `[TEXT UPDATE] ${callerIdentity.name}: "${englishTxt}"`, 'Last Intent': 'DYNAMIC_SITE_UPDATE' };
+            for (const [key, value] of Object.entries(normalized)) {
+              if (!protectedColumns.includes(key) && !/^(Summary|Headline|Title)\s*\(/i.test(key)) {
+                payload[key] = value;
+              }
+            }
+
+            const writeResult = await airtableWriteWithAutoDrop('Sites', payload, activeTargetSite.id);
+            await getCachedSites(true);
+            if (metrics && metrics.incrementMetric) metrics.incrementMetric('sites_updated');
+
+            if (writeResult && writeResult.success) {
+              const writtenKeys = Object.keys(writeResult.writtenFields).filter(k => k !== 'Last Note' && k !== 'Last Intent');
+              if (writtenKeys.length > 0) {
+                const writtenSummary = writtenKeys.map(k => `${k}: *${writeResult.writtenFields[k]}*`).join('\n• ');
+                return await dM(dispatchTarget, `✅ Logged to the *${getSiteDisplayName(activeTargetSite)}* ledger.\n\n*Successfully Updated:*\n• ${writtenSummary}`);
+              }
+              return await dM(dispatchTarget, `⚠️ Logged to the *${getSiteDisplayName(activeTargetSite)}* ledger, but Airtable rejected the specific column updates (Schema mismatch).`);
+            }
+            return await dM(dispatchTarget, `❌ Failed to update the *${getSiteDisplayName(activeTargetSite)}* ledger.`);
           }
         }
 
@@ -4140,7 +4339,7 @@ app.post('/api/telemetry/iot', async (req, res) => {
                         holds.join('\n') + `\n\n` +
                         `_Physical turf gluing & glass seating automatically suspended on this asset._`;
 
-      const groupTarget = site.fields['WhatsApp Group ID'] || site.fields['Client Whatsapp Group ID'] || CONFIG.meta.targetVerifiedPhone;
+      const groupTarget = site.fields['WhatsApp Group ID'] || site.fields['Client Whatsapp Group ID'] || site.fields['Client WhatsApp Group ID'] || CONFIG.meta.targetVerifiedPhone;
       await whatsapp.sendWhatsAppMessage(CONFIG, groupTarget, alertCard);
     }
   } catch (err) {
@@ -4162,13 +4361,14 @@ async function processInboundEmailWebhook(req, res) {
     let rawText = '';
     if (b.text || b.body_plain || b.content || b.message) {
       rawText = b.text || b.body_plain || b.content || b.message;
-    } else {
+    } else if (!b.html) {
       rawText = JSON.stringify(b);
     }
 
     const cleanText = typeof rawText === 'string' ? rawText.replace(/<[^>]*>?/gm, '').trim() : JSON.stringify(rawText);
+    const htmlBody = typeof b.html === 'string' ? b.html.trim() : '';
 
-    if (cleanText.length < 5 || cleanText === '{}') {
+    if ((cleanText.length < 5 || cleanText === '{}') && htmlBody.length < 5) {
       console.warn('[Email Ingress] Ignored malformed empty payload.');
       return;
     }
@@ -4181,7 +4381,7 @@ async function processInboundEmailWebhook(req, res) {
       cc: b.cc || '',
       subject: subjectLine,
       text: cleanText,
-      html: b.html || ''
+      html: htmlBody
     });
   } catch (err) {
     console.error('[Runtime Exception in Inbound Email Webhook]:', err.message);
@@ -4212,7 +4412,7 @@ app.post('/api/sync-oracle', async (req, res) => {
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'healthy',
-    version: '6.1.3',
+    version: '6.1.4',
     oracleDocsLoaded: getActiveOracleURIs().length,
     sitesCached: Array.isArray(memoryCache.sites) ? memoryCache.sites.length : 0,
     sitesTableResolved: airtableSchemaCache.sitesTable,
@@ -4263,7 +4463,7 @@ if (!globalThis.__TITAN_SERVER_INITIALIZED__) {
     : 'MISSING';
 
   console.log(`====================================================================`);
-  console.log(`🚀 TITAN OS V6.1.3 SINGLE-THREADED ORCHESTRATOR RUNNING`);
+  console.log(`🚀 TITAN OS V6.1.4 SINGLE-THREADED ORCHESTRATOR RUNNING`);
   console.log(`🔑 Airtable Auth: ${keyFingerprint} | Base: ${CONFIG.airtable.baseId}`);
   console.log(`====================================================================`);
 
