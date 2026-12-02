@@ -1,12 +1,12 @@
 /**
- * TITAN OS V6.1.4 — HEADLESS INVENTORY, FLEET EQUIPMENT & AUTONOMOUS BOM ENGINE
+ * TITAN OS V6.1.6 — HEADLESS INVENTORY, FLEET EQUIPMENT & AUTONOMOUS BOM ENGINE
  * Module: inventory.js
  * Purpose: Isolated RAM Cache-Aside for Inventory (172+ SKUs) & Equipment,
- *          Zero-Thinking Gemini 2.5 Pro SKU Matching (English, Swahili, Spanish,
- *          Punjabi, Hindi), Schema-Exact Airtable Writes (strictly protects
- *          read-only 'Available' formula column on Inventory), Linked-Record
- *          Equipment Relocation (Workers + Sites/Factory), and Idempotent
- *          Structural Gate BOM Depletion (Gates 2, 5, 7).
+ *          Pro->Flash Gemini 2.5 SKU Matching Cascade (English, Swahili,
+ *          Spanish, Punjabi, Hindi), Schema-Exact Airtable Writes (strictly
+ *          protects read-only 'Available' formula column on Inventory),
+ *          Linked-Record Equipment Relocation (Workers + Sites/Factory), and
+ *          Idempotent Structural Gate BOM Depletion (Gates 2, 5, 7).
  */
 
 const INVENTORY_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -24,7 +24,7 @@ const ramState = {
 };
 
 // ====================================================================
-// 0. DEFENSIVE NETWORK & GEMINI FAST-JSON HELPERS
+// 0. DEFENSIVE NETWORK & GEMINI PRO->FLASH FAST-JSON HELPERS
 // ====================================================================
 
 async function fetchWithRetry(url, options = {}, retries = 2, timeoutMs = 25000) {
@@ -50,53 +50,57 @@ async function fetchWithRetry(url, options = {}, retries = 2, timeoutMs = 25000)
 }
 
 async function callGeminiLogisticsJson(config, promptText) {
-  const url = `${config.gemini.endpoint}?key=${config.gemini.apiKey}`;
-  const fastPayload = {
+  const proUrl = `${config.gemini.endpoint}?key=${config.gemini.apiKey}`;
+  const flashUrl = `${String(config.gemini.endpoint || '').replace('gemini-2.5-pro', 'gemini-2.5-flash')}?key=${config.gemini.apiKey}`;
+  const payload = {
     contents: [{ role: 'user', parts: [{ text: promptText }] }],
     generationConfig: {
       temperature: 0.0,
-      responseMimeType: 'application/json',
-      thinkingConfig: { thinkingBudget: 0 }
+      responseMimeType: 'application/json'
     }
   };
 
-  let res = await fetchWithRetry(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(fastPayload)
-  }, 2, 25000);
+  const candidates = [
+    { label: 'gemini-2.5-pro', url: proUrl, timeoutMs: 35000 },
+    { label: 'gemini-2.5-flash', url: flashUrl, timeoutMs: 25000 }
+  ];
 
-  // Automatic fallback if endpoint rejects thinkingConfig
-  if (res && res.status === 400) {
-    const compatPayload = {
-      contents: [{ role: 'user', parts: [{ text: promptText }] }],
-      generationConfig: {
-        temperature: 0.0,
-        responseMimeType: 'application/json'
+  let lastErr = 'Network timeout';
+  for (const candidate of candidates) {
+    try {
+      const res = await fetchWithRetry(candidate.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      }, 0, candidate.timeoutMs);
+
+      if (!res || !res.ok) {
+        const errBody = res ? await res.text().catch(() => '') : 'Network timeout';
+        lastErr = `${candidate.label} HTTP ${res ? res.status : 'TIMEOUT'}: ${errBody.slice(0, 140)}`;
+        console.warn(`[Logistics Gemini] ${lastErr}`);
+        continue;
       }
-    };
-    res = await fetchWithRetry(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(compatPayload)
-    }, 1, 25000);
+
+      const data = await res.json();
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      if (!rawText) {
+        lastErr = `${candidate.label} returned empty JSON`;
+        continue;
+      }
+
+      const cleaned = rawText
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/```\s*$/i, '')
+        .trim();
+
+      return JSON.parse(cleaned);
+    } catch (err) {
+      lastErr = `${candidate.label}: ${err.message}`;
+      console.warn(`[Logistics Gemini] Exception on ${lastErr}`);
+    }
   }
 
-  if (!res || !res.ok) {
-    const errBody = res ? await res.text().catch(() => '') : 'Network timeout';
-    throw new Error(`Gemini Logistics HTTP ${res ? res.status : 'TIMEOUT'}: ${errBody.slice(0, 140)}`);
-  }
-
-  const data = await res.json();
-  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-  if (!rawText) throw new Error('Empty JSON response from Gemini');
-
-  const cleaned = rawText
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/```\s*$/i, '')
-    .trim();
-
-  return JSON.parse(cleaned);
+  throw new Error(`Gemini Logistics failed: ${lastErr}`);
 }
 
 // ====================================================================
@@ -367,7 +371,7 @@ async function handleSpokenInventoryUpdate(config, rawTranscript, dispatchTarget
 
     await reply(`⏳ Reconciling inventory ledger (${items.length} SKUs)...`);
 
-    // Compact catalog so Gemini 2.5 Pro resolves 172 SKUs in <3 seconds without token bloat
+    // Compact catalog so Gemini resolves 172 SKUs quickly without token bloat
     const compactCatalog = items.map(rec => ({
       id: rec.id,
       name: getSkuName(rec),
@@ -385,9 +389,9 @@ ${JSON.stringify(compactCatalog)}
 
 Rules:
 1. Determine the exact operation for each matched SKU:
-   - "set": The operative is stating a physical count on hand (e.g., "We have 15 panes of glass", "Counted 40 LED lights", "top steel galvanized is at 12", "Zero base plates left").
-   - "add": The operative received, fabricated, or added stock (e.g., "Added 10 base plates", "Received 6 rolls of blue turf", "Built 4 corners").
-   - "subtract": The operative used, consumed, shipped, or pulled stock (e.g., "Used 3 tubs of Mapei PU glue", "Pulled 2 rolls of green Mondo turf", "Took 50 glass shims").
+  - "set": The operative is stating a physical count on hand (e.g., "We have 15 panes of glass", "Counted 40 LED lights", "top steel galvanized is at 12", "Zero base plates left").
+  - "add": The operative received, fabricated, or added stock (e.g., "Added 10 base plates", "Received 6 rolls of blue turf", "Built 4 corners").
+  - "subtract": The operative used, consumed, shipped, or pulled stock (e.g., "Used 3 tubs of Mapei PU glue", "Pulled 2 rolls of green Mondo turf", "Took 50 glass shims").
 2. Distinguish carefully between standard SKUs and "- Hurricane" SKUs (only select Hurricane if the user mentions Hurricane).
 3. For generic "12mm glass" on standard builds, prefer "INV - 12mm Glass - Super Panoramic Padel Court" if present unless specified otherwise.
 4. Ignore fleet trailers or glass movers (those belong in Equipment, not Inventory).
