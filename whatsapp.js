@@ -5,17 +5,19 @@
  *          Zero-Swarm Maintenance Ticket Scheduling with ISO Date Resolution,
  *          "Be Water" On-Site Maintenance Natural Narration Auto-Start, &
  *          Autonomous Returnables Tracking for A-Frames & Steel Crates),
- *          10-Gate Forensic Vision (Early-Stage Debris Tolerance), Large Video
+ *          10-Gate Forensic Vision (Early-Stage Debris Tolerance, Cumulative
+ *          Milestone Memory, & Zero-Thinking Latency Clamp), Large Video
  *          Gemini File API Support, AI-Guided Video Keyframe Splicing for Joy
- *          Cannon, Universal Multilingual -> English Client Translation
- *          (Spanish, Punjabi, Hindi, etc.), International E.164 Phone
- *          Normalization (North America + Europe), Named Milestone Alignment,
- *          Maintenance Service Mode & Two-Transition Joy Cannon Waterfall,
- *          Model-Type-Aware Indoor Site Weather Guard, 24-Hour Meta Window
- *          Template Fallback, Self-Healing Meta Template Locale Resolver
- *          (132001 Auto-Fallback), Time-Slice Stamping (Install Started/Completed),
+ *          Cannon, Self-Healing Joy Cannon Native Image Fallback (bypasses Meta
+ *          Marketing Review Lock inside 24h Windows), Universal Multilingual ->
+ *          English Client Translation (Spanish, Punjabi, Hindi, etc.),
+ *          International E.164 Phone Normalization (North America + Europe),
+ *          Named Milestone Alignment, Maintenance Service Mode & Two-Transition
+ *          Joy Cannon Waterfall, Model-Type-Aware Indoor Site Weather Guard,
+ *          24-Hour Meta Window Template Fallback, Self-Healing Meta Template
+ *          Locale Resolver (132001 Auto-Fallback), Time-Slice Stamping,
  *          Supabase Private Vault Storage, BOM Triggers, Context-Rich Semantic
- *          Email Triage, Multi-Court Disambiguation, and Native Joy Cannon Templates.
+ *          Email Triage, Multi-Court Disambiguation, and Schema Normalization.
  */
 
 const crypto = require('crypto');
@@ -49,6 +51,46 @@ async function fetchWithExponentialBackoff(url, options = {}, retries = 2) {
       await new Promise(r => setTimeout(r, delay));
     }
   }
+}
+
+async function callGeminiFastJson(config, payload, retries = 2) {
+  const endpointUrl = `${config.gemini.endpoint}?key=${config.gemini.apiKey}`;
+  const clampedPayload = {
+    ...payload,
+    generationConfig: {
+      ...(payload.generationConfig || {}),
+      temperature: 0.0,
+      responseMimeType: 'application/json',
+      thinkingConfig: { thinkingBudget: 0 }
+    }
+  };
+
+  let res = await fetchWithExponentialBackoff(endpointUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(clampedPayload)
+  }, retries);
+
+  // Defensive fallback if model variant rejects thinkingBudget: 0 (e.g. HTTP 400)
+  if (res && res.status === 400) {
+    const fallbackPayload = {
+      ...payload,
+      generationConfig: {
+        ...(payload.generationConfig || {}),
+        temperature: 0.0,
+        responseMimeType: 'application/json'
+      }
+    };
+    delete fallbackPayload.generationConfig.thinkingConfig;
+
+    res = await fetchWithExponentialBackoff(endpointUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(fallbackPayload)
+    }, 1);
+  }
+
+  return res;
 }
 
 function normalizeE164Phone(raw) {
@@ -93,9 +135,10 @@ const lastDroppedCoordinates = new Map();
 const userActiveSiteMap = new Map();
 const dailyEasterEggTracker = new Map();
 const resolvedTemplateLangCache = new Map();
+const siteCumulativeGatesMap = new Map(); // Key: siteId -> Set<canonicalGateInt>
 
 // ====================================================================
-// 2. OUTBOUND MESSAGING (GRAPH API + 24H TEMPLATE FALLBACK)
+// 2. OUTBOUND MESSAGING (GRAPH API + 24H TEMPLATE & IMAGE FALLBACKS)
 // ====================================================================
 
 async function sendWhatsAppReaction(config, toTarget, messageId, emoji = '⚡') {
@@ -202,7 +245,7 @@ async function sendWhatsAppImage(config, toTarget, imageUrl, captionText = '', r
     type: 'image',
     image: {
       link: imageUrl,
-      caption: captionText
+      caption: String(captionText || '').slice(0, 1020)
     }
   };
 
@@ -330,19 +373,22 @@ async function sendWhatsAppTemplate(config, toTarget, templateName, variablesObj
     { type: 'text', text: sanitizeParam(variablesObj.summary, 'Construction progressing on schedule.') }
   ];
 
-  const components = [];
-
-  if (headerImageUrl) {
-    components.push({
-      type: 'header',
-      parameters: [{ type: 'image', image: { link: headerImageUrl } }]
+  // Try with header image first (standard joy_cannon_update signature), and if Meta rejects header/param count
+  // (Error 132000 / 132012), automatically attempt body-only once before yielding to sendWhatsAppImage fallback.
+  const buildComponents = (includeHeader) => {
+    const comps = [];
+    if (includeHeader && headerImageUrl) {
+      comps.push({
+        type: 'header',
+        parameters: [{ type: 'image', image: { link: headerImageUrl } }]
+      });
+    }
+    comps.push({
+      type: 'body',
+      parameters: bodyParameters
     });
-  }
-
-  components.push({
-    type: 'body',
-    parameters: bodyParameters
-  });
+    return comps;
+  };
 
   // Self-Healing Meta Template Locale Resolver (handles Error 132001 automatically)
   const cachedLang = resolvedTemplateLangCache.get(templateName);
@@ -361,7 +407,7 @@ async function sendWhatsAppTemplate(config, toTarget, templateName, variablesObj
       template: {
         name: templateName,
         language: { code: langCode },
-        components: components
+        components: buildComponents(Boolean(headerImageUrl))
       }
     };
 
@@ -385,6 +431,33 @@ async function sendWhatsAppTemplate(config, toTarget, templateName, variablesObj
       if (errData.includes('132001')) {
         console.warn(`[Joy Cannon] Template "${templateName}" not found in "${langCode}". Trying next locale...`);
         continue;
+      }
+
+      // Header mismatch auto-heal (132012 / 132000): retry once without image header in same locale
+      if (headerImageUrl && (errData.includes('132012') || errData.includes('132000'))) {
+        console.warn(`[Joy Cannon] Header/param mismatch on "${templateName}" (${langCode}). Retrying body-only...`);
+        const retryPayload = {
+          ...payload,
+          template: {
+            name: templateName,
+            language: { code: langCode },
+            components: buildComponents(false)
+          }
+        };
+        const retryRes = await fetchWithExponentialBackoff(url, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${config.meta.accessToken}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(retryPayload)
+        }, 1);
+
+        if (retryRes && retryRes.ok) {
+          resolvedTemplateLangCache.set(templateName, langCode);
+          console.log(`[Joy Cannon] Successfully fired body-only Meta template (${templateName} [${langCode}]) to ${cleanDestination}.`);
+          return true;
+        }
       }
 
       console.error(`[Joy Cannon] Template dispatch failed to ${cleanDestination} (${langCode}): ${errData}`);
@@ -430,7 +503,7 @@ async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText,
     return;
   }
 
-  console.log(`[Joy Cannon] Broadcasting template to ${uniqueTargets.length} subscribers: [${uniqueTargets.join(', ')}]`);
+  console.log(`[Joy Cannon] Broadcasting milestone to ${uniqueTargets.length} subscribers: [${uniqueTargets.join(', ')}]`);
 
   // Guard against non-image URLs (e.g. .mp4) in Meta's IMAGE template header
   const isSafeImageUrl = typeof imageUrl === 'string' && /^https?:\/\//i.test(imageUrl) && !/\.mp4(\?|$)/i.test(imageUrl);
@@ -439,7 +512,30 @@ async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText,
     : 'https://images.unsplash.com/photo-1698246479704-aebc2fdfbc02?q=80&w=600&auto=format&fit=crop';
 
   for (const target of uniqueTargets) {
-    await sendWhatsAppTemplate(config, target, 'joy_cannon_update', variablesObjOrText, headerMedia);
+    try {
+      const templateSent = await sendWhatsAppTemplate(config, target, 'joy_cannon_update', variablesObjOrText, headerMedia);
+
+      // Self-Healing Fallback: If Meta throttles/rejects the template (e.g. Marketing category review pending or 131049/132000),
+      // immediately deliver the spliced keyframe image + formatted Joy Cannon card inside any open 24h session window.
+      if (!templateSent) {
+        console.warn(`[Joy Cannon] Template rejected for ${target}. Firing native image + Joy Cannon fallback card...`);
+        const fallbackCaption =
+          `🎾 *BOUNCE PADEL | BUILD MILESTONE UPDATE*\n` +
+          `━━━━━━━━━━━━━━━━━━━━\n` +
+          `🏟️ *Project:* ${variablesObjOrText.projectName || 'Active Court'}\n` +
+          `🏁 *Milestone:* ${variablesObjOrText.milestoneTitle || 'Milestone Reached'}\n` +
+          `📊 *Progress:* ${variablesObjOrText.progressStr || '[████░░░░░░]'}\n` +
+          `━━━━━━━━━━━━━━━━━━━━\n` +
+          `${variablesObjOrText.summary || 'Construction progressing on schedule.'}`;
+
+        const imageSent = await sendWhatsAppImage(config, target, headerMedia, fallbackCaption);
+        if (imageSent) {
+          console.log(`[Joy Cannon] ✅ Delivered native image + milestone card fallback to ${target}.`);
+        }
+      }
+    } catch (err) {
+      console.error(`[Joy Cannon] Subscriber dispatch error for ${target}:`, err.message);
+    }
   }
 }
 
@@ -561,8 +657,8 @@ async function executeReturnablesPickup(config, site, workerName, rawNotes, airt
       patch['Steel Crates On Site'] = 'No';
     }
 
-    await airtableWriteWithAutoDrop('Sites', patch, site.id);
-    return true;
+    const res = await airtableWriteWithAutoDrop('Sites', patch, site.id);
+    return Boolean(res === undefined || res === null || res?.success !== false);
   } catch (err) {
     console.error('[Returnables Pickup Error]:', err?.message || err);
     return false;
@@ -828,7 +924,7 @@ function buildMultiCourtPrompt(candidates = [], radiusMeters = 800) {
     });
 
     return [
-      `Multiple courts found within ${radiusMeters}m. Reply with the number or exact court name:`,
+      `📍 Multiple courts found within ${radiusMeters}m. Reply with the number or exact court name:`,
       ...lines
     ].join('\n');
   } catch (err) {
@@ -983,8 +1079,9 @@ Respond STRICTLY with JSON:
 Rules:
 - If the user sends a command without explicit update data, DO NOT extract null values inside structured_payload. Return an empty JSON object {} for structured_payload.
 - A-FRAMES & STEEL CRATES ("Be Water" Returnables):
-  1. Querying Returnables: If the user asks where the A-frames or steel crates are across sites (e.g., "Where are my A-frames?", "Which courts still have crates or A-frames?", "Did we leave any A-frames at finished sites?"), classify as LEDGER_QUERY (and set structured_payload to {"returnables_lookup": true}).
-  2. Picking Up / Dropping Off Returnables at a Court: If the user says they are picking up, retrieving, or taking A-frames and/or steel crates back to the factory/yard (e.g., "Picking up A-frames and taking back to factory", "Grabbed the crates and A-frame from Courtside 1"), classify as DYNAMIC_SITE_UPDATE, extract referenced_site_name if mentioned (else null to use Currently Bound Site), and set structured_payload to {"A-Frames On Site": "No", "Steel Crates On Site": "No", "A-Frames Retrieved": true} (or only the specific item if they explicitly say ONLY crates or ONLY A-frame). If they explicitly report leaving an A-frame or crate on site, set "Yes".
+  1. RETURNABLES_QUERY: If the user asks where the A-frames or steel crates are across sites (e.g., "Where are my A-frames?", "Which courts still have crates or A-frames?", "Did we leave any A-frames at finished sites?"), classify strictly as RETURNABLES_QUERY and set structured_payload to {"returnables_lookup": true}.
+  2. RETURNABLES_PICKUP: If the user says they are picking up, retrieving, clearing, or taking A-frames and/or steel crates back to the factory/yard (e.g., "Picking up A-frames and taking back to factory", "Grabbed the crates and A-frame from Courtside 1"), classify strictly as RETURNABLES_PICKUP and extract referenced_site_name if mentioned (else null to use Currently Bound Site).
+  3. Leaving Returnables Explicitly: If the user explicitly states they dropped off or left A-frames or crates at a specific site, classify as DYNAMIC_SITE_UPDATE and set structured_payload to {"A-Frames On Site": "Yes", "Steel Crates On Site": "Yes"} (matching what they mentioned).
 - CREATE_MAINTENANCE_TICKET:
   1. Explicit Scheduling: If the user asks to create, log, or schedule a maintenance ticket, service ticket, or daily assignment for court maintenance or repair (e.g., "Can you create a daily assignment for a maintenance ticket at T10 Court 4 for this coming Wednesday for a glass replacement", "Schedule maintenance at RCOR for turf seam grooming"), MUST classify as CREATE_MAINTENANCE_TICKET. Extract the explicit site into referenced_site_name, resolve any date into scheduled_date (YYYY-MM-DD), and put {"item": "maintenance scope"} into structured_payload.
   2. On-Site Natural Narration ("Be Water"): If Currently Bound Site Mode is "MAINTENANCE" and the technician speaks or texts naturally about arriving on-site, starting a shift, or performing maintenance work on the court (e.g., "Hey, I'm on site, we're re-seaming the turf and tightening the net", "Here at Court 2, brushing sand and checking the glass"), MUST classify as CREATE_MAINTENANCE_TICKET. Leave referenced_site_name null unless another site is explicitly named, set scheduled_date to "${currentIsoDate}", and put {"item": "described work scope"} into structured_payload.
@@ -992,8 +1089,8 @@ Rules:
 - LOGISTICS_DISPATCH: Only classify as LOGISTICS_DISPATCH when field crew actively need urgent parts/materials delivered to a build site or report a fabrication/production mismatch on an active install (e.g., "We need two bags of sand", "You sent two right entrances, pick up the right and bring a left entrance", "The tabs are in the wrong place", "Missing an entrance plate", "Missing a piece of steel"). Put {"item": "what is needed"} in structured_payload.
 - COURT_SPECS_QUERY: If the user asks about a specific site's court details, configuration, specifications, lights, turf color, steel color, glass, manufacturer, gate, status, or address (e.g., "Can I have the court details for 10 Highland Road", "Does Wise have lights?", "What turf does RCOR have?"), classify as COURT_SPECS_QUERY and extract the site name or street address into referenced_site_name.
 - NAVIGATION_QUERY: If the user asks for directions, a map, pin, or address to drive to a site (e.g., "Can I have directions to Padel Park"), classify as NAVIGATION_QUERY.
-- LEDGER_QUERY: If the user asks analytical questions across the fleet or database (e.g., "How many courts are scheduled?", "What is our capacity?", "Where are my A-frames?"), classify as LEDGER_QUERY.
-- DYNAMIC_SITE_UPDATE: If the user asks to update site fields, set maintenance subscribers, or update A-Frames/Steel Crates status on a site, classify as DYNAMIC_SITE_UPDATE.
+- LEDGER_QUERY: If the user asks analytical questions across the fleet or database (e.g., "How many courts are scheduled?", "What is our capacity?"), classify as LEDGER_QUERY.
+- DYNAMIC_SITE_UPDATE: If the user asks to update site fields or set maintenance subscribers, classify as DYNAMIC_SITE_UPDATE.
 - EQUIPMENT_QUERY / EQUIPMENT_UPDATE: For serialized fleet trailers, glass movers, and forklifts (NOT A-frames or steel crates).
 - INVENTORY_QUERY / INVENTORY_UPDATE: If the user asks for their inventory list, checks stock levels, or reports yard counts/usage (e.g., "Can I have my inventory list?", "We have 14 panes of glass and 6 rolls of blue turf", "Used 4 tubs of turf adhesive").
 - READINESS_QUERY: Only classify as READINESS_QUERY if they explicitly ask if a site is ready to mobilize or build.`;
@@ -1023,11 +1120,7 @@ Rules:
     }
   };
 
-  const res = await fetchWithExponentialBackoff(`${config.gemini.endpoint}?key=${config.gemini.apiKey}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  }, 2);
+  const res = await callGeminiFastJson(config, payload, 2);
 
   if (!res || !res.ok) {
     const errorText = res ? await res.text() : 'Network timeout';
@@ -1097,6 +1190,52 @@ Return STRICTLY JSON:
   "field_observations": "string (concise asset health and maintenance notes)",
   "summary": "string (concise, professional 2-sentence maintenance update in target language using 'maintenance' rather than 'repair')"
 }`;
+
+// Helper: Recover previously cleared canonical gates (1..8) from RAM + Airtable Sites record (Entry #045 Cumulative Memory)
+function extractPersistedCanonicalGates(site) {
+  const recovered = new Set();
+  if (!site) return recovered;
+
+  if (site.id && siteCumulativeGatesMap.has(site.id)) {
+    for (const g of siteCumulativeGatesMap.get(site.id)) {
+      if (g >= 1 && g <= 8) recovered.add(g);
+    }
+  }
+
+  const f = site.fields || {};
+  const currentGateStr = String(f['Current Gate'] || '').toLowerCase();
+  const clearedRaw = String(f['Cleared Milestones'] || f['Verified Milestones'] || '');
+
+  // Parse explicit milestone numbers stored in Cleared Milestones (1..8)
+  const matches = clearedRaw.match(/\b([1-8])\b/g);
+  if (matches) {
+    matches.forEach(m => recovered.add(parseInt(m, 10)));
+  }
+
+  // Infer baseline milestone floor from named Current Gate on Sites
+  const titleToCanonical = [
+    { kw: 'foundation and site readiness', gate: 1 },
+    { kw: 'steel frame up', gate: 2 },
+    { kw: 'side mesh and upper mesh up', gate: 3 },
+    { kw: 'glass installed', gate: 4 },
+    { kw: 'silicone applied', gate: 5 },
+    { kw: 'lighting up', gate: 6 },
+    { kw: 'turf installed and sand is in', gate: 7 },
+    { kw: 'net posts and net are up', gate: 8 },
+    { kw: 'site is clean and ready for play', gate: 8 }
+  ];
+
+  for (const item of titleToCanonical) {
+    if (currentGateStr.includes(item.kw)) {
+      for (let i = 1; i <= item.gate; i++) {
+        if (i === 6 && String(f['Lights'] || '').trim().toLowerCase() !== 'yes') continue;
+        recovered.add(i);
+      }
+    }
+  }
+
+  return recovered;
+}
 
 async function translateSummaryToEnglishForClient(config, text, workerLang = 'English') {
   const raw = String(text || '').trim();
@@ -1306,11 +1445,7 @@ async function inspectBlindVisualGroundTruth(config, mediaItem, batchText, dispa
   };
 
   try {
-    const res = await fetchWithExponentialBackoff(`${config.gemini.endpoint}?key=${config.gemini.apiKey}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    }, 2);
+    const res = await callGeminiFastJson(config, payload, 2);
 
     if (!res || !res.ok) return { is_padel_court: true, detected_scene: 'Bypassed on API error' };
 
@@ -1385,11 +1520,7 @@ async function evaluateCourtMediaBatch(config, items, cumulativeContext, mainten
   };
 
   try {
-    const res = await fetchWithExponentialBackoff(`${config.gemini.endpoint}?key=${config.gemini.apiKey}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    }, 2);
+    const res = await callGeminiFastJson(config, payload, 2);
 
     if (!res || !res.ok) {
       console.error('[Gemini Evaluation API Error]:', res ? await res.text() : 'Network failure');
@@ -1522,11 +1653,6 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
         })
       : [];
 
-    // Core Structural Gates Required for a complete court (Gates 1 through 9)
-    const coreGates = [1, 2, 3, 4, 5, 6, 7, 8, 9];
-    const hasAllCore = coreGates.every(g => verifiedGates.includes(g));
-    const isInstallationComplete = workflowMode === 'INSTALLATION' && hasAllCore && audit.cleanliness_passed !== false;
-
     // Map forensic 0-10 gates to canonical 9-gate named milestones (Lights-aware & passive Silicone)
     const forensicToCanonicalMap = {
       1: 1, // Foundation and site readiness
@@ -1541,13 +1667,30 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       10: 9 // Site is clean and ready for play!
     };
 
-    const canonicalGates = [...new Set(
-      verifiedGates
-        .map(g => forensicToCanonicalMap[g])
-        .filter(Boolean)
-    )];
+    const currentSweepCanonical = verifiedGates
+      .map(g => forensicToCanonicalMap[g])
+      .filter(Boolean);
+
+    // Merge cumulative structural memory (1..8) while keeping Gate 9 (Site Cleanliness) strictly non-monotonic
+    const cumulativeSet = workflowMode === 'INSTALLATION'
+      ? extractPersistedCanonicalGates(site)
+      : new Set();
+
+    for (const cg of currentSweepCanonical) {
+      if (cg >= 1 && cg <= 8) cumulativeSet.add(cg);
+    }
+
+    const requiredStructuralCanonical = [1, 2, 3, 4, 7, 8];
+    const hasAllStructuralCanonical = requiredStructuralCanonical.every(g => cumulativeSet.has(g));
+    const isInstallationComplete = workflowMode === 'INSTALLATION' && hasAllStructuralCanonical && audit.cleanliness_passed !== false;
+
+    const canonicalGates = [...cumulativeSet].sort((a, b) => a - b);
     if (isInstallationComplete && !canonicalGates.includes(9)) {
       canonicalGates.push(9);
+    }
+
+    if (workflowMode === 'INSTALLATION' && site.id && cumulativeSet.size > 0) {
+      siteCumulativeGatesMap.set(site.id, new Set(cumulativeSet));
     }
 
     const canonicalProgress = (typeof config.computeSiteGateProgress === 'function' && canonicalGates.length > 0)
@@ -1600,6 +1743,10 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
         sitePatch['Install Started'] = new Date().toISOString();
       }
 
+      if (canonicalGates.length > 0 && 'Cleared Milestones' in (site.fields || {})) {
+        sitePatch['Cleared Milestones'] = canonicalGates.join(', ');
+      }
+
       // Auto-seed A-Frames On Site & Steel Crates On Site = 'Yes' on first verified installation sweep
       if (verifiedGates.length > 0 && !site.fields['A-Frames Retrieved']) {
         if (!site.fields['A-Frames On Site']) {
@@ -1616,7 +1763,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
         if (!site.fields['Install Completed']) {
           sitePatch['Install Completed'] = new Date().toISOString();
         }
-      } else if (verifiedGates.length > 0) {
+      } else if (verifiedGates.length > 0 || canonicalGates.length > 0) {
         sitePatch['Current Gate'] = gateLabel;
       }
     }
@@ -1901,16 +2048,12 @@ Return STRICTLY JSON:
   "draft_reply": "If is_critical is true, draft a warm, concise reply from Bob Burk (no subject line, sign off simply as 'Best regards, Bob Burk', mention availability via call/text/WhatsApp at 437-928-7172 if relevant). Keep under 320 characters. If false, return empty string."
 }`;
 
-    const res = await fetchWithExponentialBackoff(`${config.gemini.endpoint}?key=${config.gemini.apiKey}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: triagePrompt }] }],
-        generationConfig: {
-          temperature: 0.0,
-          responseMimeType: 'application/json'
-        }
-      })
+    const res = await callGeminiFastJson(config, {
+      contents: [{ role: 'user', parts: [{ text: triagePrompt }] }],
+      generationConfig: {
+        temperature: 0.0,
+        responseMimeType: 'application/json'
+      }
     }, 2);
 
     if (!res || !res.ok) {
@@ -2068,6 +2211,7 @@ module.exports = {
   lastDroppedCoordinates,
   userActiveSiteMap,
   dailyEasterEggTracker,
+  siteCumulativeGatesMap,
   getUserBoundSiteId,
   updateSessionContext,
   sendWhatsAppReaction,
