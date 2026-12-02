@@ -385,7 +385,7 @@ ${JSON.stringify(compactCatalog)}
 
 Rules:
 1. Determine the exact operation for each matched SKU:
-   - "set": The operative is stating a physical count on hand (e.g., "We have 15 panes of glass", "Counted 40 LED lights", " top steel galvanized is at 12", "Zero base plates left").
+   - "set": The operative is stating a physical count on hand (e.g., "We have 15 panes of glass", "Counted 40 LED lights", "top steel galvanized is at 12", "Zero base plates left").
    - "add": The operative received, fabricated, or added stock (e.g., "Added 10 base plates", "Received 6 rolls of blue turf", "Built 4 corners").
    - "subtract": The operative used, consumed, shipped, or pulled stock (e.g., "Used 3 tubs of Mapei PU glue", "Pulled 2 rolls of green Mondo turf", "Took 50 glass shims").
 2. Distinguish carefully between standard SKUs and "- Hurricane" SKUs (only select Hurricane if the user mentions Hurricane).
@@ -712,7 +712,7 @@ async function processMilestoneBOMDeduction(config, siteRecord, gateNumber) {
     const targetsToDeduct = [];
 
     if (Number(gateNumber) === 5) {
-      // Gate 5: 18 panes of 12mm Glass per court (or 1 court kit if tracked by court)
+      // Gate 5: 12mm Glass per court
       const glassRec = items.find(r => {
         const n = getSkuName(r).toLowerCase();
         return isHurricane ? (n.includes('12mm') && n.includes('hurricane')) : n.includes('inv - 12mm glass - super panoramic');
