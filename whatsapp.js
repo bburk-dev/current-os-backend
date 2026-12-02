@@ -1,16 +1,16 @@
 /**
- * TITAN OS V6.1.4 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
+ * TITAN OS V6.1.5 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
  * Module: whatsapp.js
  * Purpose: Webhooks, Debouncing, NLP Intent Routing (Swarm, Fabrication,
  *          Zero-Swarm Maintenance Ticket Scheduling with ISO Date Resolution,
  *          "Be Water" On-Site Maintenance Natural Narration Auto-Start, &
  *          Autonomous Returnables Tracking for A-Frames & Steel Crates),
  *          10-Gate Forensic Vision (Early-Stage Debris Tolerance, Cumulative
- *          Milestone Memory, & Zero-Thinking Latency Clamp), Large Video
+ *          Milestone Memory, & Clean Gemini 2.5 Pro JSON Clamping), Large Video
  *          Gemini File API Support, AI-Guided Video Keyframe Splicing for Joy
  *          Cannon, Self-Healing Joy Cannon Native Image Fallback (bypasses Meta
  *          Marketing Review Lock inside 24h Windows), Universal Multilingual ->
- *          English Client Translation (Spanish, Punjabi, Hindi, etc.),
+ *          English Client Translation (Swahili, Spanish, Punjabi, Hindi, etc.),
  *          International E.164 Phone Normalization (North America + Europe),
  *          Named Milestone Alignment, Maintenance Service Mode & Two-Transition
  *          Joy Cannon Waterfall, Model-Type-Aware Indoor Site Weather Guard,
@@ -30,11 +30,14 @@ const { execFile } = require('child_process');
 // 0. GLOBAL UTILITIES (EXPONENTIAL BACKOFF & E.164 NORMALIZER)
 // ====================================================================
 
-async function fetchWithExponentialBackoff(url, options = {}, retries = 2) {
+async function fetchWithExponentialBackoff(url, options = {}, retries = 2, timeoutMs = 45000) {
   const safeUrl = String(url).split('?')[0];
   for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetch(url, options);
+      const res = await fetch(url, { ...options, signal: controller.signal });
+      clearTimeout(timer);
       if (res.ok) return res;
 
       // Do not retry on client-side 4xx errors (except 429 rate limits)
@@ -45,52 +48,32 @@ async function fetchWithExponentialBackoff(url, options = {}, retries = 2) {
       if (attempt === retries) return res;
       throw new Error(`HTTP ${res.status}`);
     } catch (err) {
+      clearTimeout(timer);
       if (attempt === retries) throw err;
       const delay = 1000 * Math.pow(2, attempt);
-      console.warn(`[Network Retry] Attempt ${attempt + 1} failed for ${safeUrl}. Retrying in ${delay}ms...`);
+      console.warn(`[Network Retry] Attempt ${attempt + 1} failed for ${safeUrl} (${err.message}). Retrying in ${delay}ms...`);
       await new Promise(r => setTimeout(r, delay));
     }
   }
 }
 
-async function callGeminiFastJson(config, payload, retries = 2) {
+async function callGeminiFastJson(config, payload, retries = 2, timeoutMs = 45000) {
   const endpointUrl = `${config.gemini.endpoint}?key=${config.gemini.apiKey}`;
-  const clampedPayload = {
+  const cleanPayload = {
     ...payload,
     generationConfig: {
       ...(payload.generationConfig || {}),
       temperature: 0.0,
-      responseMimeType: 'application/json',
-      thinkingConfig: { thinkingBudget: 0 }
+      responseMimeType: 'application/json'
     }
   };
+  delete cleanPayload.generationConfig.thinkingConfig;
 
-  let res = await fetchWithExponentialBackoff(endpointUrl, {
+  return await fetchWithExponentialBackoff(endpointUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(clampedPayload)
-  }, retries);
-
-  // Defensive fallback if model variant rejects thinkingBudget: 0 (e.g. HTTP 400)
-  if (res && res.status === 400) {
-    const fallbackPayload = {
-      ...payload,
-      generationConfig: {
-        ...(payload.generationConfig || {}),
-        temperature: 0.0,
-        responseMimeType: 'application/json'
-      }
-    };
-    delete fallbackPayload.generationConfig.thinkingConfig;
-
-    res = await fetchWithExponentialBackoff(endpointUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(fallbackPayload)
-    }, 1);
-  }
-
-  return res;
+    body: JSON.stringify(cleanPayload)
+  }, retries, timeoutMs);
 }
 
 function normalizeE164Phone(raw) {
@@ -162,7 +145,7 @@ async function sendWhatsAppReaction(config, toTarget, messageId, emoji = '⚡') 
         'Content-Type': 'application/json'
       },
       body: JSON.stringify(payload)
-    }, 2);
+    }, 2, 15000);
     return Boolean(res && res.ok);
   } catch (err) {
     return false;
@@ -196,7 +179,7 @@ async function sendWhatsAppMessage(config, toTarget, messageBody, retries = 2) {
         'Content-Type': 'application/json'
       },
       body: JSON.stringify(payload)
-    }, retries);
+    }, retries, 15000);
 
     if (!res || !res.ok) {
       const errData = res ? await res.text() : 'Network failure';
@@ -259,7 +242,7 @@ async function sendWhatsAppImage(config, toTarget, imageUrl, captionText = '', r
         'Content-Type': 'application/json'
       },
       body: JSON.stringify(payload)
-    }, retries);
+    }, retries, 20000);
 
     if (!res || !res.ok) {
       const errData = res ? await res.text() : 'Network failure';
@@ -318,7 +301,7 @@ async function sendWhatsAppButtons(config, toTarget, textBody, buttons = []) {
         'Content-Type': 'application/json'
       },
       body: JSON.stringify(payload)
-    }, 2);
+    }, 2, 15000);
 
     if (!res || !res.ok) {
       const errTxt = res ? await res.text() : 'Network failure';
@@ -419,7 +402,7 @@ async function sendWhatsAppTemplate(config, toTarget, templateName, variablesObj
           'Content-Type': 'application/json'
         },
         body: JSON.stringify(payload)
-      }, 2);
+      }, 2, 20000);
 
       if (res && res.ok) {
         resolvedTemplateLangCache.set(templateName, langCode);
@@ -451,7 +434,7 @@ async function sendWhatsAppTemplate(config, toTarget, templateName, variablesObj
             'Content-Type': 'application/json'
           },
           body: JSON.stringify(retryPayload)
-        }, 1);
+        }, 1, 20000);
 
         if (retryRes && retryRes.ok) {
           resolvedTemplateLangCache.set(templateName, langCode);
@@ -671,7 +654,7 @@ async function geocodeAddressWithGoogle(config, addressString) {
   try {
     const cleanAddress = addressString.replace(/-{2,}/g, '-').replace(/[^\w\s,#.-]/gi, '').trim();
     const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(cleanAddress)}&key=${apiKey}`;
-    const res = await fetchWithExponentialBackoff(url, {}, 2);
+    const res = await fetchWithExponentialBackoff(url, {}, 2, 10000);
     if (!res || !res.ok) return null;
     const data = await res.json();
 
@@ -709,7 +692,7 @@ function haversineDistanceKm(lat1, lon1, lat2, lon2) {
 async function getHyperlocalWeather(lat, lon) {
   try {
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,dew_point_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m&hourly=precipitation_probability,weather_code&forecast_hours=6`;
-    const res = await fetchWithExponentialBackoff(url, {}, 2);
+    const res = await fetchWithExponentialBackoff(url, {}, 2, 8000);
     if (!res || !res.ok) return null;
     const data = await res.json();
 
@@ -1058,7 +1041,7 @@ async function triageSpokenOrTextNLP(config, rawInput, activeSitesList, isAudio 
   const currentIsoDate = now.toISOString().split('T')[0];
   const currentDayOfWeek = now.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'America/New_York' });
 
-  const intentPrompt = `You are the Titan OS Ambient Intelligence Scribe. Classify the intent of the message (supports English, Spanish, Punjabi, Hindi, and multilingual voice notes).
+  const intentPrompt = `You are the Titan OS Ambient Intelligence Scribe. Classify the intent of the message (supports English, Swahili, Spanish, Punjabi, Hindi, and multilingual voice notes).
 Current Date: ${currentIsoDate} (${currentDayOfWeek})
 Active Registry: [${siteListStr}]
 Currently Bound Site: ${boundSiteName}
@@ -1120,7 +1103,7 @@ Rules:
     }
   };
 
-  const res = await callGeminiFastJson(config, payload, 2);
+  const res = await callGeminiFastJson(config, payload, 2, 35000);
 
   if (!res || !res.ok) {
     const errorText = res ? await res.text() : 'Network timeout';
@@ -1246,7 +1229,7 @@ async function translateSummaryToEnglishForClient(config, text, workerLang = 'En
   const looksNonEnglish =
     (langNorm && !langNorm.startsWith('en')) ||
     hasNonAsciiScript ||
-    /\b(el|la|los|las|está|están|pista|jaula|vidrio|luces|progreso|trabajo|instalación|completado|pendiente|cancha|malla|césped)\b/i.test(raw);
+    /\b(el|la|los|las|está|están|pista|jaula|vidrio|luces|progreso|trabajo|instalación|completado|pendiente|cancha|malla|césped|habari|sawa|kazi|uwanja|vioo|chuma)\b/i.test(raw);
 
   if (!looksNonEnglish) return raw;
 
@@ -1259,7 +1242,7 @@ async function translateSummaryToEnglishForClient(config, text, workerLang = 'En
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: { temperature: 0.0 }
       })
-    }, 1);
+    }, 1, 20000);
     if (res && res.ok) {
       const data = await res.json();
       const translated = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
@@ -1289,7 +1272,7 @@ async function uploadMediaToSupabaseVault(config, item) {
         'Content-Type': item.mimeType
       },
       body: item.buffer
-    }, 2);
+    }, 2, 30000);
 
     if (!uploadRes || !uploadRes.ok) {
       console.warn(`[Supabase Vault] Upload failed (${uploadRes ? uploadRes.status : 'Network error'})`);
@@ -1304,7 +1287,7 @@ async function uploadMediaToSupabaseVault(config, item) {
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({ expiresIn: 604800 })
-    }, 2);
+    }, 2, 15000);
 
     if (!signRes || !signRes.ok) return null;
     const signData = await signRes.json();
@@ -1408,7 +1391,7 @@ async function logToDarkMatterVault(config, siteName, workerName, category, rawT
         raw_text: rawText || '',
         distilled_context: distilledContext
       })
-    }, 2);
+    }, 2, 10000);
   } catch (err) {
     console.warn('[Dark Matter Vault] Insert warning:', err.message);
   }
@@ -1445,7 +1428,7 @@ async function inspectBlindVisualGroundTruth(config, mediaItem, batchText, dispa
   };
 
   try {
-    const res = await callGeminiFastJson(config, payload, 2);
+    const res = await callGeminiFastJson(config, payload, 2, 45000);
 
     if (!res || !res.ok) return { is_padel_court: true, detected_scene: 'Bypassed on API error' };
 
@@ -1520,10 +1503,11 @@ async function evaluateCourtMediaBatch(config, items, cumulativeContext, mainten
   };
 
   try {
-    const res = await callGeminiFastJson(config, payload, 2);
+    const res = await callGeminiFastJson(config, payload, 2, 55000);
 
     if (!res || !res.ok) {
-      console.error('[Gemini Evaluation API Error]:', res ? await res.text() : 'Network failure');
+      const errBody = res ? await res.text().catch(() => '') : 'Network failure';
+      console.error(`[Gemini Evaluation API Error] HTTP ${res ? res.status : 'NET'}:`, errBody.slice(0, 300));
       return { highest_gate: 0, verified_gates: [], cleanliness_passed: true, blockers_detected: [], summary: 'API evaluation failed.' };
     }
 
@@ -2054,7 +2038,7 @@ Return STRICTLY JSON:
         temperature: 0.0,
         responseMimeType: 'application/json'
       }
-    }, 2);
+    }, 2, 25000);
 
     if (!res || !res.ok) {
       console.error('[Email Handler] Gemini triage failed:', res ? await res.text() : 'Network timeout');
@@ -2132,7 +2116,7 @@ Return STRICTLY JSON:
               'Content-Type': 'application/json'
             },
             body: JSON.stringify({ fields: assignmentFields })
-          }, 2);
+          }, 2, 15000);
           console.log(`[Email Handler] Autonomous ${assignmentFields['Assignment Type']} Assignment created for ${senderEmails[0]}.`);
         }
       } catch (assignErr) {
