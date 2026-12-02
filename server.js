@@ -1,5 +1,5 @@
 /**
- * TITAN OS V6.1.4 — HEADLESS ERP ORCHESTRATOR
+ * TITAN OS V6.1.5 — HEADLESS ERP ORCHESTRATOR
  * Module: server.js
  * Purpose: Single-Threaded Atomic Boot, Native Meta Webhooks, Credential
  *          Sanitization, Rate-Limited Airtable Pacer & Linked-Record Resolver,
@@ -8,18 +8,21 @@
  *          Context-Aware Zero-Swarm Maintenance Ticket Creation (Idempotent
  *          Update + On-Site Auto-Start + Explicit Site Override + Scheduled
  *          Date Resolution), Autonomous Returnables Engine (A-Frames & Steel
- *          Crates Tracker + Pickup), Multi-Court >3 Venue Disambiguation
- *          (Court X 1-10 & T10 Support), Fixed 3-Arg Inventory Transport +
- *          Direct /inventory, /equipment & /returnables Slash Commands,
- *          Model-Type Indoor Weather Guard, Schema-Exact Reports 2 & Sites Sync,
- *          Universal Multilingual->English Forensic Pipeline (Punjabi/Hindi/ES),
- *          Large Video Gemini File API Ingestion (>12MB), Retroactive "Be Water"
- *          Media Binding Buffer, QBO Finance Copilot, Atomic Message
- *          Deduplication, Voice Estimates, Full-Ledger Analytics, Court
- *          Configuration Inspector, IoT Telemetry, RBAC Bouncer, Zero-UI Site
- *          Provisioning, Virtual Readiness, Executive Drafting Mode (Screenshot
- *          Contact Lookup + 10-Min Post-Draft Send Lock), Delegated Gmail
- *          Diagnostic & 2-Min Poller, and Field & Shop Swarm Dispatch.
+ *          Crates Tracker + Pickup), Executive/Supervisor Remote Check-In
+ *          Override (/checkin), Multi-Court >3 Venue Disambiguation
+ *          (Court X 1-10 & T10 Support), Hardened Audio/Text NLP Try-Catch
+ *          Isolation & 20s Audio Download Timeout, Fixed 3-Arg Inventory
+ *          Transport + Direct /inventory, /equipment & /returnables Slash
+ *          Commands, Model-Type Indoor Weather Guard, Schema-Exact Reports 2
+ *          & Sites Sync, Universal Multilingual->English Forensic Pipeline
+ *          (Swahili/Punjabi/Hindi/ES), Large Video Gemini File API Ingestion
+ *          (>12MB), Retroactive "Be Water" Media Binding Buffer, QBO Finance
+ *          Copilot, Atomic Message Deduplication, Voice Estimates, Full-Ledger
+ *          Analytics, Court Configuration Inspector, IoT Telemetry, RBAC
+ *          Bouncer, Zero-UI Site Provisioning, Virtual Readiness, Executive
+ *          Drafting Mode (Screenshot Contact Lookup + 10-Min Post-Draft Send
+ *          Lock), Delegated Gmail Diagnostic & 2-Min Poller, and Field & Shop
+ *          Swarm Dispatch.
  */
 
 // ====================================================================
@@ -887,9 +890,9 @@ async function uploadMediaBufferToGeminiFileApi(config, buffer, mimeType, displa
 function looksNonEnglish(text) {
   const s = String(text || '').trim();
   if (!s) return false;
-  // Detect Gurmukhi (Punjabi), Devanagari (Hindi), Arabic, CJK, or accented European characters (excluding standard emoji/punctuation)
+  // Detect Gurmukhi (Punjabi), Devanagari (Hindi), Arabic, CJK, or accented European characters
   if (/[\u0900-\u097F\u0A00-\u0A7F\u0600-\u06FF\u00C0-\u017F]/.test(s)) return true;
-  if (/\b(el|la|los|las|está|están|pista|jaula|vidrio|luces|progreso|trabajo|instalación|completado|pendiente|cancha|malla|césped)\b/i.test(s)) {
+  if (/\b(el|la|los|las|está|están|pista|jaula|vidrio|luces|progreso|trabajo|instalación|completado|pendiente|cancha|malla|césped|habari|sawa|kazi|uwanja|vioo|chuma)\b/i.test(s)) {
     return true;
   }
   return false;
@@ -1374,6 +1377,83 @@ async function completeSiteBindingFlow(selectedSite, worker, callerIdentity, dis
   } catch (e) {
     console.error('[Context Binding Error]:', e.message);
   }
+}
+
+async function handleRemoteSiteCheckIn(rawSiteQuery, allSites, lookupMaps, worker, callerIdentity, dispatchTarget, speakerPhone, isAuthorized) {
+  if (!isAuthorized) {
+    return await whatsapp.sendWhatsAppMessage(
+      CONFIG,
+      dispatchTarget,
+      `📍 Field check-ins require a live WhatsApp Location Pin within 800m of the court.`
+    );
+  }
+
+  const cleanQuery = String(rawSiteQuery || '')
+    .replace(/^(?:\/?(?:checkin|bind)|check\s*me\s*in\s*to|check\s*in\s*to|check\s*into|bind\s*to|switch\s*to)\s*:?\s*/i, '')
+    .trim();
+
+  if (!cleanQuery) {
+    return await whatsapp.sendWhatsAppMessage(
+      CONFIG,
+      dispatchTarget,
+      `🏟️ Specify the court name to bind remotely—for example: *"Check into Courtside 1"* or \`/checkin Courtside 1\`.`
+    );
+  }
+
+  const matchedSite = findMatchingSite(allSites, cleanQuery, null, lookupMaps);
+  if (!matchedSite) {
+    return await whatsapp.sendWhatsAppMessage(
+      CONFIG,
+      dispatchTarget,
+      `⚠️ Could not match "${cleanQuery}" to any court in the Sites ledger.`
+    );
+  }
+
+  let siteCoords = null;
+  try {
+    siteCoords = await whatsapp.resolveCoordinates(CONFIG, memoryCache, matchedSite, airtableWriteWithAutoDrop);
+  } catch (err) {
+    console.warn('[Remote Check-In] Coordinate lookup warning:', err.message);
+  }
+
+  let weatherStr = '';
+  if (siteCoords && siteCoords.lat && siteCoords.lon) {
+    try {
+      const weatherCheck = await evaluateWeatherTripwires(siteCoords.lat, siteCoords.lon, matchedSite);
+      if (weatherCheck.indoorBypass) {
+        weatherStr = '';
+      } else if (!weatherCheck.safe) {
+        weatherStr = `⚠️ *WEATHER HOLD*\n${weatherCheck.warnings.join('\n')}`;
+      } else if (weatherCheck.telemetry) {
+        weatherStr = `🟢 *Conditions Clear:* Wind (${weatherCheck.telemetry.wind_gusts_10m} mph), Temp (${weatherCheck.telemetry.temperature_2m}°C).`;
+      }
+    } catch (wErr) {
+      console.warn('[Remote Check-In] Weather check skipped:', wErr.message);
+    }
+  }
+
+  hydrateUserSiteMap(speakerPhone, matchedSite.id);
+  if (matchedSite.fields) {
+    matchedSite.fields['Last Note'] = `[SITE BOUND] ${callerIdentity.name} checked in (0m — Executive Remote Bind).`;
+    matchedSite.fields['Last Report Time'] = new Date().toISOString();
+  }
+
+  await whatsapp.bindSiteContext(
+    CONFIG,
+    matchedSite,
+    worker,
+    callerIdentity,
+    dispatchTarget,
+    speakerPhone,
+    0,
+    siteCoords?.lat || null,
+    siteCoords?.lon || null,
+    airtableWriteWithAutoDrop,
+    fetchDadJoke,
+    weatherStr
+  );
+
+  await replayPendingUnboundMediaBatch(speakerPhone, matchedSite, dispatchTarget);
 }
 
 function recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget) {
@@ -2534,6 +2614,7 @@ app.post('/webhook', async (req, res) => {
     const isMasterAdmin = speakerPhone === CONFIG.meta.targetVerifiedPhone || speakerPhone === '14379287172';
     const hasFinanceAccess = userRoles.some(r => r.includes('admin') || r.includes('finance') || r.includes('executive')) || isMasterAdmin;
     const hasInventoryAccess = userRoles.some(r => r.includes('admin') || r.includes('fabrication') || r.includes('warehouse') || r.includes('supervisor') || r.includes('executive')) || isMasterAdmin;
+    const canRemoteBind = isMasterAdmin || userRoles.some(r => r.includes('admin') || r.includes('supervisor') || r.includes('executive'));
 
     const worker = callerIdentity.workerRecord;
     let site = null;
@@ -3279,7 +3360,7 @@ app.post('/webhook', async (req, res) => {
     }
 
     // ------------------------------------------------------------------
-    // ROUTE D: SPOKEN VOICE MEMOS (AUDIO / VOICE)
+    // ROUTE D: SPOKEN VOICE MEMOS (AUDIO / VOICE — HARDENED TIMEOUT & ISOLATION)
     // ------------------------------------------------------------------
     if (message.type === 'audio' || message.type === 'voice') {
       const mediaObj = message[message.type];
@@ -3291,332 +3372,376 @@ app.post('/webhook', async (req, res) => {
 
       let audioBuffer = null;
       if (CONFIG.meta.accessToken && mediaId) {
-        const metaMediaRes = await fetch(`${CONFIG.meta.graphApiUrl}/${mediaId}`, { headers: { 'Authorization': `Bearer ${CONFIG.meta.accessToken}` } });
-        const metaMediaData = await metaMediaRes.json().catch(() => ({}));
-        if (metaMediaRes.ok && metaMediaData?.url) {
-          const mediaBufferRes = await fetch(metaMediaData.url, { headers: { 'Authorization': `Bearer ${CONFIG.meta.accessToken}` } });
-          if (mediaBufferRes.ok) audioBuffer = Buffer.from(await mediaBufferRes.arrayBuffer());
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 20000);
+        try {
+          const metaMediaRes = await fetch(`${CONFIG.meta.graphApiUrl}/${mediaId}`, {
+            headers: { 'Authorization': `Bearer ${CONFIG.meta.accessToken}` },
+            signal: controller.signal
+          });
+          const metaMediaData = await metaMediaRes.json().catch(() => ({}));
+          if (metaMediaRes.ok && metaMediaData?.url) {
+            const mediaBufferRes = await fetch(metaMediaData.url, {
+              headers: { 'Authorization': `Bearer ${CONFIG.meta.accessToken}` },
+              signal: controller.signal
+            });
+            if (mediaBufferRes.ok) audioBuffer = Buffer.from(await mediaBufferRes.arrayBuffer());
+          }
+        } catch (audioDlErr) {
+          console.warn(`[Audio Ingress] Download failed/timed out for ${mediaId}:`, audioDlErr.message);
+          await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Could not download that voice note from WhatsApp (${audioDlErr.message}). Please resend it.`);
+          return;
+        } finally {
+          clearTimeout(timeoutId);
         }
       }
 
-      if (audioBuffer) {
-        if (draftingSessions.has(speakerPhone) && draftingSessions.get(speakerPhone).active) {
-          const activeDraftSession = draftingSessions.get(speakerPhone);
-          await executeDraftingMode(CONFIG, null, audioBuffer, mimeType, activeDraftSession, speakerPhone, dispatchTarget);
+      if (!audioBuffer) {
+        await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Could not retrieve that voice note from WhatsApp. Please resend it.`);
+        return;
+      }
+
+      if (draftingSessions.has(speakerPhone) && draftingSessions.get(speakerPhone).active) {
+        const activeDraftSession = draftingSessions.get(speakerPhone);
+        await executeDraftingMode(CONFIG, null, audioBuffer, mimeType, activeDraftSession, speakerPhone, dispatchTarget);
+        return;
+      }
+
+      const registeredSiteNames = allSites.filter(s => !isExecutiveOrOperationalSite(s)).map(s => getSiteDisplayName(s)).filter(Boolean);
+      const boundSiteId = recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget);
+      const activeBoundSite = boundSiteId ? allSites.find(s => s.id === boundSiteId) : site;
+
+      console.log(`[Audio Ingress] Parsing spoken voice memo via Gemini 2.5 Pro from ${callerIdentity.name} (${speakerPhone}) in ${dispatchTarget}...`);
+
+      let spokenTriage = null;
+      try {
+        spokenTriage = await whatsapp.triageSpokenOrTextNLP(
+          CONFIG,
+          '',
+          registeredSiteNames,
+          true,
+          [{ buffer: audioBuffer, mimeType }],
+          speakerPhone,
+          activeBoundSite
+        );
+      } catch (triageErr) {
+        console.error('[Audio Triage Error]:', triageErr.message);
+        await whatsapp.sendWhatsAppMessage(
+          CONFIG,
+          dispatchTarget,
+          `⚠️ Could not transcribe that voice note cleanly (${triageErr.message}). Please try speaking a bit closer to the mic or send a quick text.`
+        );
+        return;
+      }
+
+      console.log(`[Audio Ingress] Spoken Intent: ${spokenTriage?.intent || 'UNKNOWN'} | Site: ${spokenTriage?.referenced_site_name || 'None'} | Date: ${spokenTriage?.scheduled_date || 'None'} | Client: ${spokenTriage?.qbo_customer_name || 'None'}`);
+
+      if (spokenTriage) {
+        const dM = (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m);
+        const dB = (t, m, b) => whatsapp.sendWhatsAppButtons(CONFIG, t, m, b);
+        const transcript = spokenTriage.transcript_en || '';
+        const transcriptLower = transcript.toLowerCase();
+
+        // Executive / Supervisor Remote Check-In via Voice ("Check me into Courtside 1")
+        if (/^(?:check\s*(?:me\s*)?in(?:to|\s+to)|bind\s+(?:me\s+)?to|switch\s+(?:me\s+)?to)\s+\S+/i.test(transcript.trim())) {
+          return await handleRemoteSiteCheckIn(transcript, allSites, lookupMaps, worker, callerIdentity, dispatchTarget, speakerPhone, canRemoteBind);
+        }
+
+        // Post-Draft 10-Min Lock Check for Voice Confirmations (e.g., "Please send the email")
+        if (draftingSessions.has(speakerPhone)) {
+          const lockedSession = draftingSessions.get(speakerPhone);
+          if (lockedSession.lockedUntil && Date.now() < lockedSession.lockedUntil && lockedSession.draftedBody) {
+            if (/\b(send|dispatch|forward)\b.*\b(email|it|reply|draft)\b|\bplease send\b/i.test(transcriptLower)) {
+              const inlineEmailMatch = transcript.match(/([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/i);
+              const finalTarget = (inlineEmailMatch && inlineEmailMatch[1]) ? inlineEmailMatch[1].toLowerCase() : lockedSession.targetEmail;
+              if (finalTarget) {
+                await dM(dispatchTarget, `⏳ Dispatching email to ${finalTarget}...`);
+                const ok = await sendGmailViaOAuth(CONFIG, finalTarget, lockedSession.subject || 'Re: Bounce Padel Commercial Inquiry', lockedSession.draftedBody);
+                if (ok) {
+                  await appendSalesTicketDispatchNote(lockedSession.salesTicketId, finalTarget);
+                  draftingSessions.delete(speakerPhone);
+                  return await dM(dispatchTarget, `✅ *Email Dispatched Successfully* to ${finalTarget}.`);
+                }
+                return await dM(dispatchTarget, `⚠️ Failed to send email via Gmail API. Check GMAIL_CLIENT_ID / GMAIL_REFRESH_TOKEN in Render.`);
+              }
+              return await dM(dispatchTarget, `📧 I have your draft ready, but no email address is attached yet. Reply with *"Send to name@domain.com"* to dispatch it.`);
+            }
+          }
+        }
+
+        // Autonomous Returnables ("Where are my A-frames?" & "Picked up A-frames and crates")
+        if (spokenTriage.intent === 'RETURNABLES_QUERY' || spokenTriage.structured_payload?.returnables_lookup === true) {
+          const freshSites = await getCachedSites(true);
+          return await dM(dispatchTarget, whatsapp.buildReturnablesTrackerCard(freshSites));
+        }
+
+        if (
+          spokenTriage.intent === 'RETURNABLES_PICKUP' ||
+          (
+            /\b(pick(?:ed|ing)?\s+up|retriev(?:ed|ing)|grab(?:bed|bing)?|taking\s+back|clearing)\b/i.test(transcriptLower) &&
+            /\b(a[-\s]?frames?|crates?)\b/i.test(transcriptLower)
+          )
+        ) {
+          return await handleReturnablesPickupFlow(spokenTriage, transcript, allSites, activeBoundSite, lookupMaps, callerIdentity, dispatchTarget, dM);
+        }
+
+        // Context-Aware Zero-Swarm Maintenance Ticket Creation (Idempotent + On-Site Auto-Start)
+        if (spokenTriage.intent === 'CREATE_MAINTENANCE_TICKET') {
+          return await handleMaintenanceTicketCreation(CONFIG, spokenTriage, transcript, allSites, activeBoundSite, lookupMaps, callerIdentity, worker, speakerPhone, dispatchTarget, dM);
+        }
+
+        if (spokenTriage.intent === 'LEDGER_QUERY') {
+          return await executeLedgerQuery(CONFIG, transcript, dispatchTarget);
+        }
+
+        if (spokenTriage.intent === 'COURT_SPECS_QUERY') {
+          return await handleCourtSpecsQuery(CONFIG, transcript, spokenTriage.referenced_site_name, activeBoundSite, dispatchTarget);
+        }
+
+        if (spokenTriage.intent === 'CREATE_ESTIMATE' && finance?.handleEstimateCreation) {
+          if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Admin or Finance roles.`);
+          return await finance.handleEstimateCreation(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM, dB);
+        }
+
+        if (spokenTriage.intent === 'CONVERT_ESTIMATE' && finance?.handleInvoiceApproval) {
+          if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Admin or Finance roles.`);
+          return await finance.handleInvoiceApproval(CONFIG, spokenTriage, dispatchTarget, dM, dB);
+        }
+
+        if (spokenTriage.intent === 'CREATE_INVOICE' && finance?.handleInvoiceCreation) {
+          if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Admin or Finance roles.`);
+          return await finance.handleInvoiceCreation(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM, dB);
+        }
+
+        if (spokenTriage.intent === 'CHANGE_ORDER' && finance?.handleConversationalChangeOrder) {
+          if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Admin or Finance roles.`);
+          return await finance.handleConversationalChangeOrder(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM, dB, callerIdentity);
+        }
+
+        // VOICE NLP SWARM BROADCASTER (Field & Shop Dispatch — Explicit Site Hint Overrides Bound Site)
+        if (spokenTriage.intent === 'LOGISTICS_DISPATCH') {
+          const requestedItem = spokenTriage.structured_payload?.item || spokenTriage.transcript_en || transcript || 'Logistics Items';
+          const explicitSiteHint = spokenTriage.referenced_site_name && !/^(none|null|n\/a|unknown)$/i.test(String(spokenTriage.referenced_site_name).trim())
+            ? spokenTriage.referenced_site_name
+            : null;
+          const resolvedSite = explicitSiteHint
+            ? findMatchingSite(allSites, explicitSiteHint, activeBoundSite, lookupMaps)
+            : activeBoundSite;
+          const siteId = resolvedSite ? resolvedSite.id : null;
+          const rawPin = whatsapp.lastDroppedCoordinates?.get(speakerPhone) || null;
+
+          const targetSiteName = resolvedSite
+            ? getSiteDisplayName(resolvedSite)
+            : (rawPin ? `Field GPS (${Number(rawPin.lat).toFixed(5)}, ${Number(rawPin.lon).toFixed(5)})` : 'Unbound Field Site');
+
+          const gpsNoteSuffix = (!resolvedSite && rawPin) ? `\nGPS: ${rawPin.lat}, ${rawPin.lon}` : '';
+          const ticketPayload = {
+            'Assignment Type': 'Service',
+            'Task Category': 'Logistics',
+            'Date': new Date().toISOString().split('T')[0],
+            'Status': 'Open',
+            'Priority': 'High',
+            'Notes': `[FIELD REQUEST] ${callerIdentity.name} (${speakerPhone}) at ${targetSiteName}: ${requestedItem}${gpsNoteSuffix}`
+          };
+          if (siteId) ticketPayload['Sites'] = [siteId];
+
+          const assignment = await airtableWriteWithAutoDrop('Daily Assignments', ticketPayload);
+
+          if (!assignment.success || !assignment.record?.id) {
+            return await dM(dispatchTarget, `⚠️ Failed to log dispatch request to the ledger.`);
+          }
+          if (metrics && metrics.incrementMetric) metrics.incrementMetric('logistics_dispatches');
+
+          const ticketId = assignment.record.id;
+
+          const runnerRoles = ['delivery', 'logistics', 'supervisor', 'fabrication', 'production'];
+          const swarmRunners = allWorkers.filter(w => {
+            if (w.fields['Active'] === false) return false;
+            const wPhone = String(w.fields['WhatsApp Number'] || w.fields['Phone E164'] || w.fields['Phone'] || w.fields['Mobile'] || '').replace(/\D/g, '');
+            const e164 = wPhone.length === 10 ? '1' + wPhone : wPhone;
+            if (!e164 || e164 === displayBotPhone) return false;
+
+            const wRole = String(w.fields['Role'] || '').toLowerCase();
+            const isRunner = runnerRoles.some(r => wRole.includes(r));
+            const isPinnedToSite = Boolean(siteId && whatsapp.getUserBoundSiteId && (whatsapp.getUserBoundSiteId(e164) === siteId || whatsapp.getUserBoundSiteId(wPhone) === siteId));
+            const isRequester = e164 === speakerPhone;
+
+            if (isRequester) return isRunner;
+            return isRunner || isPinnedToSite;
+          });
+
+          let mapLink = 'Coordinates pending';
+          if (resolvedSite) {
+            try {
+              const c = await whatsapp.resolveCoordinates(CONFIG, memoryCache, resolvedSite, airtableWriteWithAutoDrop);
+              if (c) mapLink = `https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lon}`;
+            } catch (e) {}
+          } else if (rawPin) {
+            mapLink = `https://www.google.com/maps/dir/?api=1&destination=${rawPin.lat},${rawPin.lon}`;
+          }
+
+          const broadcastMsg = `🚚 *FIELD & SHOP DISPATCH*\n━━━━━━━━━━━━━━━━━━━━\n📍 *Site:* ${targetSiteName}\n🗺️ *Routing:* ${mapLink}\n\n🗣️ *Requested By:* ${callerIdentity.name}\n📦 *Items:* "${requestedItem}"\n━━━━━━━━━━━━━━━━━━━━\nTap below to claim this ticket:`;
+
+          const buttons = [
+            { id: `CLAIM_LOG_${ticketId}`, title: 'Claim Ticket' },
+            { id: `DONE_LOG_${ticketId}`, title: 'Mark Complete' }
+          ];
+
+          const recipientNames = [];
+          const uniqueTargets = [];
+          for (const r of swarmRunners) {
+            const p = String(r.fields['WhatsApp Number'] || r.fields['Phone E164'] || r.fields['Phone'] || r.fields['Mobile'] || '').replace(/\D/g, '');
+            const e164 = p.length === 10 ? '1' + p : p;
+            if (e164 && !uniqueTargets.includes(e164)) {
+              uniqueTargets.push(e164);
+              recipientNames.push(r.fields['Full Name'] || e164);
+            }
+          }
+
+          const pinReminder = (!resolvedSite && !rawPin) ? `\n\n_Tip: Drop a 📍 Location Pin so future tickets automatically bind to your court._` : '';
+          await dM(dispatchTarget, `✅ *TITAN OS | FIELD & SHOP DISPATCH*\nTicket logged for *${targetSiteName}*.\n📣 *Swarm Notified:* ${recipientNames.join(', ') || 'Fleet'}${pinReminder}`);
+
+          for (const runnerPhone of uniqueTargets) {
+            await whatsapp.sendWhatsAppButtons(CONFIG, runnerPhone, broadcastMsg, buttons);
+          }
           return;
         }
 
-        const registeredSiteNames = allSites.filter(s => !isExecutiveOrOperationalSite(s)).map(s => getSiteDisplayName(s)).filter(Boolean);
-        const boundSiteId = recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget);
-        const activeBoundSite = boundSiteId ? allSites.find(s => s.id === boundSiteId) : site;
+        if (spokenTriage.intent === 'AR_LOOKUP') {
+          if (!hasFinanceAccess) {
+            return await dM(dispatchTarget, `⚠️ Access Denied. Financial ledger queries are restricted to Admin or Finance roles.`);
+          }
+          if (finance?.handleARLookup) {
+            return await finance.handleARLookup(CONFIG, dispatchTarget, dM, callerIdentity, spokenTriage);
+          }
+        }
 
-        console.log(`[Audio Ingress] Parsing spoken voice memo via Gemini 2.5 Pro from ${callerIdentity.name} (${speakerPhone}) in ${dispatchTarget}...`);
+        if (spokenTriage.intent === 'ORACLE_QUERY' && oracle?.handleOracleQuery) {
+          return await oracle.handleOracleQuery(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM);
+        }
 
-        const spokenTriage = await whatsapp.triageSpokenOrTextNLP(CONFIG, '', registeredSiteNames, true, [{ buffer: audioBuffer, mimeType }], speakerPhone, activeBoundSite);
+        // Fixed 3-Argument Transport Callback for Inventory & Equipment
+        if (spokenTriage.intent === 'INVENTORY_QUERY' && inventory?.handleSpokenInventorySnapshot) {
+          if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Inventory queries require Fabrication, Warehouse, or Admin roles.`);
+          if (metrics && metrics.incrementMetric) metrics.incrementMetric('inventory_queries');
+          return await inventory.handleSpokenInventorySnapshot(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
+        }
 
-        console.log(`[Audio Ingress] Spoken Intent: ${spokenTriage?.intent || 'UNKNOWN'} | Site: ${spokenTriage?.referenced_site_name || 'None'} | Date: ${spokenTriage?.scheduled_date || 'None'} | Client: ${spokenTriage?.qbo_customer_name || 'None'}`);
+        if (spokenTriage.intent === 'INVENTORY_UPDATE' && inventory?.handleSpokenInventoryUpdate) {
+          if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Inventory mutations require Fabrication, Warehouse, or Admin roles.`);
+          return await inventory.handleSpokenInventoryUpdate(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
+        }
 
-        if (spokenTriage) {
-          const dM = (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m);
-          const dB = (t, m, b) => whatsapp.sendWhatsAppButtons(CONFIG, t, m, b);
-          const transcript = spokenTriage.transcript_en || '';
-          const transcriptLower = transcript.toLowerCase();
+        if (spokenTriage.intent === 'EQUIPMENT_QUERY' && inventory?.handleSpokenEquipmentQuery) {
+          if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Equipment queries require Fabrication, Warehouse, or Admin roles.`);
+          return await inventory.handleSpokenEquipmentQuery(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
+        }
 
-          // Post-Draft 10-Min Lock Check for Voice Confirmations (e.g., "Please send the email")
-          if (draftingSessions.has(speakerPhone)) {
-            const lockedSession = draftingSessions.get(speakerPhone);
-            if (lockedSession.lockedUntil && Date.now() < lockedSession.lockedUntil && lockedSession.draftedBody) {
-              if (/\b(send|dispatch|forward)\b.*\b(email|it|reply|draft)\b|\bplease send\b/i.test(transcriptLower)) {
-                const inlineEmailMatch = transcript.match(/([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/i);
-                const finalTarget = (inlineEmailMatch && inlineEmailMatch[1]) ? inlineEmailMatch[1].toLowerCase() : lockedSession.targetEmail;
-                if (finalTarget) {
-                  await dM(dispatchTarget, `⏳ Dispatching email to ${finalTarget}...`);
-                  const ok = await sendGmailViaOAuth(CONFIG, finalTarget, lockedSession.subject || 'Re: Bounce Padel Commercial Inquiry', lockedSession.draftedBody);
-                  if (ok) {
-                    await appendSalesTicketDispatchNote(lockedSession.salesTicketId, finalTarget);
-                    draftingSessions.delete(speakerPhone);
-                    return await dM(dispatchTarget, `✅ *Email Dispatched Successfully* to ${finalTarget}.`);
-                  }
-                  return await dM(dispatchTarget, `⚠️ Failed to send email via Gmail API. Check GMAIL_CLIENT_ID / GMAIL_REFRESH_TOKEN in Render.`);
-                }
-                return await dM(dispatchTarget, `📧 I have your draft ready, but no email address is attached yet. Reply with *"Send to name@domain.com"* to dispatch it.`);
+        if (spokenTriage.intent === 'EQUIPMENT_UPDATE' && inventory?.handleSpokenEquipmentUpdate) {
+          if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Equipment mutations require Fabrication, Warehouse, or Admin roles.`);
+          return await inventory.handleSpokenEquipmentUpdate(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
+        }
+
+        if (spokenTriage.intent === 'READINESS_QUERY') {
+          const targetSiteName = spokenTriage.qbo_customer_name || spokenTriage.referenced_site_name || (activeBoundSite ? getSiteDisplayName(activeBoundSite) : null);
+          if (!targetSiteName) return await dM(dispatchTarget, `⚠️ Please specify a court name.`);
+          return await evaluateVirtualSiteReadiness(CONFIG, targetSiteName, dispatchTarget);
+        }
+
+        if (spokenTriage.intent === 'NAVIGATION_QUERY' || /directions to|direction to|location for|map of|how do i get to/i.test(transcriptLower)) {
+          let targetSiteName = spokenTriage.referenced_site_name;
+          if (!targetSiteName) {
+            targetSiteName = transcriptLower
+              .replace(/^(can i get |can i have |i need |give me |show me )?(site )?(directions to|direction to|location for|map of|how do i get to)\s*/i, '')
+              .replace(/\?/g, '')
+              .trim();
+          }
+
+          const activeTargetSite = findMatchingSite(allSites, targetSiteName, activeBoundSite, lookupMaps);
+
+          if (activeTargetSite) {
+            let coords = null;
+            try { coords = await whatsapp.resolveCoordinates(CONFIG, memoryCache, activeTargetSite, airtableWriteWithAutoDrop); } catch (e) {}
+
+            let mapsUrl, satUrl, locDisp;
+            if (coords && coords.lat && coords.lon) {
+              mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${coords.lat},${coords.lon}&dir_action=navigate`;
+              satUrl = `https://www.google.com/maps/@?api=1&map_action=map&center=${coords.lat},${coords.lon}&zoom=19&basemap=satellite`;
+              locDisp = `🌐 *Coordinates:* \`${Number(coords.lat).toFixed(5)}, ${Number(coords.lon).toFixed(5)}\``;
+            } else {
+              const rawLoc = activeTargetSite.fields['Site location'] || activeTargetSite.fields['Site Location'] || activeTargetSite.fields['Address'];
+              if (rawLoc) {
+                mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(rawLoc)}`;
+                satUrl = `_Satellite view unavailable for text addresses._`;
+                locDisp = `📍 *Address:* ${rawLoc}`;
               }
             }
-          }
 
-          // Autonomous Returnables ("Where are my A-frames?" & "Picked up A-frames and crates")
-          if (spokenTriage.intent === 'RETURNABLES_QUERY' || spokenTriage.structured_payload?.returnables_lookup === true) {
-            const freshSites = await getCachedSites(true);
-            return await dM(dispatchTarget, whatsapp.buildReturnablesTrackerCard(freshSites));
-          }
-
-          if (
-            spokenTriage.intent === 'RETURNABLES_PICKUP' ||
-            (
-              /\b(pick(?:ed|ing)?\s+up|retriev(?:ed|ing)|grab(?:bed|bing)?|taking\s+back|clearing)\b/i.test(transcriptLower) &&
-              /\b(a[-\s]?frames?|crates?)\b/i.test(transcriptLower)
-            )
-          ) {
-            return await handleReturnablesPickupFlow(spokenTriage, transcript, allSites, activeBoundSite, lookupMaps, callerIdentity, dispatchTarget, dM);
-          }
-
-          // Context-Aware Zero-Swarm Maintenance Ticket Creation (Idempotent + On-Site Auto-Start)
-          if (spokenTriage.intent === 'CREATE_MAINTENANCE_TICKET') {
-            return await handleMaintenanceTicketCreation(CONFIG, spokenTriage, transcript, allSites, activeBoundSite, lookupMaps, callerIdentity, worker, speakerPhone, dispatchTarget, dM);
-          }
-
-          if (spokenTriage.intent === 'LEDGER_QUERY') {
-            return await executeLedgerQuery(CONFIG, transcript, dispatchTarget);
-          }
-
-          if (spokenTriage.intent === 'COURT_SPECS_QUERY') {
-            return await handleCourtSpecsQuery(CONFIG, transcript, spokenTriage.referenced_site_name, activeBoundSite, dispatchTarget);
-          }
-
-          if (spokenTriage.intent === 'CREATE_ESTIMATE' && finance?.handleEstimateCreation) {
-            if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Admin or Finance roles.`);
-            return await finance.handleEstimateCreation(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM, dB);
-          }
-
-          if (spokenTriage.intent === 'CONVERT_ESTIMATE' && finance?.handleInvoiceApproval) {
-            if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Admin or Finance roles.`);
-            return await finance.handleInvoiceApproval(CONFIG, spokenTriage, dispatchTarget, dM, dB);
-          }
-
-          if (spokenTriage.intent === 'CREATE_INVOICE' && finance?.handleInvoiceCreation) {
-            if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Admin or Finance roles.`);
-            return await finance.handleInvoiceCreation(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM, dB);
-          }
-
-          if (spokenTriage.intent === 'CHANGE_ORDER' && finance?.handleConversationalChangeOrder) {
-            if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Admin or Finance roles.`);
-            return await finance.handleConversationalChangeOrder(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM, dB, callerIdentity);
-          }
-
-          // VOICE NLP SWARM BROADCASTER (Field & Shop Dispatch — Explicit Site Hint Overrides Bound Site)
-          if (spokenTriage.intent === 'LOGISTICS_DISPATCH') {
-            const requestedItem = spokenTriage.structured_payload?.item || spokenTriage.transcript_en || transcript || 'Logistics Items';
-            const explicitSiteHint = spokenTriage.referenced_site_name && !/^(none|null|n\/a|unknown)$/i.test(String(spokenTriage.referenced_site_name).trim())
-              ? spokenTriage.referenced_site_name
-              : null;
-            const resolvedSite = explicitSiteHint
-              ? findMatchingSite(allSites, explicitSiteHint, activeBoundSite, lookupMaps)
-              : activeBoundSite;
-            const siteId = resolvedSite ? resolvedSite.id : null;
-            const rawPin = whatsapp.lastDroppedCoordinates?.get(speakerPhone) || null;
-
-            const targetSiteName = resolvedSite
-              ? getSiteDisplayName(resolvedSite)
-              : (rawPin ? `Field GPS (${Number(rawPin.lat).toFixed(5)}, ${Number(rawPin.lon).toFixed(5)})` : 'Unbound Field Site');
-
-            const gpsNoteSuffix = (!resolvedSite && rawPin) ? `\nGPS: ${rawPin.lat}, ${rawPin.lon}` : '';
-            const ticketPayload = {
-              'Assignment Type': 'Service',
-              'Task Category': 'Logistics',
-              'Date': new Date().toISOString().split('T')[0],
-              'Status': 'Open',
-              'Priority': 'High',
-              'Notes': `[FIELD REQUEST] ${callerIdentity.name} (${speakerPhone}) at ${targetSiteName}: ${requestedItem}${gpsNoteSuffix}`
-            };
-            if (siteId) ticketPayload['Sites'] = [siteId];
-
-            const assignment = await airtableWriteWithAutoDrop('Daily Assignments', ticketPayload);
-
-            if (!assignment.success || !assignment.record?.id) {
-              return await dM(dispatchTarget, `⚠️ Failed to log dispatch request to the ledger.`);
+            if (mapsUrl) {
+              const navCard = `🧭 *TITAN OS | DIGITAL SITE PASS*\n` +
+                              `──────────────────────────────\n` +
+                              `🏟️ *Destination:* ${getSiteDisplayName(activeTargetSite)}\n` +
+                              `${locDisp}\n` +
+                              `──────────────────────────────\n` +
+                              `🚗 *Driving Directions:*\n${mapsUrl}\n\n` +
+                              `🛰️ *Logistics View:*\n${satUrl}`;
+              return await dM(dispatchTarget, navCard);
             }
-            if (metrics && metrics.incrementMetric) metrics.incrementMetric('logistics_dispatches');
+          }
+          return await dM(dispatchTarget, `⚠️ Could not locate coordinates or address for "${targetSiteName || 'that site'}".`);
+        }
 
-            const ticketId = assignment.record.id;
+        // DYNAMIC SITE UPDATE OR QUESTION FOR SPOKEN MEMOS
+        const isFleetAnalytical = /\b(how many|count|total|list all|which sites|which courts|2024|2025|2026|2027|deposits?|a[-\s]?frames?)\b/i.test(transcriptLower);
+        if (isFleetAnalytical && spokenTriage?.intent !== 'DYNAMIC_SITE_UPDATE') {
+          return await executeLedgerQuery(CONFIG, transcript, dispatchTarget);
+        }
 
-            const runnerRoles = ['delivery', 'logistics', 'supervisor', 'fabrication', 'production'];
-            const swarmRunners = allWorkers.filter(w => {
-              if (w.fields['Active'] === false) return false;
-              const wPhone = String(w.fields['WhatsApp Number'] || w.fields['Phone E164'] || w.fields['Phone'] || w.fields['Mobile'] || '').replace(/\D/g, '');
-              const e164 = wPhone.length === 10 ? '1' + wPhone : wPhone;
-              if (!e164 || e164 === displayBotPhone) return false;
+        const isUpdate = /\b(update site|change site|set site|set maintenance subscribers|update)\b/i.test(transcriptLower) || spokenTriage?.intent === 'DYNAMIC_SITE_UPDATE';
+        const isQuestion = /\b(what|who|when|where|which|how|does|do|is|are|tell me|details|config|lights?)\b/i.test(transcriptLower) || transcript.includes('?');
 
-              const wRole = String(w.fields['Role'] || '').toLowerCase();
-              const isRunner = runnerRoles.some(r => wRole.includes(r));
-              const isPinnedToSite = Boolean(siteId && whatsapp.getUserBoundSiteId && (whatsapp.getUserBoundSiteId(e164) === siteId || whatsapp.getUserBoundSiteId(wPhone) === siteId));
-              const isRequester = e164 === speakerPhone;
+        if (isUpdate) {
+          const activeTargetSite = findMatchingSite(allSites, spokenTriage.referenced_site_name || transcript, activeBoundSite, lookupMaps);
+          if (!activeTargetSite) {
+            if (whatsapp.updateSessionContext) whatsapp.updateSessionContext(speakerPhone, { pendingText: transcript });
+            return await dM(dispatchTarget, `Got it. Which site does this update apply to?`);
+          }
 
-              if (isRequester) return isRunner;
-              return isRunner || isPinnedToSite;
+          try {
+            const protectedColumns = [
+              'Current Gate', 'Gate Number', 'Current Gate Rank', 'Completion %',
+              'Workflow Mode', 'Site Mode', 'Site Status', 'Deposit Status',
+              'WhatsApp Group ID', 'Client Whatsapp Group ID', 'Client WhatsApp Group ID', 'Subscribed Phones',
+              'Last Note', 'Last Intent', 'Last Report Time', 'Worker', 'Assigned Workers',
+              'Assignment ID', 'Daily Assignments', 'Open Tickets', 'Site Record ID',
+              'Current Task ID', 'Current Pulse Report ID', 'Site location', 'Site Location', 'Map Cache',
+              'Cleared Milestones', 'Verified Milestones', 'Milestone Timestamps',
+              'Milestone Timestamps JSON', 'Reports 2', 'Reports 2 (2)', 'Inbound Messages 2',
+              'Technical Docs', 'Latest Video Link', 'ToolKit URL', 'Finance & AR'
+            ];
+            const knownColumns = new Set([
+              'Maintenance Subscribers',
+              'A-Frames On Site',
+              'Steel Crates On Site',
+              'A-Frames Retrieved'
+            ]);
+            allSites.forEach(s => {
+              if (s.fields) {
+                Object.keys(s.fields).forEach(k => {
+                  if (!protectedColumns.includes(k) && !/^(Summary|Headline|Title)\s*\(/i.test(k)) {
+                    knownColumns.add(k);
+                  }
+                });
+              }
             });
 
-            let mapLink = 'Coordinates pending';
-            if (resolvedSite) {
-              try {
-                const c = await whatsapp.resolveCoordinates(CONFIG, memoryCache, resolvedSite, airtableWriteWithAutoDrop);
-                if (c) mapLink = `https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lon}`;
-              } catch (e) {}
-            } else if (rawPin) {
-              mapLink = `https://www.google.com/maps/dir/?api=1&destination=${rawPin.lat},${rawPin.lon}`;
-            }
+            const preExtracted = (spokenTriage.structured_payload && Object.keys(spokenTriage.structured_payload).length > 0 && !spokenTriage.structured_payload.item)
+              ? spokenTriage.structured_payload
+              : null;
 
-            const broadcastMsg = `🚚 *FIELD & SHOP DISPATCH*\n━━━━━━━━━━━━━━━━━━━━\n📍 *Site:* ${targetSiteName}\n🗺️ *Routing:* ${mapLink}\n\n🗣️ *Requested By:* ${callerIdentity.name}\n📦 *Items:* "${requestedItem}"\n━━━━━━━━━━━━━━━━━━━━\nTap below to claim this ticket:`;
-
-            const buttons = [
-              { id: `CLAIM_LOG_${ticketId}`, title: 'Claim Ticket' },
-              { id: `DONE_LOG_${ticketId}`, title: 'Mark Complete' }
-            ];
-
-            const recipientNames = [];
-            const uniqueTargets = [];
-            for (const r of swarmRunners) {
-              const p = String(r.fields['WhatsApp Number'] || r.fields['Phone E164'] || r.fields['Phone'] || r.fields['Mobile'] || '').replace(/\D/g, '');
-              const e164 = p.length === 10 ? '1' + p : p;
-              if (e164 && !uniqueTargets.includes(e164)) {
-                uniqueTargets.push(e164);
-                recipientNames.push(r.fields['Full Name'] || e164);
-              }
-            }
-
-            const pinReminder = (!resolvedSite && !rawPin) ? `\n\n_Tip: Drop a 📍 Location Pin so future tickets automatically bind to your court._` : '';
-            await dM(dispatchTarget, `✅ *TITAN OS | FIELD & SHOP DISPATCH*\nTicket logged for *${targetSiteName}*.\n📣 *Swarm Notified:* ${recipientNames.join(', ') || 'Fleet'}${pinReminder}`);
-
-            for (const runnerPhone of uniqueTargets) {
-              await whatsapp.sendWhatsAppButtons(CONFIG, runnerPhone, broadcastMsg, buttons);
-            }
-            return;
-          }
-
-          if (spokenTriage.intent === 'AR_LOOKUP') {
-            if (!hasFinanceAccess) {
-              return await dM(dispatchTarget, `⚠️ Access Denied. Financial ledger queries are restricted to Admin or Finance roles.`);
-            }
-            if (finance?.handleARLookup) {
-              return await finance.handleARLookup(CONFIG, dispatchTarget, dM, callerIdentity, spokenTriage);
-            }
-          }
-
-          if (spokenTriage.intent === 'ORACLE_QUERY' && oracle?.handleOracleQuery) {
-            return await oracle.handleOracleQuery(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM);
-          }
-
-          // Fixed 3-Argument Transport Callback for Inventory & Equipment
-          if (spokenTriage.intent === 'INVENTORY_QUERY' && inventory?.handleSpokenInventorySnapshot) {
-            if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Inventory queries require Fabrication, Warehouse, or Admin roles.`);
-            if (metrics && metrics.incrementMetric) metrics.incrementMetric('inventory_queries');
-            return await inventory.handleSpokenInventorySnapshot(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
-          }
-
-          if (spokenTriage.intent === 'INVENTORY_UPDATE' && inventory?.handleSpokenInventoryUpdate) {
-            if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Inventory mutations require Fabrication, Warehouse, or Admin roles.`);
-            return await inventory.handleSpokenInventoryUpdate(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
-          }
-
-          if (spokenTriage.intent === 'EQUIPMENT_QUERY' && inventory?.handleSpokenEquipmentQuery) {
-            if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Equipment queries require Fabrication, Warehouse, or Admin roles.`);
-            return await inventory.handleSpokenEquipmentQuery(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
-          }
-
-          if (spokenTriage.intent === 'EQUIPMENT_UPDATE' && inventory?.handleSpokenEquipmentUpdate) {
-            if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Equipment mutations require Fabrication, Warehouse, or Admin roles.`);
-            return await inventory.handleSpokenEquipmentUpdate(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
-          }
-
-          if (spokenTriage.intent === 'READINESS_QUERY') {
-            const targetSiteName = spokenTriage.qbo_customer_name || spokenTriage.referenced_site_name || (activeBoundSite ? getSiteDisplayName(activeBoundSite) : null);
-            if (!targetSiteName) return await dM(dispatchTarget, `⚠️ Please specify a court name.`);
-            return await evaluateVirtualSiteReadiness(CONFIG, targetSiteName, dispatchTarget);
-          }
-
-          if (spokenTriage.intent === 'NAVIGATION_QUERY' || /directions to|direction to|location for|map of|how do i get to/i.test(transcriptLower)) {
-            let targetSiteName = spokenTriage.referenced_site_name;
-            if (!targetSiteName) {
-              targetSiteName = transcriptLower
-                .replace(/^(can i get |can i have |i need |give me |show me )?(site )?(directions to|direction to|location for|map of|how do i get to)\s*/i, '')
-                .replace(/\?/g, '')
-                .trim();
-            }
-
-            const activeTargetSite = findMatchingSite(allSites, targetSiteName, activeBoundSite, lookupMaps);
-
-            if (activeTargetSite) {
-              let coords = null;
-              try { coords = await whatsapp.resolveCoordinates(CONFIG, memoryCache, activeTargetSite, airtableWriteWithAutoDrop); } catch (e) {}
-
-              let mapsUrl, satUrl, locDisp;
-              if (coords && coords.lat && coords.lon) {
-                mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${coords.lat},${coords.lon}&dir_action=navigate`;
-                satUrl = `https://www.google.com/maps/@?api=1&map_action=map&center=${coords.lat},${coords.lon}&zoom=19&basemap=satellite`;
-                locDisp = `🌐 *Coordinates:* \`${Number(coords.lat).toFixed(5)}, ${Number(coords.lon).toFixed(5)}\``;
-              } else {
-                const rawLoc = activeTargetSite.fields['Site location'] || activeTargetSite.fields['Site Location'] || activeTargetSite.fields['Address'];
-                if (rawLoc) {
-                  mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(rawLoc)}`;
-                  satUrl = `_Satellite view unavailable for text addresses._`;
-                  locDisp = `📍 *Address:* ${rawLoc}`;
-                }
-              }
-
-              if (mapsUrl) {
-                const navCard = `🧭 *TITAN OS | DIGITAL SITE PASS*\n` +
-                                `──────────────────────────────\n` +
-                                `🏟️ *Destination:* ${getSiteDisplayName(activeTargetSite)}\n` +
-                                `${locDisp}\n` +
-                                `──────────────────────────────\n` +
-                                `🚗 *Driving Directions:*\n${mapsUrl}\n\n` +
-                                `🛰️ *Logistics View:*\n${satUrl}`;
-                return await dM(dispatchTarget, navCard);
-              }
-            }
-            return await dM(dispatchTarget, `⚠️ Could not locate coordinates or address for "${targetSiteName || 'that site'}".`);
-          }
-
-          // DYNAMIC SITE UPDATE OR QUESTION FOR SPOKEN MEMOS
-          const isFleetAnalytical = /\b(how many|count|total|list all|which sites|which courts|2024|2025|2026|2027|deposits?|a[-\s]?frames?)\b/i.test(transcriptLower);
-          if (isFleetAnalytical && spokenTriage?.intent !== 'DYNAMIC_SITE_UPDATE') {
-            return await executeLedgerQuery(CONFIG, transcript, dispatchTarget);
-          }
-
-          const isUpdate = /\b(update site|change site|set site|set maintenance subscribers|update)\b/i.test(transcriptLower) || spokenTriage?.intent === 'DYNAMIC_SITE_UPDATE';
-          const isQuestion = /\b(what|who|when|where|which|how|does|do|is|are|tell me|details|config|lights?)\b/i.test(transcriptLower) || transcript.includes('?');
-
-          if (isUpdate) {
-            const activeTargetSite = findMatchingSite(allSites, spokenTriage.referenced_site_name || transcript, activeBoundSite, lookupMaps);
-            if (!activeTargetSite) {
-              if (whatsapp.updateSessionContext) whatsapp.updateSessionContext(speakerPhone, { pendingText: transcript });
-              return await dM(dispatchTarget, `Got it. Which site does this update apply to?`);
-            }
-
-            try {
-              const protectedColumns = [
-                'Current Gate', 'Gate Number', 'Current Gate Rank', 'Completion %',
-                'Workflow Mode', 'Site Mode', 'Site Status', 'Deposit Status',
-                'WhatsApp Group ID', 'Client Whatsapp Group ID', 'Client WhatsApp Group ID', 'Subscribed Phones',
-                'Last Note', 'Last Intent', 'Last Report Time', 'Worker', 'Assigned Workers',
-                'Assignment ID', 'Daily Assignments', 'Open Tickets', 'Site Record ID',
-                'Current Task ID', 'Current Pulse Report ID', 'Site location', 'Site Location', 'Map Cache',
-                'Cleared Milestones', 'Verified Milestones', 'Milestone Timestamps',
-                'Milestone Timestamps JSON', 'Reports 2', 'Reports 2 (2)', 'Inbound Messages 2',
-                'Technical Docs', 'Latest Video Link', 'ToolKit URL', 'Finance & AR'
-              ];
-              const knownColumns = new Set([
-                'Maintenance Subscribers',
-                'A-Frames On Site',
-                'Steel Crates On Site',
-                'A-Frames Retrieved'
-              ]);
-              allSites.forEach(s => {
-                if (s.fields) {
-                  Object.keys(s.fields).forEach(k => {
-                    if (!protectedColumns.includes(k) && !/^(Summary|Headline|Title)\s*\(/i.test(k)) {
-                      knownColumns.add(k);
-                    }
-                  });
-                }
-              });
-
-              const preExtracted = (spokenTriage.structured_payload && Object.keys(spokenTriage.structured_payload).length > 0 && !spokenTriage.structured_payload.item)
-                ? spokenTriage.structured_payload
-                : null;
-
-              let parsed = preExtracted;
-              if (!parsed) {
-                const extractionPrompt = `You are an AI extracting database patches for the 'Sites' table.
+            let parsed = preExtracted;
+            if (!parsed) {
+              const extractionPrompt = `You are an AI extracting database patches for the 'Sites' table.
 Transcript: "${transcript}"
 Known Airtable Columns: ${JSON.stringify(Array.from(knownColumns))}
 
@@ -3627,65 +3752,64 @@ Format Checkboxes as strictly boolean true or false.
 Return ONLY valid JSON mapping exact field names to values.
 Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
 
-                const geminiRes = await fetchWithExponentialBackoff(`${CONFIG.gemini.endpoint}?key=${CONFIG.gemini.apiKey}`, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    contents: [{ role: 'user', parts: [{ text: extractionPrompt }] }],
-                    generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }
-                  })
-                }, 2);
+              const geminiRes = await fetchWithExponentialBackoff(`${CONFIG.gemini.endpoint}?key=${CONFIG.gemini.apiKey}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  contents: [{ role: 'user', parts: [{ text: extractionPrompt }] }],
+                  generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }
+                })
+              }, 2);
 
-                if (geminiRes && geminiRes.ok) {
-                  const data = await geminiRes.json();
-                  const rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text;
-                  if (rawJson) {
-                    const cleanJson = rawJson.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
-                    parsed = JSON.parse(cleanJson);
-                  }
+              if (geminiRes && geminiRes.ok) {
+                const data = await geminiRes.json();
+                const rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (rawJson) {
+                  const cleanJson = rawJson.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+                  parsed = JSON.parse(cleanJson);
+                }
+              }
+            }
+
+            if (parsed) {
+              const normalized = whatsapp.normalizeSitePayload ? whatsapp.normalizeSitePayload(parsed, activeTargetSite) : parsed;
+              const englishTranscript = await translateTextToEnglish(transcript);
+              const payload = { 'Last Note': `[VOICE UPDATE] ${callerIdentity.name}: "${englishTranscript}"`, 'Last Intent': 'DYNAMIC_SITE_UPDATE' };
+              for (const [key, value] of Object.entries(normalized)) {
+                if (!protectedColumns.includes(key) && !/^(Summary|Headline|Title)\s*\(/i.test(key)) {
+                  payload[key] = value;
                 }
               }
 
-              if (parsed) {
-                const normalized = whatsapp.normalizeSitePayload ? whatsapp.normalizeSitePayload(parsed, activeTargetSite) : parsed;
-                const englishTranscript = await translateTextToEnglish(transcript);
-                const payload = { 'Last Note': `[VOICE UPDATE] ${callerIdentity.name}: "${englishTranscript}"`, 'Last Intent': 'DYNAMIC_SITE_UPDATE' };
-                for (const [key, value] of Object.entries(normalized)) {
-                  if (!protectedColumns.includes(key) && !/^(Summary|Headline|Title)\s*\(/i.test(key)) {
-                    payload[key] = value;
-                  }
-                }
+              const writeResult = await airtableWriteWithAutoDrop('Sites', payload, activeTargetSite.id);
+              await getCachedSites(true);
+              if (metrics && metrics.incrementMetric) metrics.incrementMetric('sites_updated');
 
-                const writeResult = await airtableWriteWithAutoDrop('Sites', payload, activeTargetSite.id);
-                await getCachedSites(true);
-                if (metrics && metrics.incrementMetric) metrics.incrementMetric('sites_updated');
-
-                if (writeResult && writeResult.success) {
-                  const writtenKeys = Object.keys(writeResult.writtenFields).filter(k => k !== 'Last Note' && k !== 'Last Intent');
-                  if (writtenKeys.length > 0) {
-                    const writtenSummary = writtenKeys.map(k => `${k}: *${writeResult.writtenFields[k]}*`).join('\n• ');
-                    return await dM(dispatchTarget, `✅ Logged to the *${getSiteDisplayName(activeTargetSite)}* ledger.\n\n*Successfully Updated:*\n• ${writtenSummary}`);
-                  }
-                  return await dM(dispatchTarget, `⚠️ Logged to the *${getSiteDisplayName(activeTargetSite)}* ledger, but Airtable rejected the specific column updates (Schema mismatch).`);
+              if (writeResult && writeResult.success) {
+                const writtenKeys = Object.keys(writeResult.writtenFields).filter(k => k !== 'Last Note' && k !== 'Last Intent');
+                if (writtenKeys.length > 0) {
+                  const writtenSummary = writtenKeys.map(k => `${k}: *${writeResult.writtenFields[k]}*`).join('\n• ');
+                  return await dM(dispatchTarget, `✅ Logged to the *${getSiteDisplayName(activeTargetSite)}* ledger.\n\n*Successfully Updated:*\n• ${writtenSummary}`);
                 }
-                return await dM(dispatchTarget, `❌ Failed to update the *${getSiteDisplayName(activeTargetSite)}* ledger.`);
+                return await dM(dispatchTarget, `⚠️ Logged to the *${getSiteDisplayName(activeTargetSite)}* ledger, but Airtable rejected the specific column updates (Schema mismatch).`);
               }
-            } catch (e) {
-              console.error('[Dynamic Extraction Failure]', e.message);
+              return await dM(dispatchTarget, `❌ Failed to update the *${getSiteDisplayName(activeTargetSite)}* ledger.`);
             }
+          } catch (e) {
+            console.error('[Dynamic Extraction Failure]', e.message);
           }
+        }
 
-          if (isQuestion) {
-            const matchedSite = findMatchingSite(allSites, spokenTriage.referenced_site_name || transcript, activeBoundSite, lookupMaps);
-            if (matchedSite) {
-              return await handleCourtSpecsQuery(CONFIG, transcript, getSiteDisplayName(matchedSite), matchedSite, dispatchTarget);
-            }
-            return await executeLedgerQuery(CONFIG, transcript, dispatchTarget);
+        if (isQuestion) {
+          const matchedSite = findMatchingSite(allSites, spokenTriage.referenced_site_name || transcript, activeBoundSite, lookupMaps);
+          if (matchedSite) {
+            return await handleCourtSpecsQuery(CONFIG, transcript, getSiteDisplayName(matchedSite), matchedSite, dispatchTarget);
           }
+          return await executeLedgerQuery(CONFIG, transcript, dispatchTarget);
+        }
 
-          if (transcript) {
-            return await dM(dispatchTarget, `🎙️ *Heard:* "${transcript}"\n\nReply with a specific court name, \`/help\` for commands, or ask any question about your sites, AR, inventory, returnables, or blueprints.`);
-          }
+        if (transcript) {
+          return await dM(dispatchTarget, `🎙️ *Heard:* "${transcript}"\n\nReply with a specific court name, \`/help\` for commands, or ask any question about your sites, AR, inventory, returnables, or blueprints.`);
         }
       }
       return;
@@ -3737,6 +3861,11 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         } catch (e) {
           return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Failed to rebuild cache: ${e.message}`);
         }
+      }
+
+      // Executive / Supervisor Remote Check-In Override ("Check into Courtside 1" or "/checkin Courtside 1")
+      if (/^(?:\/(?:checkin|bind)\b|(?:check\s*(?:me\s*)?in(?:to|\s+to)|bind\s+to)\s+\S+)/i.test(txt)) {
+        return await handleRemoteSiteCheckIn(txt, allSites, lookupMaps, worker, callerIdentity, dispatchTarget, speakerPhone, canRemoteBind);
       }
 
       // Direct /returnables, /aframes, /crates Slash Commands
@@ -3825,7 +3954,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         const helpMenu = `🛠️ *TITAN OS | COMMAND CENTER*\n` +
                          `━━━━━━━━━━━━━━━━━━━━\n` +
                          `*👷 Field Installation & Maintenance*\n` +
-                         `• Drop a 📍 Pin to check in.\n` +
+                         `• Drop a 📍 Pin to check in (or \`/checkin [Site]\` for Admin/Supervisor).\n` +
                          `• Send photos/videos/receipts to log expenses, build milestones, or maintenance sweeps.\n` +
                          `• Voice: "Create a maintenance ticket at T10 Court 4 for Wednesday for glass replacement"\n\n` +
                          `*🏟️ Court Specs & Airtable Analytics*\n` +
@@ -3939,12 +4068,24 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, whatsapp.buildReturnablesTrackerCard(freshSites));
       }
 
-      // Symmetric Text & Voice NLP Triage
+      // Symmetric Text & Voice NLP Triage (with dedicated try/catch isolation)
       const registeredSiteNames = allSites.filter(s => !isExecutiveOrOperationalSite(s)).map(s => getSiteDisplayName(s)).filter(Boolean);
       const boundSiteId = recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget);
       const boundSite = boundSiteId ? allSites.find(s => s.id === boundSiteId) : site;
 
-      const triage = await whatsapp.triageSpokenOrTextNLP(CONFIG, txt, registeredSiteNames, false, [], speakerPhone, boundSite);
+      let triage = null;
+      try {
+        triage = await whatsapp.triageSpokenOrTextNLP(CONFIG, txt, registeredSiteNames, false, [], speakerPhone, boundSite);
+      } catch (textTriageErr) {
+        console.error('[Text Triage Error]:', textTriageErr.message);
+        await whatsapp.sendWhatsAppMessage(
+          CONFIG,
+          dispatchTarget,
+          `⚠️ Could not parse that request cleanly (${textTriageErr.message}). Please rephrase or type \`/help\` for direct commands.`
+        );
+        return;
+      }
+
       const dM = (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m);
       const dB = (t, m, b) => whatsapp.sendWhatsAppButtons(CONFIG, t, m, b);
 
@@ -4412,7 +4553,7 @@ app.post('/api/sync-oracle', async (req, res) => {
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'healthy',
-    version: '6.1.4',
+    version: '6.1.5',
     oracleDocsLoaded: getActiveOracleURIs().length,
     sitesCached: Array.isArray(memoryCache.sites) ? memoryCache.sites.length : 0,
     sitesTableResolved: airtableSchemaCache.sitesTable,
@@ -4463,7 +4604,7 @@ if (!globalThis.__TITAN_SERVER_INITIALIZED__) {
     : 'MISSING';
 
   console.log(`====================================================================`);
-  console.log(`🚀 TITAN OS V6.1.4 SINGLE-THREADED ORCHESTRATOR RUNNING`);
+  console.log(`🚀 TITAN OS V6.1.5 SINGLE-THREADED ORCHESTRATOR RUNNING`);
   console.log(`🔑 Airtable Auth: ${keyFingerprint} | Base: ${CONFIG.airtable.baseId}`);
   console.log(`====================================================================`);
 
