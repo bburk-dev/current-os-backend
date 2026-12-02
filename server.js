@@ -1,9 +1,11 @@
 /**
- * TITAN OS V6.1.6 — HEADLESS ERP ORCHESTRATOR
+ * TITAN OS V6.1.7 — HEADLESS ERP ORCHESTRATOR
  * Module: server.js
  * Purpose: Single-Threaded Atomic Boot, Native Meta Webhooks, Credential
  *          Sanitization, Rate-Limited Airtable Pacer & Linked-Record Resolver,
- *          Two-Way Client Joy Cannon Concierge (Scoped Subscriber Q&A,
+ *          Server-Wide Pro->Flash 503 Failover Cascade, Two-Way Client Joy
+ *          Cannon Concierge (Scoped Subscriber Q&A, Autonomous Idempotent
+ *          Client Service Request -> Daily Assignments Ticket Creation,
  *          Digital Twin Logging, & One-Tap Executive Relay), Canonical 9-Gate
  *          Named Milestones (with Passive Gate 5 Silicone & Conditional Gate 6
  *          Lights Y/N Logic), Maintenance Service Mode Guard, Context-Aware
@@ -417,6 +419,36 @@ async function fetchWithExponentialBackoff(url, options = {}, retries = 2) {
       await new Promise(r => setTimeout(r, delay));
     }
   }
+}
+
+// Server-Wide Pro -> Flash 503/Timeout Failover Cascade
+async function callGeminiResilient(config, bodyObj, preferFlash = false) {
+  const proUrl = `${config.gemini.endpoint}?key=${config.gemini.apiKey}`;
+  const flashUrl = `${String(config.gemini.endpoint || '').replace('gemini-2.5-pro', 'gemini-2.5-flash')}?key=${config.gemini.apiKey}`;
+  const ordered = preferFlash
+    ? [{ label: 'gemini-2.5-flash', url: flashUrl }, { label: 'gemini-2.5-pro', url: proUrl }]
+    : [{ label: 'gemini-2.5-pro', url: proUrl }, { label: 'gemini-2.5-flash', url: flashUrl }];
+
+  const bodyStr = JSON.stringify(bodyObj);
+  let lastRes = null;
+
+  for (let i = 0; i < ordered.length; i++) {
+    const target = ordered[i];
+    try {
+      const res = await fetchWithExponentialBackoff(target.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: bodyStr
+      }, i === 0 ? 0 : 1);
+
+      if (res && res.ok) return res;
+      lastRes = res;
+      console.warn(`[Server Gemini Cascade] ${target.label} returned HTTP ${res ? res.status : 'NET'}. Failing over...`);
+    } catch (err) {
+      console.warn(`[Server Gemini Cascade] ${target.label} exception (${err.message}). Failing over...`);
+    }
+  }
+  return lastRes;
 }
 
 // Strict Airtable Rate-Limit Pacer (Max 4 requests/sec to stay safely below Airtable's 5 req/sec limit)
@@ -907,14 +939,10 @@ async function translateTextToEnglish(text) {
 
   try {
     const prompt = `Translate the following construction site status note into clear, concise, professional English for an executive client update and engineering ledger (if already English, return unchanged). Preserve all technical terms, URLs, numbers, and milestone references accurately. Output ONLY the translated English text with no preamble or quotes:\n\n${raw}`;
-    const res = await fetchWithExponentialBackoff(`${CONFIG.gemini.endpoint}?key=${CONFIG.gemini.apiKey}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.0 }
-      })
-    }, 1);
+    const res = await callGeminiResilient(CONFIG, {
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.0 }
+    }, true);
 
     if (res && res.ok) {
       const data = await res.json();
@@ -1751,14 +1779,10 @@ Instructions:
 4. Keep formatting concise, scannable, and WhatsApp-friendly (use *bold* bullets, no tables).`;
 
   try {
-    const res = await fetchWithExponentialBackoff(`${config.gemini.endpoint}?key=${config.gemini.apiKey}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.0 }
-      })
-    }, 2);
+    const res = await callGeminiResilient(config, {
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.0 }
+    }, false);
 
     if (res && res.ok) {
       const data = await res.json();
@@ -1858,14 +1882,10 @@ ${JSON.stringify(fullWorkers)}
 CONTACTS (${fullContacts.length} records):
 ${JSON.stringify(fullContacts)}`;
 
-    const res = await fetchWithExponentialBackoff(`${config.gemini.endpoint}?key=${config.gemini.apiKey}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: systemPrompt }] }],
-        generationConfig: { temperature: 0.0 }
-      })
-    }, 2);
+    const res = await callGeminiResilient(config, {
+      contents: [{ role: 'user', parts: [{ text: systemPrompt }] }],
+      generationConfig: { temperature: 0.0 }
+    }, false);
 
     if (res && res.ok) {
       const data = await res.json();
@@ -2201,14 +2221,10 @@ ${rawText ? `Raw Text:\n"${rawText}"` : 'Process attached audio dictation.'}`;
   }
 
   try {
-    const res = await fetchWithExponentialBackoff(`${config.gemini.endpoint}?key=${config.gemini.apiKey}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts }],
-        generationConfig: { temperature: 0.2 }
-      })
-    }, 2);
+    const res = await callGeminiResilient(config, {
+      contents: [{ role: 'user', parts }],
+      generationConfig: { temperature: 0.2 }
+    }, false);
 
     if (!res || !res.ok) throw new Error(`Gemini Draft failed: ${res ? res.status : 'Network timeout'}`);
     const data = await res.json();
@@ -2240,7 +2256,7 @@ ${rawText ? `Raw Text:\n"${rawText}"` : 'Process attached audio dictation.'}`;
 }
 
 // ====================================================================
-// 3C. TWO-WAY CLIENT JOY CANNON CONCIERGE (SUBSCRIBER REPLY HANDLER)
+// 3C. TWO-WAY CLIENT JOY CANNON CONCIERGE (SUBSCRIBER REPLY + AUTO SERVICE TICKETS)
 // ====================================================================
 
 function resolveExternalSubscriberContext(speakerPhone, allSites = [], allContacts = []) {
@@ -2325,50 +2341,109 @@ async function handleExternalSubscriberReply(message, speakerPhone, dispatchTarg
         };
       });
 
-      // 3. Generate warm, rewarding, strictly scoped concierge response via fast Gemini Flash
+      // 3. Single-pass structured JSON concierge evaluation (detects service/maintenance requests + drafts warm reply)
+      let isServiceRequest = false;
+      let serviceScope = null;
       let clientReplyText = `🎾 Thanks${clientName ? ` ${clientName}` : ''}! We've logged your note for *${primarySiteName}* and forwarded it directly to Bob and the Bounce Padel team.`;
+
       try {
-        const flashUrl = `${String(CONFIG.gemini.endpoint || '').replace('gemini-2.5-pro', 'gemini-2.5-flash')}?key=${CONFIG.gemini.apiKey}`;
-        const conciergePrompt = `You are the friendly Bounce Padel Client Concierge replying on WhatsApp to a client who just responded to a court build milestone update ("Joy Cannon").
+        const conciergePrompt = `You are the friendly Bounce Padel Client Concierge replying on WhatsApp to a client who just responded to a court update ("Joy Cannon").
 Client Name: ${clientName || 'Valued Client'}
 Client Message: "${rawMsgText}"
 
 Authorized Court Data (ONLY share facts from this JSON—never invent dates or pricing, and never mention internal tools/Airtable):
 ${JSON.stringify(safeCourtProfiles, null, 2)}
 
-Instructions:
-1. If they gave praise/thanks/excitement, respond warmly in 1-2 short sentences celebrating their court progress and let them know Bob and the team saw their note.
-2. If they asked a question about their court (status, milestone, turf color, steel color, lights, model), answer clearly from Authorized Court Data in 2-3 short sentences, and note that Bob has been notified if follow-up is needed.
-3. If they asked something not in Authorized Court Data (like exact delivery times, scheduling, or billing), warmly confirm you've forwarded their question directly to Bob Burk so he can reply right here.
-4. Keep it warm, crisp, and WhatsApp-friendly (under 320 characters).`;
+Return STRICTLY JSON:
+{
+  "is_service_request": boolean (true if the client is requesting court maintenance, sand top-up, turf brushing/grooming, seam work, net tightening, glass/mesh/light attention, or reporting a physical issue on their court; false for praise, thanks, or general status questions),
+  "service_scope": "short 3-10 word summary of the requested maintenance work if is_service_request is true, else null",
+  "reply_text": "warm, crisp WhatsApp reply under 320 characters"
+}
 
-        const aiRes = await fetchWithExponentialBackoff(flashUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: conciergePrompt }] }],
-            generationConfig: { temperature: 0.3 }
-          })
-        }, 1);
+Reply Guidelines:
+1. If is_service_request is true: warmly confirm we've logged their maintenance request for ${primarySiteName} (mentioning the specific need like sand/brushing) and notified Bob so we can get it scheduled.
+2. If they gave praise/thanks/excitement: celebrate their court progress in 1-2 short sentences and note that Bob and the team saw it.
+3. If they asked a question about their court (milestone, turf/steel color, lights, model): answer clearly from Authorized Court Data in 2-3 short sentences.
+4. If they asked something not in Authorized Court Data (scheduling, exact delivery times, billing): warmly confirm you've forwarded their question directly to Bob Burk so he can reply right here.`;
+
+        const aiRes = await callGeminiResilient(CONFIG, {
+          contents: [{ role: 'user', parts: [{ text: conciergePrompt }] }],
+          generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }
+        }, true);
 
         if (aiRes && aiRes.ok) {
           const aiData = await aiRes.json();
-          const generated = (aiData.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
-          if (generated) clientReplyText = generated;
+          const rawJson = (aiData.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+          const parsed = JSON.parse(rawJson.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
+          if (parsed.is_service_request === true) {
+            isServiceRequest = true;
+            serviceScope = String(parsed.service_scope || rawMsgText).trim().slice(0, 180);
+          }
+          if (parsed.reply_text) {
+            clientReplyText = String(parsed.reply_text).trim();
+          }
         }
       } catch (conciergeErr) {
         console.warn('[Client Concierge] Using warm default reply:', conciergeErr.message);
       }
 
+      // 4. Autonomous Idempotent Daily Assignments Ticket Creation for Client Service Requests
+      let ticketBadgeLine = '';
+      if (isServiceRequest) {
+        try {
+          const todayIso = new Date().toISOString().split('T')[0];
+          const nowIso = new Date().toISOString();
+          const openAssignments = await getCachedOpenAssignments(true);
+          const existingTicket = openAssignments.find(a => {
+            const f = a.fields || {};
+            const linkedSites = f['Sites'] || f['Site'] || [];
+            const matchesSite = Array.isArray(linkedSites) && linkedSites.includes(primarySite.id);
+            const aType = String(f['Assignment Type'] || '').toLowerCase();
+            const tCat = String(f['Task Category'] || '').toLowerCase();
+            return matchesSite && (aType === 'service' || aType === 'maintenance') && tCat !== 'logistics';
+          });
+
+          const noteEntry = `[${nowIso}] [CLIENT SERVICE REQUEST] ${displayClient}: ${serviceScope} ("${rawMsgText.slice(0, 220)}")`;
+
+          if (existingTicket) {
+            const prevNotes = String(existingTicket.fields?.['Notes'] || '');
+            const upd = await airtableWriteWithAutoDrop('Daily Assignments', {
+              'Notes': prevNotes ? `${prevNotes}\n${noteEntry}` : noteEntry
+            }, existingTicket.id);
+            if (upd.success) {
+              ticketBadgeLine = `\n🛠️ *Daily Assignment:* Appended to existing open ticket (${serviceScope})`;
+            }
+          } else {
+            const created = await airtableWriteWithAutoDrop('Daily Assignments', {
+              'Assignment Type': 'Service',
+              'Task Category': 'Maintenance',
+              'Date': todayIso,
+              'Status': 'Open',
+              'Priority': 'Normal',
+              'Sites': [primarySite.id],
+              'Notes': noteEntry
+            });
+            if (created.success) {
+              ticketBadgeLine = `\n🛠️ *Daily Assignment:* Auto-logged new Open ticket (${serviceScope})`;
+            }
+          }
+          getCachedOpenAssignments(true).catch(() => {});
+        } catch (ticketErr) {
+          console.error('[Client Concierge Ticket Error]:', ticketErr.message);
+        }
+      }
+
       await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, clientReplyText);
 
-      // 4. Instant Executive Relay to Bob with One-Tap "Reply to Client" Button
+      // 5. Instant Executive Relay to Bob with Ticket Status + One-Tap "Reply to Client" Button
+      const relayHeader = isServiceRequest ? '🛠️ *CLIENT SERVICE REQUEST (JOY CANNON)*' : '💬 *CLIENT JOY CANNON REPLY*';
       const relayCard =
-        `💬 *CLIENT JOY CANNON REPLY*\n` +
+        `${relayHeader}\n` +
         `━━━━━━━━━━━━━━━━━━━━\n` +
         `🏟️ *Court:* ${siteNamesList}\n` +
         `👤 *Client:* ${displayClient}\n` +
-        `💭 *Message:* "${rawMsgText.slice(0, 450)}"\n` +
+        `💭 *Message:* "${rawMsgText.slice(0, 450)}"${ticketBadgeLine}\n` +
         `━━━━━━━━━━━━━━━━━━━━\n` +
         `🤖 *Concierge Replied:* "${clientReplyText.slice(0, 220)}"`;
 
@@ -2487,14 +2562,10 @@ Synthesize into a bulleted FIELD INTELLIGENCE SIGNAL for leadership:
 4. Technical knowledge gaps
 Only report categories with actual evidence. Be concise. No preamble.`;
 
-          const aiRes = await fetchWithExponentialBackoff(`${CONFIG.gemini.endpoint}?key=${CONFIG.gemini.apiKey}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ role: 'user', parts: [{ text: radarPrompt }] }],
-              generationConfig: { temperature: 0.2 }
-            })
-          }, 2);
+          const aiRes = await callGeminiResilient(CONFIG, {
+            contents: [{ role: 'user', parts: [{ text: radarPrompt }] }],
+            generationConfig: { temperature: 0.2 }
+          }, false);
 
           if (aiRes && aiRes.ok) {
             const aiData = await aiRes.json();
@@ -2754,22 +2825,17 @@ async function dispatchExecutiveClientReply(session, rawText, audioBuffer, mimeT
 
     if (audioBuffer) {
       await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⏳ Polishing voice reply for ${session.clientName}...`);
-      const flashUrl = `${String(CONFIG.gemini.endpoint || '').replace('gemini-2.5-pro', 'gemini-2.5-flash')}?key=${CONFIG.gemini.apiKey}`;
       const prompt = `Transcribe this voice message from Bob Burk (Bounce Padel) into a warm, clear, natural WhatsApp reply to his client (${session.clientName}) regarding ${session.siteName}. Remove filler words, keep it conversational and concise. Output ONLY the message text.`;
-      const res = await fetchWithExponentialBackoff(flashUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{
-            role: 'user',
-            parts: [
-              { text: prompt },
-              { inline_data: { mime_type: mimeType, data: audioBuffer.toString('base64') } }
-            ]
-          }],
-          generationConfig: { temperature: 0.2 }
-        })
-      }, 1);
+      const res = await callGeminiResilient(CONFIG, {
+        contents: [{
+          role: 'user',
+          parts: [
+            { text: prompt },
+            { inline_data: { mime_type: mimeType, data: audioBuffer.toString('base64') } }
+          ]
+        }],
+        generationConfig: { temperature: 0.2 }
+      }, true);
 
       if (res && res.ok) {
         const data = await res.json();
@@ -3486,14 +3552,10 @@ app.post('/webhook', async (req, res) => {
                 ? { file_data: { mime_type: firstImg.mimeType, file_uri: firstImg.uri } }
                 : { inline_data: { mime_type: firstImg.mimeType, data: firstImg.buffer.toString('base64') } };
 
-              const checkRes = await fetchWithExponentialBackoff(`${CONFIG.gemini.endpoint}?key=${CONFIG.gemini.apiKey}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  contents: [{ role: 'user', parts: [{ text: checkPrompt }, imgPart] }],
-                  generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }
-                })
-              }, 2);
+              const checkRes = await callGeminiResilient(CONFIG, {
+                contents: [{ role: 'user', parts: [{ text: checkPrompt }, imgPart] }],
+                generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }
+              }, true);
 
               if (checkRes && checkRes.ok) {
                 const checkData = await checkRes.json();
@@ -3689,7 +3751,7 @@ app.post('/webhook', async (req, res) => {
       const boundSiteId = recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget);
       const activeBoundSite = boundSiteId ? allSites.find(s => s.id === boundSiteId) : site;
 
-      console.log(`[Audio Ingress] Parsing spoken voice memo via Gemini 2.5 Pro from ${callerIdentity.name} (${speakerPhone}) in ${dispatchTarget}...`);
+      console.log(`[Audio Ingress] Parsing spoken voice memo via Gemini 2.5 Pro->Flash from ${callerIdentity.name} (${speakerPhone}) in ${dispatchTarget}...`);
 
       let spokenTriage = null;
       try {
@@ -4030,14 +4092,10 @@ Format Checkboxes as strictly boolean true or false.
 Return ONLY valid JSON mapping exact field names to values.
 Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
 
-              const geminiRes = await fetchWithExponentialBackoff(`${CONFIG.gemini.endpoint}?key=${CONFIG.gemini.apiKey}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  contents: [{ role: 'user', parts: [{ text: extractionPrompt }] }],
-                  generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }
-                })
-              }, 2);
+              const geminiRes = await callGeminiResilient(CONFIG, {
+                contents: [{ role: 'user', parts: [{ text: extractionPrompt }] }],
+                generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }
+              }, false);
 
               if (geminiRes && geminiRes.ok) {
                 const data = await geminiRes.json();
@@ -4652,14 +4710,10 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
           let parsed = preExtracted;
           if (!parsed) {
             const extractPrompt = `Extract key-value pairs for Airtable Sites table update:\n"${txt}"\nKnown Columns: ${JSON.stringify(Array.from(knownColumns))}\nFormat Single Select dropdowns in Title Case (e.g. "Yes", "No", "Blue") and Checkboxes as boolean true/false.\nReturn JSON strictly matching Known Columns.`;
-            const geminiRes = await fetchWithExponentialBackoff(`${CONFIG.gemini.endpoint}?key=${CONFIG.gemini.apiKey}`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                contents: [{ role: 'user', parts: [{ text: extractPrompt }] }],
-                generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }
-              })
-            }, 2);
+            const geminiRes = await callGeminiResilient(CONFIG, {
+              contents: [{ role: 'user', parts: [{ text: extractPrompt }] }],
+              generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }
+            }, false);
 
             if (geminiRes && geminiRes.ok) {
               const data = await geminiRes.json();
@@ -4843,7 +4897,7 @@ app.post('/api/sync-oracle', async (req, res) => {
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'healthy',
-    version: '6.1.6',
+    version: '6.1.7',
     oracleDocsLoaded: getActiveOracleURIs().length,
     sitesCached: Array.isArray(memoryCache.sites) ? memoryCache.sites.length : 0,
     sitesTableResolved: airtableSchemaCache.sitesTable,
@@ -4894,7 +4948,7 @@ if (!globalThis.__TITAN_SERVER_INITIALIZED__) {
     : 'MISSING';
 
   console.log(`====================================================================`);
-  console.log(`🚀 TITAN OS V6.1.6 SINGLE-THREADED ORCHESTRATOR RUNNING`);
+  console.log(`🚀 TITAN OS V6.1.7 SINGLE-THREADED ORCHESTRATOR RUNNING`);
   console.log(`🔑 Airtable Auth: ${keyFingerprint} | Base: ${CONFIG.airtable.baseId}`);
   console.log(`====================================================================`);
 
