@@ -1,27 +1,20 @@
 /**
- * TITAN OS V6.1.9 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
+ * TITAN OS V6.2.0 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
  * Module: whatsapp.js
  * Purpose: Webhooks, Debouncing, NLP Intent Routing (Swarm, Fabrication,
- *          Zero-Swarm Maintenance Ticket Scheduling with ISO Date Resolution,
- *          "Be Water" On-Site Maintenance Natural Narration Auto-Start, &
+ *          WEEKLY_HOURS_LOG Natural Timesheet Extraction, Zero-Swarm Maintenance
+ *          Ticket Scheduling, On-Site Maintenance Narration Auto-Start, &
  *          Autonomous Returnables Tracking for A-Frames & Steel Crates),
- *          Adaptive 10-Min Pro->Flash 503/Timeout Circuit Breaker (NLP,
- *          Vision, Translation, & Email Triage), Self-Healing Denominator-
- *          Capped Cumulative Milestone Memory + Cleared Milestones Persistence
- *          & Strict Gate 10 Completion Lock, Direct Completion % Sync,
- *          Caption-Aware Returnables Auto-Clear, Large Video Gemini File API
- *          Support, AI-Guided Video Hero-Keyframe Splicing for Joy Cannon,
- *          Self-Healing Joy Cannon Template (Locale + Header + Param Count
- *          Auto-Heal + Native 24h Image Fallback + Proactive HQ Cold-Window
- *          Delivery Diagnostics), Universal Multilingual -> English Client
- *          Translation (Swahili, Spanish, Punjabi, Hindi, etc.), International
- *          E.164 Phone Normalization (North America + Europe), Maintenance
- *          Service Mode & Two-Transition Joy Cannon Waterfall, Model-Type-Aware
- *          Indoor Site Weather Guard + Outdoor Hold Ledger Sync, Time-Slice
- *          Stamping, Supabase Private Vault Storage, BOM Triggers, Thread-Aware
- *          CC / Reply-All / One-Tap Suggested Email Gatekeeper with Zero-Cost
- *          Automated Receipt Bypass, Multi-Court Disambiguation, and Schema
- *          Normalization.
+ *          Voice-Aware Multi-Court Selection ("Court 3", "Number 3", "T10 Court 3"),
+ *          Spoken/Caption Wrong-Site Self-Correction on Video Sweeps,
+ *          Cold-Pass Zero-UI Receipt Photo Auto-Routing to QBO Expenses,
+ *          Restart-Safe 3-Day Crew Pin Persistence & Pin-to-Sweep Maintenance
+ *          Hours Telemetry, Practical Sand/Cleanliness Court-Close Threshold +
+ *          Automated QBO Subcontractor Bill Staging, Self-Healing Utility->Marketing
+ *          Template Cascade (court_status_update -> joy_cannon_update + 24h Native
+ *          Image Fallback), Adaptive 10-Min Pro->Flash Circuit Breaker, Model-Type
+ *          Indoor Weather Guard, Supabase Private Vault Storage, BOM Triggers, and
+ *          Thread-Aware Inbound Email Gatekeeper.
  */
 
 const crypto = require('crypto');
@@ -157,16 +150,12 @@ function normalizeE164Phone(raw) {
     let digits = str.replace(/\D/g, '');
     if (!digits) return '';
 
-    // Strip international '00' exit prefix (e.g., 0034 612 345 678 -> 34612345678)
     if (hasDoubleZeroPrefix && digits.startsWith('00')) {
       digits = digits.slice(2);
     }
 
-    // Strip domestic trunk '0' accidentally retained after European country codes (e.g., +44 (0) 7700... -> 447700...)
     digits = digits.replace(/^(44|33|49|31|32|41|43|46|48|351|353|358)0(\d{7,11})$/, '$1$2');
 
-    // Prepend North American '1' ONLY when 10 digits AND no explicit '+' or '00' international prefix was provided
-    // (Protects 10-digit European E.164 numbers such as Denmark +45XXXXXXXX and Norway +47XXXXXXXX)
     if (!hasExplicitPlus && !hasDoubleZeroPrefix && digits.length === 10) {
       digits = '1' + digits;
     }
@@ -179,7 +168,7 @@ function normalizeE164Phone(raw) {
 }
 
 // ====================================================================
-// 1. IN-MEMORY DEBOUNCERS, TEMPLATE LOCALE CACHE & GEOSPATIAL CACHES
+// 1. IN-MEMORY DEBOUNCERS, PIN LEDGERS, TIMERS & GEOSPATIAL CACHES
 // ====================================================================
 const mediaDebounceQueues = new Map();
 const DEBOUNCE_DELAY_MS = 3500;
@@ -189,9 +178,124 @@ const dailyEasterEggTracker = new Map();
 const resolvedTemplateLangCache = new Map();
 const siteCumulativeGatesMap = new Map(); // Key: siteId -> Set<canonicalGateInt>
 
+// V6.2.0 Crew Payout & Maintenance Span Trackers
+const siteWorkerPinDaysMap = new Map(); // Key: siteId -> Map<workerId, Set<YYYY-MM-DD>>
+const workerMaintenanceArrivalMap = new Map(); // Key: `${workerId}_${siteId}` -> epoch ms
+const workerWeeklyMaintHoursMap = new Map(); // Key: `${workerId}_${isoWeekKey}` -> cumulative float hours
+
+function getIsoWeekKey(dateObj = new Date()) {
+  const d = new Date(Date.UTC(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+function hydrateSitePinLedgerFromRecord(site) {
+  if (!site || !site.id) return new Map();
+  if (!siteWorkerPinDaysMap.has(site.id)) {
+    siteWorkerPinDaysMap.set(site.id, new Map());
+  }
+  const siteMap = siteWorkerPinDaysMap.get(site.id);
+
+  try {
+    const rawBlob = `${site.fields?.['Notes'] || ''}\n${site.fields?.['Last Note'] || ''}`;
+    const tagMatches = [...rawBlob.matchAll(/\[PIN_LEDGER:([^\]]+)\]/g)];
+    for (const m of tagMatches) {
+      const entries = String(m[1] || '').split(';').map(s => s.trim()).filter(Boolean);
+      for (const entry of entries) {
+        const [workerId, datesCsv] = entry.split('=');
+        if (!workerId || !datesCsv) continue;
+        if (!siteMap.has(workerId)) siteMap.set(workerId, new Set());
+        const setRef = siteMap.get(workerId);
+        datesCsv.split(',').map(d => d.trim()).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).forEach(d => setRef.add(d));
+      }
+    }
+  } catch (err) {
+    console.warn('[Pin Ledger Hydrate Warning]:', err.message);
+  }
+
+  return siteMap;
+}
+
+function serializeSitePinLedgerTag(siteId) {
+  const siteMap = siteWorkerPinDaysMap.get(siteId);
+  if (!siteMap || siteMap.size === 0) return '';
+  const parts = [];
+  for (const [workerId, dateSet] of siteMap.entries()) {
+    if (!dateSet || dateSet.size === 0) continue;
+    const sorted = [...dateSet].sort().slice(-14); // keep last 14 distinct check-in dates per worker
+    parts.push(`${workerId}=${sorted.join(',')}`);
+  }
+  return parts.length > 0 ? `[PIN_LEDGER:${parts.join(';')}]` : '';
+}
+
+function recordWorkerSitePinDay(site, workerId, isoDate = null) {
+  if (!site?.id || !workerId) return 0;
+  const siteMap = hydrateSitePinLedgerFromRecord(site);
+  if (!siteMap.has(workerId)) {
+    siteMap.set(workerId, new Set());
+  }
+  const today = isoDate || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+  siteMap.get(workerId).add(today);
+  return siteMap.get(workerId).size;
+}
+
+function getSitePinDaysPlainObject(site) {
+  const siteMap = hydrateSitePinLedgerFromRecord(site);
+  const out = {};
+  for (const [wId, setRef] of siteMap.entries()) {
+    out[wId] = [...setRef];
+  }
+  return out;
+}
+
+function getWorkerWeeklyMaintHours(workerId) {
+  if (!workerId) return 0;
+  const key = `${workerId}_${getIsoWeekKey(new Date())}`;
+  return Number((workerWeeklyMaintHoursMap.get(key) || 0).toFixed(2));
+}
+
+function addWorkerWeeklyMaintHours(workerId, hoursDelta) {
+  if (!workerId || !Number.isFinite(hoursDelta) || hoursDelta <= 0) return 0;
+  const key = `${workerId}_${getIsoWeekKey(new Date())}`;
+  const prev = workerWeeklyMaintHoursMap.get(key) || 0;
+  const updated = Number((prev + hoursDelta).toFixed(2));
+  workerWeeklyMaintHoursMap.set(key, updated);
+  return updated;
+}
+
 // ====================================================================
-// 2. OUTBOUND MESSAGING (GRAPH API + 24H TEMPLATE & IMAGE FALLBACKS)
+// 2. OUTBOUND MESSAGING (GRAPH API + UTILITY->MARKETING TEMPLATE CASCADE)
 // ====================================================================
+
+function getClientTemplateCascadeOrder(config) {
+  const configuredPrimary = String(
+    config?.meta?.clientTemplateName ||
+    process.env.WA_CLIENT_TEMPLATE_NAME ||
+    'court_status_update'
+  ).trim();
+
+  const list = [configuredPrimary, 'court_status_update', 'joy_cannon_update'].filter(Boolean);
+  return [...new Set(list)];
+}
+
+async function dispatchPriorityTemplateCascade(config, toTarget, variablesObj, headerImageUrl = null) {
+  const candidates = getClientTemplateCascadeOrder(config);
+  let lastResult = { ok: false, reason: 'No template candidates configured', templateUsed: null };
+
+  for (const tplName of candidates) {
+    const res = await sendWhatsAppTemplateDetailed(config, toTarget, tplName, variablesObj, headerImageUrl);
+    if (res.ok) {
+      return { ok: true, reason: null, templateUsed: tplName };
+    }
+    lastResult = { ok: false, reason: res.reason, templateUsed: tplName };
+    console.warn(`[Template Cascade] "${tplName}" unavailable for ${toTarget} (${res.reason}). Cascading...`);
+  }
+
+  return lastResult;
+}
 
 async function sendWhatsAppReaction(config, toTarget, messageId, emoji = '⚡') {
   if (!toTarget || !messageId || !config?.meta?.phoneNumberId) return false;
@@ -255,12 +359,11 @@ async function sendWhatsAppMessage(config, toTarget, messageBody, retries = 2, a
 
       // 24-Hour Customer Service Window Fallback (Meta Error 131047 / 131026)
       if (allowTemplateFallback && (errData.includes('131047') || errData.includes('131026'))) {
-        console.warn(`[Meta 24h Guard] Window closed for ${cleanDestination}. Falling back to joy_cannon_update template.`);
+        console.warn(`[Meta 24h Guard] Window closed for ${cleanDestination}. Cascading through approved status templates.`);
         const flatSummary = String(messageBody || '').replace(/\n+/g, ' | ').slice(0, 950);
-        const tplRes = await sendWhatsAppTemplateDetailed(
+        const tplRes = await dispatchPriorityTemplateCascade(
           config,
           cleanDestination,
-          'joy_cannon_update',
           {
             projectName: 'Titan OS Alert',
             milestoneTitle: 'Priority Notification',
@@ -389,12 +492,11 @@ async function sendWhatsAppButtons(config, toTarget, textBody, buttons = []) {
 
       // 24-Hour Customer Service Window Fallback (Meta Error 131047 / 131026)
       if (errTxt.includes('131047') || errTxt.includes('131026')) {
-        console.warn(`[Meta 24h Guard] Window closed for ${cleanDestination}. Falling back to joy_cannon_update template.`);
+        console.warn(`[Meta 24h Guard] Window closed for ${cleanDestination}. Cascading through approved status templates.`);
         const flatSummary = `${safeBodyText} (Reply to reopen session)`.replace(/\n+/g, ' | ').slice(0, 950);
-        const tplRes = await sendWhatsAppTemplateDetailed(
+        const tplRes = await dispatchPriorityTemplateCascade(
           config,
           cleanDestination,
-          'joy_cannon_update',
           {
             projectName: 'Titan OS Action Required',
             milestoneTitle: 'Priority Alert',
@@ -425,7 +527,6 @@ async function sendWhatsAppTemplateDetailed(config, toTarget, templateName, vari
   const cleanDestination = normalizeE164Phone(toTarget);
   if (!cleanDestination) return { ok: false, reason: 'Invalid E.164 phone' };
 
-  // Meta template body parameters reject newlines/tabs and consecutive spaces (>4)
   const sanitizeParam = (val, fallback) =>
     String(val || fallback)
       .replace(/[\r\n\t]+/g, ' ')
@@ -461,11 +562,10 @@ async function sendWhatsAppTemplateDetailed(config, toTarget, templateName, vari
     return comps;
   };
 
-  // Self-Healing Meta Template Locale Resolver (handles Error 132001 automatically)
   const cachedLang = resolvedTemplateLangCache.get(templateName);
   const langCandidates = cachedLang
-    ? [cachedLang, ...['en_US', 'en_CA', 'en_GB', 'en'].filter(l => l !== cachedLang)]
-    : ['en_US', 'en_CA', 'en_GB', 'en'];
+    ? [cachedLang, ...['en_US', 'en', 'en_CA', 'en_GB'].filter(l => l !== cachedLang)]
+    : ['en_US', 'en', 'en_CA', 'en_GB'];
 
   const url = `${config.meta.graphApiUrl}/${config.meta.phoneNumberId}/messages`;
   let lastErrorSummary = 'Template rejected by Meta';
@@ -513,7 +613,6 @@ async function sendWhatsAppTemplateDetailed(config, toTarget, templateName, vari
         continue;
       }
 
-      // Header or parameter count mismatch auto-heal (132012 / 132000)
       if (errData.includes('132012') || errData.includes('132000')) {
         const fallbackShapes = [
           { includeHeader: false, params: fourBodyParams, label: 'body-only 4-param' },
@@ -557,7 +656,6 @@ async function sendWhatsAppTemplateDetailed(config, toTarget, templateName, vari
     }
   }
 
-  console.error(`[Joy Cannon] Exhausted all locale fallbacks for template "${templateName}" to ${cleanDestination} (${lastErrorSummary}).`);
   return { ok: false, reason: lastErrorSummary };
 }
 
@@ -589,7 +687,6 @@ async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText,
     return;
   }
 
-  // Support plain-text executive briefings (e.g., Friday Newsletter) as well as structured Joy Cannon templates
   if (typeof variablesObjOrText === 'string') {
     for (const target of uniqueTargets) {
       await sendWhatsAppMessage(config, target, variablesObjOrText);
@@ -599,7 +696,6 @@ async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText,
 
   console.log(`[Joy Cannon] Broadcasting milestone to ${uniqueTargets.length} subscribers: [${uniqueTargets.join(', ')}]`);
 
-  // Guard against non-image URLs (e.g. .mp4) in Meta's IMAGE template header
   const isSafeImageUrl = typeof imageUrl === 'string' && /^https?:\/\//i.test(imageUrl) && !/\.mp4(\?|$)/i.test(imageUrl);
   const headerMedia = isSafeImageUrl
     ? imageUrl
@@ -610,12 +706,13 @@ async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText,
 
   for (const target of uniqueTargets) {
     try {
-      const tplResult = await sendWhatsAppTemplateDetailed(config, target, 'joy_cannon_update', variablesObjOrText, headerMedia);
+      // Automatically cascades court_status_update (Utility) -> joy_cannon_update (Active fallback)
+      const tplResult = await dispatchPriorityTemplateCascade(config, target, variablesObjOrText, headerMedia);
 
       if (!tplResult.ok) {
-        console.warn(`[Joy Cannon] Template rejected for ${target} (${tplResult.reason}). Firing native image + Joy Cannon fallback card...`);
+        console.warn(`[Joy Cannon] Templates rejected for ${target} (${tplResult.reason}). Firing native 24h image + milestone card fallback...`);
         const fallbackCaption =
-          `🎾 *BOUNCE PADEL | BUILD MILESTONE UPDATE*\n` +
+          `🎾 *BOUNCE PADEL | COURT STATUS UPDATE*\n` +
           `━━━━━━━━━━━━━━━━━━━━\n` +
           `🏟️ *Project:* ${variablesObjOrText.projectName || 'Active Court'}\n` +
           `🏁 *Milestone:* ${variablesObjOrText.milestoneTitle || 'Milestone Reached'}\n` +
@@ -639,17 +736,16 @@ async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText,
     }
   }
 
-  // Proactive HQ Diagnostic: Never fail silently if a subscriber misses a Joy Cannon due to a closed 24h window + unapproved template
   if (blockedDiagnostics.length > 0 && adminPhone) {
     const lines = blockedDiagnostics.map(d =>
-      `• *${d.phone}:* ${d.windowClosed ? '24h WhatsApp window closed' : 'Media fallback rejected'} | Template \`joy_cannon_update\`: _${d.templateReason}_`
+      `• *${d.phone}:* ${d.windowClosed ? '24h WhatsApp window closed' : 'Media fallback rejected'} | Template cascade: _${d.templateReason}_`
     );
     const diagMsg =
-      `⚠️ *JOY CANNON DELIVERY DIAGNOSTIC (${variablesObjOrText.projectName || 'Court'})*\n` +
+      `⚠️ *CLIENT UPDATE DELIVERY DIAGNOSTIC (${variablesObjOrText.projectName || 'Court'})*\n` +
       `──────────────────────────────\n` +
       `${lines.join('\n')}\n` +
       `──────────────────────────────\n` +
-      `_Fix: Have the subscriber send "Hi" to Titan OS (+${config.meta.botPhoneNumber || '12892217329'}) to open their 24h window, or verify \`joy_cannon_update\` is Approved in Meta Business Manager._`;
+      `_Fix: Have the subscriber send "Hi" to Titan OS (+${config.meta.botPhoneNumber || '12892217329'}) or confirm \`court_status_update\` is Active in Meta WhatsApp Manager._`;
 
     await sendWhatsAppMessage(config, adminPhone, diagMsg, 1, false);
   }
@@ -663,7 +759,7 @@ function isIndoorSite(site) {
   if (!site) return false;
   const fields = site.fields || site;
   const candidates = [
-    fields['Model Type'], // Critical: catches "Indoor Super Panoramic" (e.g. Courtside 1 & 2, Trounce 1-3)
+    fields['Model Type'],
     fields['Indoor / Outdoor'],
     fields['Indoor/Outdoor'],
     fields['Environment'],
@@ -903,7 +999,7 @@ function evaluateWeatherTripwires(weather) {
 }
 
 // ====================================================================
-// 4. IDENTITY & LOCATION RESOLUTION (AIRTABLE SITE LOCATION RESOLVER)
+// 4. IDENTITY, VOICE-AWARE MULTI-COURT SELECTION & PIN PERSISTENCE
 // ====================================================================
 
 function parseCoordinatePair(rawVal) {
@@ -957,7 +1053,6 @@ async function resolveCoordinates(config, memoryCache, rawLocationOrSite, airtab
   let siteName = null;
 
   if (typeof rawLocationOrSite === 'object' && rawLocationOrSite !== null) {
-    // Never bind field crew check-ins to EXECUTIVE / OPERATIONAL yard records (e.g., Factory)
     if (isOperationalOrExecutiveSite(rawLocationOrSite)) {
       return null;
     }
@@ -1040,12 +1135,12 @@ function buildMultiCourtPrompt(candidates = [], radiusMeters = 800) {
     });
 
     return [
-      `📍 Multiple courts found within ${radiusMeters}m. Reply with the number or exact court name:`,
+      `📍 Multiple courts found within ${radiusMeters}m. Reply or speak the number or court name:`,
       ...lines
     ].join('\n');
   } catch (err) {
     console.error('[Multi-Court Prompt] Failed building prompt:', err?.message || err);
-    return 'Multiple courts nearby. Reply with the exact court name to set your active site.';
+    return 'Multiple courts nearby. Reply or speak the court number or name to set your active site.';
   }
 }
 
@@ -1055,13 +1150,13 @@ function resolveCourtSelection(replyText, candidates = []) {
     const list = Array.isArray(candidates) ? candidates.filter(Boolean) : [];
     if (!raw || list.length === 0) return null;
 
-    const numMatch = raw.match(/^#?(\d{1,2})$/);
-    if (numMatch) {
-      const idx = Number(numMatch[1]) - 1;
-      if (idx >= 0 && idx < list.length) return list[idx];
-    }
+    const normalizedReply = raw
+      .toLowerCase()
+      .replace(/[.,!?]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
 
-    const normalizedReply = raw.toLowerCase().replace(/\s+/g, ' ');
+    // 1. Exact candidate Site Name match first ("T10 Court 3")
     const exactMatch = list.find((site) => {
       const candidateName = String(site?.fields?.['Site Name'] || site?.siteName || site?.name || '')
         .trim()
@@ -1071,6 +1166,7 @@ function resolveCourtSelection(replyText, candidates = []) {
     });
     if (exactMatch) return exactMatch;
 
+    // 2. Unique partial Site Name match ("Court 3" matching "T10 Court 3" when distinct)
     const partialMatches = list.filter((site) => {
       const candidateName = String(site?.fields?.['Site Name'] || site?.siteName || site?.name || '')
         .trim()
@@ -1078,8 +1174,55 @@ function resolveCourtSelection(replyText, candidates = []) {
         .replace(/\s+/g, ' ');
       return candidateName && (candidateName.includes(normalizedReply) || normalizedReply.includes(candidateName));
     });
+    if (partialMatches.length === 1) return partialMatches[0];
 
-    return partialMatches.length === 1 ? partialMatches[0] : null;
+    // 3. Spoken or typed number / court ordinal ("3", "#3", "Court 3", "number 3", "three", "third", "cancha 3")
+    const wordToNum = {
+      one: 1, first: 1, uno: 1, primera: 1,
+      two: 2, second: 2, dos: 2, segunda: 2,
+      three: 3, third: 3, tres: 3, tercera: 3,
+      four: 4, fourth: 4, cuatro: 4, cuarta: 4,
+      five: 5, fifth: 5, cinco: 5,
+      six: 6, sixth: 6, seis: 6,
+      seven: 7, seventh: 7, siete: 7,
+      eight: 8, eighth: 8, ocho: 8,
+      nine: 9, ninth: 9, nueve: 9,
+      ten: 10, tenth: 10, diez: 10
+    };
+
+    let selectedNum = null;
+    const directNumMatch = normalizedReply.match(/^(?:#|number\s+|option\s+|court\s+|cancha\s+|pista\s+)?(\d{1,2})$/i);
+    if (directNumMatch) {
+      selectedNum = Number(directNumMatch[1]);
+    } else {
+      const embeddedCourtMatch = normalizedReply.match(/\b(?:court|cancha|pista|number|option|#)\s*(\d{1,2})\b/i);
+      if (embeddedCourtMatch) {
+        selectedNum = Number(embeddedCourtMatch[1]);
+      } else {
+        for (const [word, val] of Object.entries(wordToNum)) {
+          if (new RegExp(`\\b${word}\\b`, 'i').test(normalizedReply)) {
+            selectedNum = val;
+            break;
+          }
+        }
+      }
+    }
+
+    if (selectedNum !== null) {
+      // First check if a candidate explicitly ends with that court number (e.g., "T10 Court 3")
+      const courtNamedCandidate = list.filter((site) => {
+        const candidateName = String(site?.fields?.['Site Name'] || site?.siteName || site?.name || '');
+        return new RegExp(`\\b(?:court|cancha|#)?\\s*0*${selectedNum}\\b$`, 'i').test(candidateName.trim());
+      });
+      if (courtNamedCandidate.length === 1) return courtNamedCandidate[0];
+
+      // Otherwise use 1-based list index
+      if (selectedNum >= 1 && selectedNum <= list.length) {
+        return list[selectedNum - 1];
+      }
+    }
+
+    return null;
   } catch (err) {
     console.error('[Multi-Court Selection] Failed resolving reply:', err?.message || err);
     return null;
@@ -1094,6 +1237,13 @@ async function bindSiteContext(config, site, worker, callerIdentity, dispatchTar
     if (cleanDigits.length === 11 && cleanDigits.startsWith('1')) {
       userActiveSiteMap.set(cleanDigits.slice(1), site.id);
     }
+  }
+
+  // Record 3-day crew check-in pin day & start Maintenance arrival clock
+  let distinctPinDaysCount = 0;
+  if (worker?.id && site?.id) {
+    distinctPinDaysCount = recordWorkerSitePinDay(site, worker.id);
+    workerMaintenanceArrivalMap.set(`${worker.id}_${site.id}`, Date.now());
   }
 
   if (worker && worker.id) {
@@ -1123,15 +1273,30 @@ async function bindSiteContext(config, site, worker, callerIdentity, dispatchTar
     ? ` | Weather Hold: ${String(arrivalWeather).replace(/[\r\n*]+/g, ' ').trim().slice(0, 220)}`
     : '';
 
-  airtableWriteWithAutoDrop('Sites', {
-    'Last Note': `[SITE BOUND] ${workerName} checked in (${Math.round(distanceMeters)}m from court).${cleanHoldSummary}`,
+  const pinLedgerTag = serializeSitePinLedgerTag(site.id);
+  const existingSiteNotes = String(site.fields?.['Notes'] || '').replace(/\[PIN_LEDGER:[^\]]*\]/g, '').trim();
+  const updatedSiteNotes = pinLedgerTag
+    ? (existingSiteNotes ? `${existingSiteNotes}\n${pinLedgerTag}` : pinLedgerTag)
+    : existingSiteNotes;
+
+  const siteBindPatch = {
+    'Last Note': `[SITE BOUND] ${workerName} checked in (${Math.round(distanceMeters)}m from court).${cleanHoldSummary}${pinLedgerTag ? ` ${pinLedgerTag}` : ''}`,
     'Last Intent': hasActiveOutdoorHold ? 'WEATHER_HOLD_OBSERVED' : 'PRESENCE_VERIFIED'
-  }, site.id).catch(() => {});
+  };
+  if (pinLedgerTag) {
+    siteBindPatch['Notes'] = updatedSiteNotes;
+  }
+
+  airtableWriteWithAutoDrop('Sites', siteBindPatch, site.id).catch(() => {});
 
   const isMaintenance = site.fields['Workflow Mode'] === 'MAINTENANCE';
   const statusLine = isMaintenance
     ? `🛠️ *Mode:* Maintenance`
     : `📊 *Gate Status:* ${site.fields['Current Gate'] || 'Active'}`;
+
+  const pinDayBadge = (!isMaintenance && distinctPinDaysCount > 0)
+    ? `\n📅 *Crew Check-In Days Logged:* Day ${distinctPinDaysCount}`
+    : '';
 
   const environmentLine = indoor ? `\n🏢 *Environment:* Indoor Climate-Controlled (Weather Holds Bypassed)` : '';
 
@@ -1141,7 +1306,7 @@ async function bindSiteContext(config, site, worker, callerIdentity, dispatchTar
     `👤 *Technician:* ${workerName}\n` +
     `📏 *Distance:* ${Math.round(distanceMeters)}m from court pin\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `${statusLine}${environmentLine}\n` +
+    `${statusLine}${pinDayBadge}${environmentLine}\n` +
     (arrivalWeather ? `\n🌤️ *Site Telemetry:*\n${arrivalWeather}\n` : '') +
     `\n👉 Ready for pre-work sweep, punch list updates, or supply requests.`;
 
@@ -1195,9 +1360,10 @@ Input: "${typeof rawInput === 'string' ? rawInput : 'Spoken Voice Memo'}"
 
 Respond STRICTLY with JSON:
 {
-  "intent": "CREATE_MAINTENANCE_TICKET|CREATE_ESTIMATE|CONVERT_ESTIMATE|CREATE_INVOICE|CHANGE_ORDER|AR_LOOKUP|ORACLE_QUERY|INVENTORY_QUERY|INVENTORY_UPDATE|EQUIPMENT_QUERY|EQUIPMENT_UPDATE|RETURNABLES_QUERY|RETURNABLES_PICKUP|READINESS_QUERY|NAVIGATION_QUERY|COURT_SPECS_QUERY|DYNAMIC_SITE_UPDATE|LOGISTICS_DISPATCH|LEDGER_QUERY|UNKNOWN",
+  "intent": "WEEKLY_HOURS_LOG|CREATE_MAINTENANCE_TICKET|CREATE_ESTIMATE|CONVERT_ESTIMATE|CREATE_INVOICE|CHANGE_ORDER|AR_LOOKUP|ORACLE_QUERY|INVENTORY_QUERY|INVENTORY_UPDATE|EQUIPMENT_QUERY|EQUIPMENT_UPDATE|RETURNABLES_QUERY|RETURNABLES_PICKUP|READINESS_QUERY|NAVIGATION_QUERY|COURT_SPECS_QUERY|DYNAMIC_SITE_UPDATE|LOGISTICS_DISPATCH|LEDGER_QUERY|UNKNOWN",
   "referenced_site_name": "string (extract the exact site name or street address if explicitly mentioned, else null)",
   "scheduled_date": "YYYY-MM-DD or null (resolve relative dates like 'this coming Wednesday', 'tomorrow', or 'next Monday' using Current Date)",
+  "reported_hours": number or null (extract numeric weekly/total hours worked if intent is WEEKLY_HOURS_LOG, else null),
   "qbo_customer_name": "string (extract the client name if mentioned for finance)",
   "transcript_en": "string (the english translation of the text or audio)",
   "structured_payload": {}
@@ -1205,21 +1371,23 @@ Respond STRICTLY with JSON:
 
 Rules:
 - If the user sends a command without explicit update data, DO NOT extract null values inside structured_payload. Return an empty JSON object {} for structured_payload.
+- WEEKLY_HOURS_LOG ("Be Water" Crew Timesheets):
+  - If a worker reports their weekly or total hours worked via text or voice (e.g., "52 this week", "Evening total hours 56 Thankyou", "Hello boss...67 hrs this week", "Hey boss 66 hours this week", "I worked 44.5 hours"), MUST classify strictly as WEEKLY_HOURS_LOG, extract the numeric hours into reported_hours (e.g., 52, 56, 67, 44.5), and set structured_payload to {"reported_hours": number}.
 - A-FRAMES & STEEL CRATES ("Be Water" Returnables):
   1. RETURNABLES_QUERY: If the user asks where the A-frames or steel crates are across sites (e.g., "Where are my A-frames?", "Which courts still have crates or A-frames?", "Did we leave any A-frames at finished sites?"), classify strictly as RETURNABLES_QUERY and set structured_payload to {"returnables_lookup": true}.
   2. RETURNABLES_PICKUP: If the user says they are picking up, retrieving, clearing, or taking A-frames and/or steel crates back to the factory/yard (e.g., "Picking up A-frames and taking back to factory", "Grabbed the crates and A-frame from Courtside 1"), classify strictly as RETURNABLES_PICKUP and extract referenced_site_name if mentioned (else null to use Currently Bound Site).
-  3. Leaving Returnables Explicitly: If the user explicitly states they dropped off or left A-frames or crates at a specific site, classify as DYNAMIC_SITE_UPDATE and set structured_payload to {"A-Frames On Site": "Yes", "Steel Crates On Site": "Yes"} (matching what they mentioned).
+  3. Leaving Returnables Explicitly: If the user explicitly states they dropped off or left A-frames or crates at a specific site, classify as DYNAMIC_SITE_UPDATE and set structured_payload to {"A-Frames On Site": "Yes", "Steel Crates On Site": "Yes"}.
 - CREATE_MAINTENANCE_TICKET:
-  1. Explicit Scheduling: If the user asks to create, log, or schedule a maintenance ticket, service ticket, or daily assignment for court maintenance or repair (e.g., "Can you create a daily assignment for a maintenance ticket at T10 Court 4 for this coming Wednesday for a glass replacement", "Schedule maintenance at RCOR for turf seam grooming"), MUST classify as CREATE_MAINTENANCE_TICKET. Extract the explicit site into referenced_site_name, resolve any date into scheduled_date (YYYY-MM-DD), and put {"item": "maintenance scope"} into structured_payload.
+  1. Explicit Scheduling: If the user asks to create, log, or schedule a maintenance ticket, service ticket, or daily assignment for court maintenance or glass/turf work (e.g., "Can you create a daily assignment for a maintenance ticket at T10 Court 4 for this coming Wednesday for a glass replacement", "Schedule maintenance at RCOR for turf seam grooming"), MUST classify as CREATE_MAINTENANCE_TICKET. Extract the explicit site into referenced_site_name, resolve any date into scheduled_date (YYYY-MM-DD), and put {"item": "maintenance scope"} into structured_payload.
   2. On-Site Natural Narration ("Be Water"): If Currently Bound Site Mode is "MAINTENANCE" and the technician speaks or texts naturally about arriving on-site, starting a shift, or performing maintenance work on the court (e.g., "Hey, I'm on site, we're re-seaming the turf and tightening the net", "Here at Court 2, brushing sand and checking the glass"), MUST classify as CREATE_MAINTENANCE_TICKET. Leave referenced_site_name null unless another site is explicitly named, set scheduled_date to "${currentIsoDate}", and put {"item": "described work scope"} into structured_payload.
-  - DO NOT classify maintenance tickets, A-frame pickups, or on-site maintenance narration as LOGISTICS_DISPATCH.
-- LOGISTICS_DISPATCH: Only classify as LOGISTICS_DISPATCH when field crew actively need urgent parts/materials delivered to a build site or report a fabrication/production mismatch on an active install (e.g., "We need two bags of sand", "You sent two right entrances, pick up the right and bring a left entrance", "The tabs are in the wrong place", "Missing an entrance plate", "Missing a piece of steel"). Put {"item": "what is needed"} in structured_payload.
-- COURT_SPECS_QUERY: If the user asks about a specific site's court details, configuration, specifications, lights, turf color, steel color, glass, manufacturer, gate, status, or address (e.g., "Can I have the court details for 10 Highland Road", "Does Wise have lights?", "What turf does RCOR have?"), classify as COURT_SPECS_QUERY and extract the site name or street address into referenced_site_name.
-- NAVIGATION_QUERY: If the user asks for directions, a map, pin, or address to drive to a site (e.g., "Can I have directions to Padel Park"), classify as NAVIGATION_QUERY.
+  - DO NOT classify maintenance tickets, weekly hours, A-frame pickups, or on-site maintenance narration as LOGISTICS_DISPATCH.
+- LOGISTICS_DISPATCH: Only classify as LOGISTICS_DISPATCH when field crew actively need urgent parts/materials delivered to a build site or report a fabrication/production mismatch on an active install (e.g., "We need two bags of sand", "You sent two right entrances, pick up the right and bring a left entrance", "Missing an entrance plate"). Put {"item": "what is needed"} in structured_payload.
+- COURT_SPECS_QUERY: If the user asks about a specific site's court details, configuration, specifications, lights, turf color, steel color, glass, manufacturer, gate, status, or address, classify as COURT_SPECS_QUERY and extract the site name or street address into referenced_site_name.
+- NAVIGATION_QUERY: If the user asks for directions, a map, pin, or address to drive to a site, classify as NAVIGATION_QUERY.
 - LEDGER_QUERY: If the user asks analytical questions across the fleet or database (e.g., "How many courts are scheduled?", "What is our capacity?"), classify as LEDGER_QUERY.
 - DYNAMIC_SITE_UPDATE: If the user asks to update site fields or set maintenance subscribers, classify as DYNAMIC_SITE_UPDATE.
 - EQUIPMENT_QUERY / EQUIPMENT_UPDATE: For serialized fleet trailers, glass movers, and forklifts (NOT A-frames or steel crates).
-- INVENTORY_QUERY / INVENTORY_UPDATE: If the user asks for their inventory list, weekly count, low stock, checks stock levels, or reports yard counts/usage (e.g., "Can I have my inventory list?", "What needs to be counted?", "We have 14 panes of glass and 6 rolls of blue turf", "Used 4 tubs of turf adhesive").
+- INVENTORY_QUERY / INVENTORY_UPDATE: If the user asks for their inventory list, weekly count, low stock, checks stock levels, or reports yard counts/usage.
 - ORACLE_QUERY: If the user asks engineering, blueprint, concrete slab thickness, anchor bolt torque, hurricane wind-load, or lighting specification questions from technical manuals.
 - READINESS_QUERY: Only classify as READINESS_QUERY if they explicitly ask if a site is ready to mobilize or build.`;
 
@@ -1261,64 +1429,66 @@ Rules:
 
   return JSON.parse(rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
 }
+
 // ====================================================================
-// 6. BLIND VISUAL FORENSICS, VIDEO KEYFRAME SPLICER & 10-GATE PIPELINE
+// 6. BLIND VISUAL FORENSICS, PRACTICAL SAND/CLEAN THRESHOLD & PIPELINE
 // ====================================================================
 
 const INDUSTRIAL_10_GATE_PROMPT = `You are the Lead Forensic Construction Auditor for Bounce Padel.
 Evaluate the attached field photos/videos against the 10-Gate Padel Court Installation Standard. Note that naming conventions use descriptive milestone titles rather than simple numeric completion tags to ensure absolute clarity for non-technical stakeholders.
 
-Gate 0: Pre-Flight Delivery Audit & Material Inspection (CRITICAL: Inspect all offloaded freight. Verify the physical presence and undamaged condition of steel bundles, structural wire mesh panels, 12mm tempered glass panes, turf rolls, non-gating structural silicone, center posts, tensioned nets, and the complete installation kit. Flag any offloading damage, forklift cuts to turf, or cracked/chipped glass immediately as critical blockers prior to mobilization).
-Gate 1: Concrete Foundation & Sub-base Preparation (Includes bare cement foundations, indoor warehouse floors, or pre-existing tennis/sport courts. CRITICAL: Flag any large concrete cracks, uneven curing, or pooling water as blockers).
-Gate 2: Perimeter Steel Frame Erection & Anchoring (Super panoramic frames lack corner posts. Credit this gate if bottom steel is complete and top steel is connected. Temporary 4x4 wooden supports holding the top steel are expected and validate this stage prior to glass. Note: Third-party manufactured courts listed in Site Context may feature standard corner posts).
-Gate 3: Lower Perimeter Wire Mesh Installation (Credit when lower wire mesh panels, including integrated lower mesh entrance gates, are fully installed and visually straight, forming the distinct lower cage of a padel court).
-Gate 4: Upper Perimeter Structural Wire Mesh Installation (Credit when upper wire mesh extension panels are fully installed, secured, and aligned with the lower frame structure).
-Gate 5: 12mm Tempered Glass Panel Seating & Clamping (Verify glass panels are fully erected. Check the connection tabs/brackets: ensure all bolts are visually present, none are missing, and they sit flush. Do not evaluate or require tensioning).
-Gate 6: Non-Gating Structural Silicone Application (Verify application of non-gating structural silicone sealant along glass joints and structural junctions to ensure weatherproofing).
-Gate 7: Artificial Turf Unrolling, Seaming & Adhesion (Turf arrives in 3 pre-lined rolls. Verify turf is laid, cut cleanly around the perimeter, and seams are joined with minimal visual gaps. Credit photos showing seam tape and adhesive applied as valid progress for this gate).
-Gate 8: Silica Sand Infill Application & Grooming (Verify silica sand is visibly present and evenly brushed across the turf. Flag any unbrushed swirls, heavy clumps, or isolated mounds of sand as blockers, as this indicates improper pouring or spreading without final brushing).
-Gate 9: Center Net Posts & Tensioned Net Assembly (Verify the physical presence of two center posts and the net strung tightly between them without excessive sagging. Ensure safety padding is visibly installed around both posts).
-Gate 10: Worksite Stewardship & Debris Mitigation (FINAL COMPLETION STAGE ONLY: Credit Gate 10 ONLY when Gates 1 through 9—including turf, silica sand, and tensioned net—are physically complete AND the court is clean and ready for play. NEVER include 10 in "verified_gates" if turf or net are not yet installed! During early and mid-construction stages—Gates 0 through 7—staged crates, A-frames, cardboard, ladders, and active tools are normal construction workflow and MUST NOT be listed in "blockers_detected" as a Gate 10 failure; simply set "cleanliness_passed": false quietly until the court is finished and cleared for play).
+Gate 0: Pre-Flight Delivery Audit & Material Inspection (Inspect offloaded freight. Verify steel bundles, wire mesh panels, 12mm tempered glass panes, turf rolls, silicone, center posts, and nets. Flag offloading damage, forklift cuts to turf, or cracked/chipped glass immediately as critical blockers).
+Gate 1: Concrete Foundation & Sub-base Preparation (Includes bare cement foundations, indoor warehouse floors, or pre-existing sport courts. Flag large structural cracks, uneven curing, or pooling water as blockers).
+Gate 2: Perimeter Steel Frame Erection & Anchoring (Super panoramic frames lack corner posts. Credit this gate if bottom steel is complete and top steel is connected. Temporary 4x4 wooden supports holding the top steel validate this stage prior to glass).
+Gate 3: Lower Perimeter Wire Mesh Installation (Credit when lower wire mesh panels, including integrated lower mesh entrance gates, are installed and straight).
+Gate 4: Upper Perimeter Structural Wire Mesh Installation (Credit when upper wire mesh extension panels are installed, secured, and aligned).
+Gate 5: 12mm Tempered Glass Panel Seating & Clamping (Verify glass panels are erected and connection brackets/bolts sit flush. Flag missing bolts or cracked/unsecured glass as critical blockers).
+Gate 6: Non-Gating Structural Silicone Application (Verify structural silicone sealant along glass joints).
+Gate 7: Artificial Turf Unrolling, Seaming & Adhesion (Turf arrives in 3 pre-lined rolls. Verify turf is laid, cut cleanly around the perimeter, and seams are joined).
+Gate 8: Silica Sand Infill Application & Grooming (PRACTICAL FIELD TOLERANCE: Credit Gate 8 when silica sand infill is applied across the turf. Minor uneven sand swirls or light surface sand still settling into the fibers are normal on a newly sanded court—note them gently as follow-up grooming notes if noticeable, NOT as structural blockers).
+Gate 9: Center Net Posts & Tensioned Net Assembly (Verify two center posts and tensioned net strung across the center).
+Gate 10: Worksite Stewardship & Ready-for-Play Handover (Credit Gate 10 and set "cleanliness_passed": true when the court structure, glass, turf, and net are complete and the playing surface itself is clear of large ladders, heavy carts, or hazardous debris—even if minor perimeter staging or light sand-brushing swirls remain outside/around the apron. Set "cleanliness_passed": false ONLY if active ladders, heavy tools, open glue buckets, or large debris remain directly on the playing surface blocking play).
 
 CRITICAL RULES:
-1. ADDITIVE INGESTION: Credit every gate clearly supported by visual evidence. Never punish missing angles or normal active-build staging during Gates 0–7. Only flag genuine physical defects, hazards, or quality issues in "blockers_detected".
-2. GATE 0 CONDITIONAL REQUIREMENT: Gate 0 must be rigorously verified before higher structural gates are credited.
-3. VISUAL TRUTH OVERRIDES AUDIO: If the provided captions or audio claim the court is clean, finished, or ready, you MUST ignore those claims and rely STRICTLY on the visual pixel evidence. Do not let user dictation override visual reality.
-4. NO HALLUCINATION: There are exactly 11 gates (0 through 10). DO NOT output gates 11, 12, or higher under any circumstances. Never credit Gate 7 (Turf), Gate 8 (Sand), Gate 9 (Net), or Gate 10 (Ready for Play) if bare concrete/floor is visible inside the court cage.
-5. CLIENT HERO KEYFRAME SELECTION: If a video is attached, identify "best_frame_timestamp_sec" (integer seconds) representing the widest, most level, sharpest, best-lit hero view of the court progress suitable for a client milestone photo (STRICTLY avoid blurry motion frames, downward floor pans, or extreme close-ups of tools/walls).
-6. Return STRICTLY JSON:
+1. ADDITIVE INGESTION: Credit every gate clearly supported by visual evidence. Never punish missing angles or normal active-build staging during Gates 0–7.
+2. VISUAL TRUTH OVERRIDES AUDIO FOR GATES & CLEANLINESS: Rely strictly on visual pixel evidence for gate completion and cleanliness. However, if the speaker in a video explicitly states the court/site name they are standing at (e.g., "T10 Court 3"), extract that exact spoken court name into "spoken_site_name" so the router can verify site binding.
+3. NO HALLUCINATION: Only output integers 0 through 10. Never credit Gate 7, 8, 9, or 10 if bare concrete/subfloor is visible inside the court cage.
+4. CLIENT HERO KEYFRAME SELECTION: If a video is attached, identify "best_frame_timestamp_sec" (integer seconds) representing the widest, sharpest, most level view of the court suitable for a client milestone photo.
+5. Return STRICTLY JSON:
 {
   "highest_gate": number (0 to 10),
   "verified_gates": [number] (ONLY integers between 0 and 10 actually visible),
   "cleanliness_passed": boolean,
+  "spoken_site_name": "string or null (ONLY if speaker/audio explicitly names a specific court/site such as 'T10 Court 3', else null)",
+  "is_turf_replacement_only": boolean (true ONLY if speaker/context indicates turf replacement on an already-built existing court),
   "best_frame_timestamp_sec": number (seconds into video for best wide still photo, default 2),
-  "blockers_detected": ["string (ONLY genuine defects/hazards; NEVER scold for staged tools/packaging during Gates 0-7)"],
+  "blockers_detected": ["string (genuine defects, hazards, or follow-up touch-ups)"],
   "field_observations": "string (concise material/hardware/friction notes for Dark Matter log)",
-  "summary": "string (concise, encouraging 2-sentence field summary describing the specific milestone achieved in target language)"
+  "summary": "string (concise, encouraging 2-sentence field summary describing the milestone achieved in target language)"
 }`;
 
-// Maintenance-only nomenclature ("maintenance" instead of "repair") & active staging tolerance
 const MAINTENANCE_TRIAGE_PROMPT = `You are the Lead Maintenance Inspector for Bounce Padel.
-Inspect the attached court photos/videos for active maintenance work, turf seam conditioning, sand grooming, glass alignment, net tension, lighting, rust, debris, or drainage issues.
+Inspect the attached court photos/videos for active maintenance work, turf seam conditioning, sand grooming, glass replacement/alignment, silicone sealing, net tension, lighting, or drainage issues.
 
 CRITICAL RULES:
-1. VISUAL TRUTH OVERRIDES AUDIO: If the user claims the court is clean or ready, ignore it and rely STRICTLY on visual pixel evidence.
+1. VISUAL TRUTH OVERRIDES AUDIO FOR CLEANLINESS: Rely strictly on visual pixel evidence for whether tools/ladders remain on court. However, if the speaker in a video explicitly states the court/site name they are working on (e.g., "T10 Court 3"), extract that spoken court name into "spoken_site_name".
 2. NOMENCLATURE: Always use "maintenance" (never use the word "repair") in your summary and observations.
-3. ACTIVE MAINTENANCE STAGING: If active maintenance is visibly underway (e.g., turf seam tape, adhesive, 2x4 timber weights, sandbags, vacuums, blowers, or tools actively staged on the court), recognize this as normal "Maintenance in Progress"—do NOT scold the crew for forgotten debris. However, set "cleanliness_passed": false until the work is finished and all tools, cords, weights, and excess sand are physically cleared so the court is ready for play.
-4. CLIENT HERO KEYFRAME SELECTION: If a video is attached, identify "best_frame_timestamp_sec" (integer seconds) representing the clearest, widest, most level view of the court suitable for a client maintenance update photo (avoid blurry pans or floor close-ups).
+3. PRACTICAL MAINTENANCE COMPLETION: If ladders, scaffolding, suction cups, glue buckets, or timber weights are actively on the court surface, set "cleanliness_passed": false ("Maintenance in Progress"). Once the playing surface is clear and playable—even if minor fresh sand swirls are still settling into the turf—set "cleanliness_passed": true ("Maintenance Complete").
+4. CLIENT HERO KEYFRAME SELECTION: Identify "best_frame_timestamp_sec" (integer seconds) representing the clearest, widest, most level view of the court.
 
 Return STRICTLY JSON:
 {
   "highest_gate": 10,
   "verified_gates": [10],
   "cleanliness_passed": boolean,
+  "spoken_site_name": "string or null (ONLY if speaker/audio explicitly names a specific court/site such as 'T10 Court 3', else null)",
+  "is_turf_replacement_only": boolean,
   "best_frame_timestamp_sec": number (seconds into video for best wide still photo, default 2),
-  "blockers_detected": ["string (concise items still in progress or pending final cleanup before play)"],
+  "blockers_detected": ["string (concise items still in progress or pending before play)"],
   "field_observations": "string (concise asset health and maintenance notes)",
   "summary": "string (concise, professional 2-sentence maintenance update in target language using 'maintenance' rather than 'repair')"
 }`;
 
-// Helper: Self-Healing Denominator-Capped & Visual-Reality-Guarded Milestone Memory (Entry #045 + V6.1.9)
 function extractPersistedCanonicalGates(site, currentSweepCanonical = []) {
   const recovered = new Set();
   if (!site) return recovered;
@@ -1327,14 +1497,12 @@ function extractPersistedCanonicalGates(site, currentSweepCanonical = []) {
   const hasLights = String(f['Lights'] || '').trim().toLowerCase() === 'yes';
   const activeGateSequence = hasLights ? [1, 2, 3, 4, 6, 7, 8, 9] : [1, 2, 3, 4, 7, 8, 9];
 
-  // 1. Check RAM cumulative map first
   if (site.id && siteCumulativeGatesMap.has(site.id)) {
     for (const g of siteCumulativeGatesMap.get(site.id)) {
       if (g >= 1 && g <= 8) recovered.add(g);
     }
   }
 
-  // 2. Parse explicit Cleared Milestones (strip any "(X/Y)" parentheticals first so denominators are never parsed)
   const rawClearedVal = f['Cleared Milestones'] ?? f['Verified Milestones'] ?? '';
   const clearedRaw = Array.isArray(rawClearedVal) ? rawClearedVal.join(', ') : String(rawClearedVal);
   const strippedCleared = clearedRaw.replace(/\([^)]*\)/g, ' ');
@@ -1349,7 +1517,6 @@ function extractPersistedCanonicalGates(site, currentSweepCanonical = []) {
     });
   }
 
-  // 3. Parse Current Gate with strict "(X/Y Verified)" numerator cap (heals legacy "Site is clean and ready for play! (4/8 Verified)")
   const currentGateRaw = String(f['Current Gate'] || '');
   const currentGateLower = currentGateRaw.toLowerCase();
   const ratioMatch = currentGateRaw.match(/\((\d+)\s*\/\s*(\d+)/);
@@ -1370,12 +1537,9 @@ function extractPersistedCanonicalGates(site, currentSweepCanonical = []) {
   for (const item of titleToCanonical) {
     if (currentGateLower.includes(item.kw)) {
       let inferredActive = activeGateSequence.filter(g => g <= item.gate && g <= 8);
-
-      // CRITICAL SELF-HEAL: Never allow Current Gate text to backfill more active gates than its own "(X/Y Verified)" numerator
       if (verifiedCountCap !== null && Number.isFinite(verifiedCountCap) && verifiedCountCap >= 0) {
         inferredActive = inferredActive.slice(0, verifiedCountCap);
       }
-
       inferredActive.forEach(g => recovered.add(g));
       if (item.gate >= 5 && (verifiedCountCap === null || verifiedCountCap >= 4)) {
         recovered.add(5);
@@ -1384,8 +1548,6 @@ function extractPersistedCanonicalGates(site, currentSweepCanonical = []) {
     }
   }
 
-  // 4. Visual Reality Guard: If this is a wide structural sweep (sees Gate 1/2/3/4) and sees NO turf (7) and NO net (8),
-  // and Cleared Milestones did NOT explicitly record Gate 7/8, purge any stale phantom 7/8 inherited from legacy text.
   const seesBareStructure = currentSweepCanonical.some(g => [1, 2, 3, 4].includes(g));
   const seesTurfOrNetNow = currentSweepCanonical.some(g => [7, 8].includes(g));
   if (seesBareStructure && !seesTurfOrNetNow && !hasExplicitClearedList) {
@@ -1401,7 +1563,7 @@ async function translateSummaryToEnglishForClient(config, text, workerLang = 'En
   if (!raw || !config?.gemini?.apiKey) return raw;
 
   const langNorm = String(workerLang || 'english').trim().toLowerCase();
-  const hasNonAsciiScript = /[^\x00-\x7F]/.test(raw); // Catches Gurmukhi (Punjabi), Devanagari (Hindi), Spanish accents, etc.
+  const hasNonAsciiScript = /[^\x00-\x7F]/.test(raw);
   const looksNonEnglish =
     (langNorm && !langNorm.startsWith('en')) ||
     hasNonAsciiScript ||
@@ -1527,7 +1689,6 @@ async function spliceKeyFrameFromVideo(config, videoItem, preferredTimestampSec 
     const targetSec = Math.min(Math.max(0, Number(preferredTimestampSec) || 2.0), 120);
     let extracted = await runFfmpegFrameExtract(ffmpegBin, targetSec, tmpVideoPath, tmpJpgPath);
 
-    // Fallback to early frame (0.5s then 0s) if preferred timestamp exceeded video duration
     if (!extracted && targetSec > 0.5) {
       extracted = await runFfmpegFrameExtract(ffmpegBin, 0.5, tmpVideoPath, tmpJpgPath);
     }
@@ -1595,16 +1756,24 @@ function buildGeminiMediaPart(item) {
 
 async function inspectBlindVisualGroundTruth(config, mediaItem, batchText, dispatchTarget, targetedSiteOverride, site, airtableWriteWithAutoDrop) {
   const mediaPart = buildGeminiMediaPart(mediaItem);
-  if (!mediaPart) return { is_padel_court: true, detected_scene: 'Bypassed on missing media part' };
+  if (!mediaPart) return { is_padel_court: true, is_receipt: false, detected_scene: 'Bypassed on missing media part' };
 
   const flashEndpoint = String(config.gemini.endpoint || '').replace('gemini-2.5-pro', 'gemini-2.5-flash');
   const payload = {
-    system_instruction: { parts: [{ text: `Classify the physical environment. Is this a padel court? (CRITICAL: A bare concrete foundation slab, indoor warehouse slab, earthworks, crated court freight, or pre-existing tennis court being prepped for construction MUST be classified as a valid padel court environment for Gate 0/1). Output JSON {"is_padel_court": boolean, "detected_scene": string}` }] },
+    system_instruction: {
+      parts: [{
+        text: `Classify the physical image/video.
+1. If this is a paper or digital financial purchase receipt, vendor invoice slip, gas pump receipt, or restaurant/hardware store receipt, set "is_receipt": true and "is_padel_court": false.
+2. If this is a padel court, bare concrete foundation slab, indoor warehouse slab, earthworks, crated court freight, or pre-existing sport court being prepped for construction, set "is_padel_court": true and "is_receipt": false.
+3. Otherwise (macro hardware bolt, selfie, unrelated object), set both false.
+Output strictly JSON: {"is_padel_court": boolean, "is_receipt": boolean, "detected_scene": string}`
+      }]
+    },
     contents: [
       {
         parts: [
           mediaPart,
-          { text: "Examine ONLY visual frames. Disregard any audio. Is this physically inside or at the apron of a padel court or active padel court build zone? Remember, plain concrete slabs and offloaded court crates are valid padel court environments for Gate 0 and Gate 1." }
+          { text: "Examine ONLY visual frames. Is this a financial/purchase receipt, or is it inside/at a padel court or active padel court build zone?" }
         ]
       }
     ],
@@ -1621,11 +1790,16 @@ async function inspectBlindVisualGroundTruth(config, mediaItem, batchText, dispa
       body: JSON.stringify(payload)
     }, 1, 25000);
 
-    if (!res || !res.ok) return { is_padel_court: true, detected_scene: 'Bypassed on API error' };
+    if (!res || !res.ok) return { is_padel_court: true, is_receipt: false, detected_scene: 'Bypassed on API error' };
 
     const data = await res.json();
     const raw = data.candidates?.[0]?.content?.parts?.[0]?.text;
     const visualTruth = JSON.parse(raw.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
+
+    // Zero-UI Receipt Bypass: Do not send macro-hardware card if it's an expense receipt
+    if (visualTruth.is_receipt === true) {
+      return { is_padel_court: false, is_receipt: true, detected_scene: visualTruth.detected_scene || 'Expense Receipt' };
+    }
 
     if (visualTruth.is_padel_court === false) {
       console.log(`[Vision Bypass] Partial/Macro photo detected (${visualTruth.detected_scene}). Logging to dark matter instead of blocking.`);
@@ -1650,11 +1824,10 @@ async function inspectBlindVisualGroundTruth(config, mediaItem, batchText, dispa
 
     return visualTruth;
   } catch (err) {
-    return { is_padel_court: true, detected_scene: 'Bypassed on parse error' };
+    return { is_padel_court: true, is_receipt: false, detected_scene: 'Bypassed on parse error' };
   }
 }
 
-// UI HELPER: Generates a 10-block progress bar based on percentage (11 gates total 0-10)
 function generateProgressBar(count) {
   const totalGates = 11;
   const clampedCount = Math.min(Math.max(count, 0), totalGates);
@@ -1742,7 +1915,6 @@ async function evaluateCourtMediaBatch(config, items, cumulativeContext, mainten
   return { highest_gate: 0, verified_gates: [], cleanliness_passed: true, blockers_detected: [], summary: 'API evaluation failed.' };
 }
 
-// Helper: Extract requester phone from a Maintenance ticket via Contacts match (without altering permanent site subscribers)
 async function resolveTicketRequesterPhone(config, ticketRecord) {
   if (!ticketRecord || !ticketRecord.fields) return null;
   const notes = String(ticketRecord.fields['Notes'] || '');
@@ -1770,38 +1942,105 @@ async function resolveTicketRequesterPhone(config, ticketRecord) {
   return null;
 }
 
+// Helper: Match an explicitly spoken or captioned site name against cached Airtable Sites
+async function resolveExplicitlyNamedSite(config, hintText) {
+  if (!hintText || typeof config.getCachedSites !== 'function') return null;
+  const needle = String(hintText).trim().toLowerCase().replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (needle.length < 3) return null;
+
+  try {
+    const sites = (await config.getCachedSites()) || [];
+    const validSites = sites.filter(s => s && !isOperationalOrExecutiveSite(s));
+
+    // 1. Exact Site Name match
+    const exact = validSites.find(s => String(s.fields?.['Site Name'] || '').trim().toLowerCase().replace(/\s+/g, ' ') === needle);
+    if (exact) return exact;
+
+    // 2. Contains full Site Name (longest name wins so "T10 Court 3" beats "T10")
+    const sortedByLen = [...validSites].sort((a, b) =>
+      String(b.fields?.['Site Name'] || '').length - String(a.fields?.['Site Name'] || '').length
+    );
+    for (const s of sortedByLen) {
+      const sName = String(s.fields?.['Site Name'] || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      if (sName.length >= 4 && needle.includes(sName)) {
+        return s;
+      }
+    }
+  } catch (err) {
+    console.warn('[Explicit Site Resolver Warning]:', err.message);
+  }
+  return null;
+}
+
 async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop, oracleFileURIs) {
-  const { items, site, worker, dispatchTarget, callerIdentity } = currentBatch;
+  let { items, site, worker, dispatchTarget, callerIdentity } = currentBatch;
   const workerName = worker?.fields?.['Full Name'] || callerIdentity?.name || 'Field Tech';
   const workerLang = worker?.fields?.['Language'] || callerIdentity?.language || 'English';
   const combinedCaptions = items.map(i => i.caption).filter(Boolean).join(' | ');
 
-  if (!site) {
-    await sendWhatsAppMessage(
-      config,
-      dispatchTarget,
-      `📍 *SITE CONTEXT REQUIRED*\nReceived ${items.length} file(s), but you are not currently checked in to a court.\n\nDrop a 📍 *WhatsApp Location Pin* on-site first, then re-send your sweep.`
-    );
-    return;
-  }
-
   try {
-    const siteName = String(site.fields['Site Name'] || 'Active Court').trim();
-    const workflowMode = site.fields['Workflow Mode'] || 'INSTALLATION';
-    const siteStatus = site.fields['Site Status'] || 'ACTIVE';
-    const hasLights = site.fields['Lights'] || site.fields['Light'] || 'Unknown';
-    const manufacturer = site.fields['Manufacturer'] || 'Bounce Padel';
-    const modelType = site.fields['Model Type'] || 'Standard';
-
-    // Stage 1: Blind Visual Ground-Truth Verification (Cold Inspection via Fast Flash)
+    // Stage 0: Cold Visual Ground-Truth & Zero-UI Expense Receipt Auto-Intercept (Works even when NOT pinned to a site!)
     const firstVisual = items.find(i => i.type === 'image' || i.type === 'video');
+    let coldGroundTruth = null;
+
     if (firstVisual) {
-      const groundTruth = await inspectBlindVisualGroundTruth(config, firstVisual, combinedCaptions, dispatchTarget, site, site, airtableWriteWithAutoDrop);
-      if (groundTruth && groundTruth.is_padel_court === false) {
-        await logToDarkMatterVault(config, siteName, workerName, 'PARTIAL_HARDWARE', combinedCaptions, groundTruth.detected_scene);
+      coldGroundTruth = await inspectBlindVisualGroundTruth(config, firstVisual, combinedCaptions, dispatchTarget, site, site, airtableWriteWithAutoDrop);
+
+      if (coldGroundTruth && coldGroundTruth.is_receipt === true) {
+        console.log(`[Zero-UI Receipt Router] Cold pass detected financial receipt from ${workerName}. Routing directly to QBO Expenses.`);
+        try {
+          const finance = require('./finance');
+          if (finance && typeof finance.handleReceiptUpload === 'function') {
+            const wrappedSend = (target, msg) => sendWhatsAppMessage(config, target, msg);
+            await finance.handleReceiptUpload(
+              config,
+              currentBatch,
+              dispatchTarget,
+              wrappedSend,
+              { ...(callerIdentity || {}), name: workerName, workerRecord: worker },
+              airtableWriteWithAutoDrop
+            );
+            return;
+          }
+        } catch (recErr) {
+          console.error('[Zero-UI Receipt Router Error]:', recErr.message);
+        }
+      }
+
+      if (coldGroundTruth && coldGroundTruth.is_padel_court === false) {
+        const currentSiteName = site ? String(site.fields?.['Site Name'] || 'Unbound').trim() : 'Unbound';
+        await logToDarkMatterVault(config, currentSiteName, workerName, 'PARTIAL_HARDWARE', combinedCaptions, coldGroundTruth.detected_scene);
         return;
       }
     }
+
+    // Pre-check caption for explicit court override before requiring a pin
+    if (combinedCaptions) {
+      const captionSite = await resolveExplicitlyNamedSite(config, combinedCaptions);
+      if (captionSite && (!site || captionSite.id !== site.id)) {
+        console.log(`[Site Auto-Switch] Caption named "${captionSite.fields['Site Name']}" (was "${site?.fields?.['Site Name'] || 'None'}"). Switching context.`);
+        site = captionSite;
+        if (callerIdentity?.phone) {
+          userActiveSiteMap.set(normalizeE164Phone(callerIdentity.phone), site.id);
+        }
+      }
+    }
+
+    if (!site) {
+      await sendWhatsAppMessage(
+        config,
+        dispatchTarget,
+        `📍 *SITE CONTEXT REQUIRED*\nReceived ${items.length} file(s), but you are not currently checked in to a court.\n\nDrop a 📍 *WhatsApp Location Pin* on-site (or include the court name in your caption), then re-send your sweep.`
+      );
+      return;
+    }
+
+    let siteName = String(site.fields['Site Name'] || 'Active Court').trim();
+    let workflowMode = site.fields['Workflow Mode'] || 'INSTALLATION';
+    let siteStatus = site.fields['Site Status'] || 'ACTIVE';
+    let hasLights = site.fields['Lights'] || site.fields['Light'] || 'Unknown';
+    let manufacturer = site.fields['Manufacturer'] || 'Bounce Padel';
+    let modelType = site.fields['Model Type'] || 'Standard';
 
     // Stage 2: Parallel Supabase Vault Archival + Forensic Evaluation (Adaptive Pro -> Flash Breaker)
     const uploadPromises = items.map(async (item) => {
@@ -1820,13 +2059,34 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
     });
 
     const [uploadedAssets, audit] = await Promise.all([Promise.all(uploadPromises), evalPromise]);
+
+    // V6.2.0 Spoken Wrong-Site Self-Correction (e.g., speaking "T10 Court 3" in video while stale-bound to "RCOR Court 2")
+    if (audit && audit.spoken_site_name) {
+      const spokenMatchedSite = await resolveExplicitlyNamedSite(config, audit.spoken_site_name);
+      if (spokenMatchedSite && spokenMatchedSite.id !== site.id) {
+        console.log(`[Spoken Site Auto-Heal] Video audio named "${spokenMatchedSite.fields['Site Name']}" vs stale bound "${siteName}". Re-binding session!`);
+        site = spokenMatchedSite;
+        siteName = String(site.fields['Site Name'] || 'Active Court').trim();
+        workflowMode = site.fields['Workflow Mode'] || 'INSTALLATION';
+        siteStatus = site.fields['Site Status'] || 'ACTIVE';
+        hasLights = site.fields['Lights'] || site.fields['Light'] || 'Unknown';
+        manufacturer = site.fields['Manufacturer'] || 'Bounce Padel';
+        modelType = site.fields['Model Type'] || 'Standard';
+
+        const speakerPhone = normalizeE164Phone(callerIdentity?.phone || dispatchTarget);
+        if (speakerPhone) {
+          userActiveSiteMap.set(speakerPhone, site.id);
+        }
+        if (worker?.id) {
+          recordWorkerSitePinDay(site, worker.id);
+        }
+      }
+    }
+
     const validAssets = uploadedAssets.filter(a => Boolean(a.signedUrl));
     const validLinks = validAssets.map(a => a.signedUrl);
-
-    // Primary media link for Sites ('Latest Video Link'): prefer video if uploaded, otherwise first valid asset
     const primarySiteMediaUrl = validAssets.find(a => a.type === 'video')?.signedUrl || validLinks[0] || null;
 
-    // Joy Cannon & Reports 2 still image: prefer an uploaded photo; if video-only, splice best JPEG keyframe via ffmpeg
     let joyCannonStillImageUrl = validAssets.find(a => a.type === 'image')?.signedUrl || null;
     if (!joyCannonStillImageUrl) {
       const videoEntry = uploadedAssets.find(a => a.type === 'video');
@@ -1839,17 +2099,33 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       }
     }
 
-    // Enforce Strict Gate 10 Completion Lock & Non-Monotonic Cleanliness Guardrail (0-10)
+    // Practical Sand & Cleanliness Tolerance (V6.2.0)
     let verifiedGates = Array.isArray(audit.verified_gates)
       ? [...new Set(audit.verified_gates.map(n => Number(n)).filter(g => Number.isInteger(g) && g >= 0 && g <= 10))]
       : [];
 
+    const rawBlockers = Array.isArray(audit.blockers_detected) ? audit.blockers_detected : [];
+    const seriousHazardPattern = /\b(crack(?:ed)?\s*glass|shatter|broken\s*glass|unsecured\s*glass|missing\s*bolt|structural\s*hazard|standing\s*water|flood|unsafe|ladder\s*on\s*court|scaffolding\s*on\s*court)\b/i;
+    const minorSandOrPerimeterPattern = /\b(sand\s*(?:swirl|clump|mound|brushing|infill|distribution|uneven)|minor\s*debris|packaging|apron|perimeter)\b/i;
+
+    const seriousDefects = rawBlockers.filter(b => seriousHazardPattern.test(String(b || '')));
+    const hasTurfAndNetVisible = verifiedGates.includes(7) && verifiedGates.includes(9);
+    const onlyMinorSandBlockers =
+      rawBlockers.length > 0 &&
+      seriousDefects.length === 0 &&
+      rawBlockers.every(b => minorSandOrPerimeterPattern.test(String(b || '')));
+
+    const practicalCleanPassed =
+      seriousDefects.length === 0 &&
+      (audit.cleanliness_passed === true || (hasTurfAndNetVisible && onlyMinorSandBlockers));
+
     if (workflowMode === 'INSTALLATION') {
-      const hasTurfAndNetInSweep = verifiedGates.includes(7) && verifiedGates.includes(9);
-      if (audit.cleanliness_passed === false || !hasTurfAndNetInSweep) {
+      if (!practicalCleanPassed || !hasTurfAndNetVisible) {
         verifiedGates = verifiedGates.filter(g => g !== 10);
+      } else if (practicalCleanPassed && hasTurfAndNetVisible && !verifiedGates.includes(10)) {
+        verifiedGates.push(10);
       }
-    } else if (audit.cleanliness_passed === false) {
+    } else if (!practicalCleanPassed) {
       verifiedGates = verifiedGates.filter(g => g !== 10);
     }
 
@@ -1857,35 +2133,31 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       ? Math.max(...verifiedGates)
       : Math.min(Math.max(Number(audit.highest_gate) || 0, 0), 9);
 
-    // Filter out premature Gate 10 debris nagging during early/mid construction (Gates 0-7)
-    const filteredBlockers = Array.isArray(audit.blockers_detected)
-      ? audit.blockers_detected.filter(b => {
-          if (workflowMode === 'INSTALLATION' && highestForensicInSweep < 8) {
-            return !/gate\s*10|scattered.*tools|construction\s*debris|packaging/i.test(String(b || ''));
-          }
-          return true;
-        })
-      : [];
+    const filteredBlockers = rawBlockers.filter(b => {
+      const s = String(b || '');
+      if (workflowMode === 'INSTALLATION' && highestForensicInSweep < 8) {
+        return !/gate\s*10|scattered.*tools|construction\s*debris|packaging/i.test(s);
+      }
+      return true;
+    });
 
-    // Map forensic 0-10 gates to canonical 9-gate named milestones (Lights-aware & passive Silicone)
     const forensicToCanonicalMap = {
-      1: 1, // Foundation and site readiness
-      2: 2, // Steel frame up
-      3: 3, // Side mesh and upper mesh up
-      4: 3, // Side mesh and upper mesh up
-      5: 4, // Glass installed
-      6: 5, // Silicone applied (passive)
-      7: 7, // Turf installed and sand is in
-      8: 7, // Turf installed and sand is in
-      9: 8, // Net posts and net are up
-      10: 9 // Site is clean and ready for play!
+      1: 1,
+      2: 2,
+      3: 3,
+      4: 3,
+      5: 4,
+      6: 5,
+      7: 7,
+      8: 7,
+      9: 8,
+      10: 9
     };
 
     const currentSweepCanonical = [...new Set(
       verifiedGates.map(g => forensicToCanonicalMap[g]).filter(Boolean)
     )];
 
-    // Merge self-healing cumulative structural memory (1..8) while keeping Gate 9 (Site Cleanliness) strictly non-monotonic
     const cumulativeSet = workflowMode === 'INSTALLATION'
       ? extractPersistedCanonicalGates(site, currentSweepCanonical)
       : new Set();
@@ -1896,7 +2168,12 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 
     const requiredStructuralCanonical = [1, 2, 3, 4, 7, 8];
     const hasAllStructuralCanonical = requiredStructuralCanonical.every(g => cumulativeSet.has(g));
-    const isInstallationComplete = workflowMode === 'INSTALLATION' && hasAllStructuralCanonical && audit.cleanliness_passed === true;
+    const wasAlreadyMaintenance = String(site.fields['Workflow Mode'] || '').toUpperCase() === 'MAINTENANCE';
+    const isInstallationComplete =
+      workflowMode === 'INSTALLATION' &&
+      seriousDefects.length === 0 &&
+      hasAllStructuralCanonical &&
+      practicalCleanPassed;
 
     const canonicalGates = [...cumulativeSet].sort((a, b) => a - b);
     if (isInstallationComplete && !canonicalGates.includes(9)) {
@@ -1934,11 +2211,11 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       : (verifiedGates.length > 0 ? (fallbackMilestoneMap[highestForensicInSweep] || `Milestone ${highestForensicInSweep}`) : 'Pre-Flight Delivery Audit');
 
     const gateLabel = workflowMode === 'MAINTENANCE'
-      ? (audit.cleanliness_passed ? 'Maintenance Complete' : 'Maintenance in Progress')
+      ? (practicalCleanPassed ? 'Maintenance Complete' : 'Maintenance in Progress')
       : (canonicalProgress ? canonicalProgress.currentGateLabel : `${latestMilestoneTitle} (${verifiedGates.length}/11 Verified)`);
 
-    // Stage 3: Ledger Mutation (Sites & Reports 2) + Direct Completion % & Cleared Milestones Sync + Returnables
-    const auditNote = `[FORENSIC SWEEP] ${workerName}: ${gateLabel}. ${audit.summary || ''}${validLinks.length > 0 ? `\nVault: ${validLinks.join(', ')}` : ''}`;
+    const pinLedgerTag = serializeSitePinLedgerTag(site.id);
+    const auditNote = `[FORENSIC SWEEP] ${workerName}: ${gateLabel}. ${audit.summary || ''}${validLinks.length > 0 ? `\nVault: ${validLinks.join(', ')}` : ''}${pinLedgerTag ? `\n${pinLedgerTag}` : ''}`;
 
     const sitePatch = {
       'Last Note': auditNote,
@@ -1951,7 +2228,6 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       sitePatch['Latest Video Link'] = primarySiteMediaUrl;
     }
 
-    // "Be Water" Caption-Aware Returnables Pickup Detection on Media Sweeps
     const captionLower = String(combinedCaptions || '').toLowerCase();
     const captionIndicatesReturnablesPickup =
       /\b(pick(?:ed|ing)?\s+up|retriev(?:ed|ing)|grab(?:bed|bing)?|loaded|taking\s+back|clearing)\b/i.test(captionLower) &&
@@ -1969,7 +2245,6 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       }
     }
 
-    // Autonomous Build Time-Slice Stamps + Completion % + Cleared Milestones Persistence + Returnables Seeding
     if (workflowMode === 'INSTALLATION') {
       if (!site.fields['Install Started'] && verifiedGates.some(g => g >= 1)) {
         sitePatch['Install Started'] = new Date().toISOString();
@@ -1979,7 +2254,6 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
         sitePatch['Completion %'] = Number(canonicalProgress.ratio.toFixed(2));
       }
 
-      // Persist Cleared Milestones (Gates 1..8) to Airtable so cumulative memory survives Render restarts
       if (cumulativeSet.size > 0) {
         const persistedMilestoneStr = [...cumulativeSet]
           .filter(g => g >= 1 && g <= 8)
@@ -1991,7 +2265,6 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
         }
       }
 
-      // Auto-seed A-Frames On Site & Steel Crates On Site = 'Yes' on first verified installation sweep
       if (verifiedGates.length > 0 && !site.fields['A-Frames Retrieved'] && !captionIndicatesReturnablesPickup) {
         if (!site.fields['A-Frames On Site']) {
           sitePatch['A-Frames On Site'] = 'Yes';
@@ -2015,9 +2288,10 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 
     await airtableWriteWithAutoDrop('Sites', sitePatch, site.id);
 
-    // Stage 3B: Maintenance Ticket Sync & Two-Transition Joy Cannon Trigger Detection
-    let maintenanceTransition = null; // 'STARTED' | 'COMPLETED' | null
+    // Stage 3B: Maintenance Ticket Sync, Pin-to-Sweep Duration Telemetry & Two-Transition Joy Cannon
+    let maintenanceTransition = null;
     let matchedMaintenanceTicket = null;
+    let computedMaintSpanHrs = null;
 
     if (workflowMode === 'MAINTENANCE' && typeof config.getCachedOpenAssignments === 'function') {
       try {
@@ -2030,7 +2304,21 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
           return isServiceOrMaint && Array.isArray(sIds) && sIds.includes(site.id);
         });
 
-        const nowIso = new Date().toISOString();
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+        const arrivalKey = worker?.id ? `${worker.id}_${site.id}` : null;
+        const pinArrivalMs = arrivalKey ? workerMaintenanceArrivalMap.get(arrivalKey) : null;
+
+        if (practicalCleanPassed && pinArrivalMs && nowMs > pinArrivalMs) {
+          const rawHrs = (nowMs - pinArrivalMs) / (1000 * 60 * 60);
+          if (rawHrs >= 0.05 && rawHrs <= 16) {
+            computedMaintSpanHrs = Number(rawHrs.toFixed(2));
+            if (worker?.id) {
+              addWorkerWeeklyMaintHours(worker.id, computedMaintSpanHrs);
+            }
+          }
+        }
+
         if (matchedMaintenanceTicket) {
           const currentTicketStatus = String(matchedMaintenanceTicket.fields?.['Status'] || 'Open').trim();
           const existingNotes = String(matchedMaintenanceTicket.fields?.['Notes'] || '');
@@ -2039,14 +2327,29 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
           };
           if (worker?.id) ticketPatch['Worker'] = [worker.id];
 
-          if (currentTicketStatus === 'Open' && audit.cleanliness_passed === false) {
+          if (currentTicketStatus === 'Open' && !practicalCleanPassed) {
             ticketPatch['Status'] = 'In Progress';
-            if (!matchedMaintenanceTicket.fields?.['Start Time']) ticketPatch['Start Time'] = nowIso;
+            if (!matchedMaintenanceTicket.fields?.['Start Time']) {
+              ticketPatch['Start Time'] = pinArrivalMs ? new Date(pinArrivalMs).toISOString() : nowIso;
+            }
             maintenanceTransition = 'STARTED';
-          } else if ((currentTicketStatus === 'In Progress' || currentTicketStatus === 'Open') && audit.cleanliness_passed === true) {
+          } else if ((currentTicketStatus === 'In Progress' || currentTicketStatus === 'Open') && practicalCleanPassed) {
             ticketPatch['Status'] = 'Complete';
-            if (!matchedMaintenanceTicket.fields?.['Start Time']) ticketPatch['Start Time'] = nowIso;
+            const startIso = matchedMaintenanceTicket.fields?.['Start Time'] || (pinArrivalMs ? new Date(pinArrivalMs).toISOString() : nowIso);
+            ticketPatch['Start Time'] = startIso;
             ticketPatch['End Time'] = nowIso;
+
+            const startEpoch = new Date(startIso).getTime();
+            if (!computedMaintSpanHrs && Number.isFinite(startEpoch) && nowMs > startEpoch) {
+              const ticketHrs = (nowMs - startEpoch) / (1000 * 60 * 60);
+              if (ticketHrs >= 0.05 && ticketHrs <= 16) {
+                computedMaintSpanHrs = Number(ticketHrs.toFixed(2));
+                if (worker?.id) addWorkerWeeklyMaintHours(worker.id, computedMaintSpanHrs);
+              }
+            }
+            if (computedMaintSpanHrs !== null) {
+              ticketPatch['Assignment Duration (hrs)'] = computedMaintSpanHrs;
+            }
             maintenanceTransition = 'COMPLETED';
           }
 
@@ -2088,22 +2391,56 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       }
     }
 
-    // Stage 5: Asymmetric Stakeholder Output (Field Card + English Joy Cannon with Spliced Image)
+    // Stage 4B: Subcontractor Flat-Rate Court / Turf Payout Staging -> Executive WhatsApp QBO Approval Card
+    const isTurfReplacementCompleted =
+      Boolean(audit.is_turf_replacement_only) &&
+      practicalCleanPassed &&
+      (verifiedGates.includes(7) || verifiedGates.includes(8) || /\bturf\s*(?:replace|install|swap)/i.test(combinedCaptions));
+
+    if ((isInstallationComplete && !wasAlreadyMaintenance) || isTurfReplacementCompleted) {
+      try {
+        const finance = require('./finance');
+        const execPhone = normalizeE164Phone(config?.meta?.targetVerifiedPhone || '');
+        const allWorkers = typeof config.getCachedWorkers === 'function' ? (await config.getCachedWorkers()) : [];
+
+        if (finance && typeof finance.stageInstallerCourtPayouts === 'function' && execPhone) {
+          const wrappedSendMsg = (target, msg) => sendWhatsAppMessage(config, target, msg);
+          await finance.stageInstallerCourtPayouts(config, {
+            site,
+            leadWorker: worker,
+            allWorkers,
+            sitePinDaysByWorkerId: getSitePinDaysPlainObject(site),
+            isTurfReplacement: isTurfReplacementCompleted && !isInstallationComplete,
+            executivePhone: execPhone,
+            sendWhatsAppMessage: wrappedSendMsg,
+            sendWhatsAppButtons
+          });
+        }
+      } catch (payoutErr) {
+        console.warn('[Subcontractor Payout Staging Warning]:', payoutErr.message);
+      }
+    }
+
+    // Stage 5: Asymmetric Stakeholder Output (Field Card + English Client Broadcast)
+    const blockersHeading = practicalCleanPassed ? '📝 *Follow-Up Notes:*' : '⚠️ *Pending Adjustments:*';
     const blockersBlock = filteredBlockers.length > 0
-      ? `\n⚠️ *Pending Adjustments:*\n${filteredBlockers.map(b => `• ${b}`).join('\n')}\n`
+      ? `\n${blockersHeading}\n${filteredBlockers.map(b => `• ${b}`).join('\n')}\n`
       : '';
 
-    // Only surface Final Cleanup Pending during late-stage installation (Gate 8+) or active Maintenance
     const showCleanWarning =
-      audit.cleanliness_passed === false &&
+      !practicalCleanPassed &&
       (workflowMode === 'MAINTENANCE' || highestForensicInSweep >= 8);
 
     const cleanWarning = showCleanWarning
-      ? `\n🧹 *Final Cleanup Pending:* Tools, cords, or materials still visible on court.\n`
+      ? `\n🧹 *Final Cleanup Pending:* Tools, ladders, or active materials still visible on playing surface.\n`
       : '';
 
     const completionNotice = isInstallationComplete
       ? `\n🔄 *Lifecycle Transition:* Court automatically flipped to *Maintenance Mode*.\n`
+      : '';
+
+    const maintSpanLine = computedMaintSpanHrs !== null
+      ? `\n⏱️ *On-Site Span:* ${computedMaintSpanHrs} hrs (Pin → Completion)\n`
       : '';
 
     const returnablesClearedNotice = captionIndicatesReturnablesPickup
@@ -2112,8 +2449,8 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 
     let punchCard = '';
     if (workflowMode === 'MAINTENANCE') {
-      const maintStatus = audit.cleanliness_passed ? '🟢 Maintenance Complete' : '🔧 Maintenance in Progress';
-      const maintBar = audit.cleanliness_passed ? '[██████████] Ready for Play' : '[█████░░░░░] Active';
+      const maintStatus = practicalCleanPassed ? '🟢 Maintenance Complete' : '🔧 Maintenance in Progress';
+      const maintBar = practicalCleanPassed ? '[██████████] Ready for Play' : '[█████░░░░░] Active';
 
       punchCard = `🛠️ *TITAN OS | MAINTENANCE UPDATE*\n` +
         `──────────────────────────────\n` +
@@ -2123,7 +2460,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
         `📊 *Readiness:* ${maintBar}\n` +
         `──────────────────────────────\n` +
         `${audit.summary || 'Maintenance sweep logged to digital twin.'}` +
-        `${blockersBlock}${cleanWarning}${returnablesClearedNotice}`;
+        `${maintSpanLine}${blockersBlock}${cleanWarning}${returnablesClearedNotice}`;
     } else {
       punchCard = `🎾 *TITAN OS | PROGRESS CONFIRMED*\n` +
         `──────────────────────────────\n` +
@@ -2138,7 +2475,6 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 
     await sendWhatsAppMessage(config, dispatchTarget, punchCard);
 
-    // FORMAT 2: EXTERNAL JOY CANNON BROADCAST (CONSTRUCTION MILESTONES)
     if (workflowMode === 'INSTALLATION' && verifiedGates.length > 0) {
       const subscriberPhones = site.fields['Subscribed Phones'] || site.fields['Subscriber Phones'] || site.fields['Client Phone'];
       if (subscriberPhones) {
@@ -2158,7 +2494,6 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       }
     }
 
-    // FORMAT 3: EXTERNAL JOY CANNON BROADCAST (MAINTENANCE START / COMPLETE WATERFALL)
     if (workflowMode === 'MAINTENANCE' && maintenanceTransition) {
       const baseSubscribers =
         site.fields['Maintenance Subscribers'] ||
@@ -2214,7 +2549,6 @@ function cleanEmailPreviewText(rawText) {
     .slice(0, 220);
 }
 
-// Zero-Cost Pre-LLM Automated Receipt Bypass (never drops human forwards)
 function isAutomatedNoiseEmail(primarySender, subjectLine) {
   const sender = String(primarySender || '').toLowerCase().trim();
   const subj = String(subjectLine || '').trim();
@@ -2293,7 +2627,6 @@ async function handleInboundEmail(config, emailPayload, getCachedContacts) {
       return;
     }
 
-    // Extract clean readable text (strip HTML if falling back to html)
     const rawPlain = String(emailPayload?.text || '').trim();
     const rawHtml = String(emailPayload?.html || '')
       .replace(/<style[\s\S]*?<\/style>/gi, ' ')
@@ -2328,7 +2661,7 @@ Categories:
 - MAINTENANCE_REQUEST: Court maintenance, glass replacement, turf grooming, lighting issue, or warranty service.
 - PARTNER_INTRO: Warm introduction, general contractor, architect, or strategic partner outreach.
 - ACTIVE_PROJECT: Direct client, team, vendor COD/freight invoice, landlord, or site logistics coordination on an active padel court build or scheduled pickup/visit.
-- NOISE_SPAM_RECEIPT: Newsletters, automated SaaS billing receipts (Google Workspace, Intuit auto-replies), cold marketing/SEO spam, general legal/immigration/HR admin unrelated to a court build, or routine automated notifications.
+- NOISE_SPAM_RECEIPT: Newsletters, automated SaaS billing receipts (Google Workspace, Intuit auto-replies, Render, Booking.com promos), cold marketing/SEO spam, general legal/immigration/HR admin unrelated to a court build, or routine automated notifications.
 
 Return STRICTLY JSON:
 {
@@ -2369,7 +2702,6 @@ Return STRICTLY JSON:
 
     const draftText = String(triage.draft_reply || '').trim().slice(0, 340);
 
-    // Register verified critical email thread in server.js V6.1.9 (protects active session from spam overwrites)
     if (typeof config.registerCriticalEmailSession === 'function') {
       config.registerCriticalEmailSession({
         from: emailPayload?.from || '',
@@ -2416,7 +2748,6 @@ Return STRICTLY JSON:
       `*Suggested Draft:*\n\n` +
       `${draftText}`;
 
-    // Meta supports up to 3 interactive buttons (<=20 chars each)
     let buttons;
     if (ccRecipients.length > 0) {
       buttons = [
@@ -2437,7 +2768,6 @@ Return STRICTLY JSON:
       await sendWhatsAppButtons(config, phone, formattedDispatch, buttons);
     }
 
-    // Autonomous Daily Assignment Creation for Commercial Leads & Maintenance Requests (Single-Pass)
     if (triage.category === 'COMMERCIAL_LEAD' || triage.category === 'MAINTENANCE_REQUEST') {
       try {
         const assignmentFields = {
@@ -2505,7 +2835,6 @@ function normalizeSitePayload(rawPayload, cachedSiteRecord) {
       continue;
     }
 
-    // Checkbox field handling ('A-Frames Retrieved' is a boolean checkbox in Airtable)
     if (actualKey === 'A-Frames Retrieved') {
       if (typeof value === 'boolean') {
         normalized[actualKey] = value;
@@ -2539,6 +2868,12 @@ module.exports = {
   userActiveSiteMap,
   dailyEasterEggTracker,
   siteCumulativeGatesMap,
+  siteWorkerPinDaysMap,
+  workerMaintenanceArrivalMap,
+  workerWeeklyMaintHoursMap,
+  recordWorkerSitePinDay,
+  getSitePinDaysPlainObject,
+  getWorkerWeeklyMaintHours,
   getUserBoundSiteId,
   updateSessionContext,
   sendWhatsAppReaction,
