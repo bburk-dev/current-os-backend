@@ -1,16 +1,16 @@
 /**
- * TITAN OS V6.2.1 — HEADLESS ERP ORCHESTRATOR
+ * TITAN OS V6.3.0 — HEADLESS WHATSAPP ERP ORCHESTRATOR
  * Module: server.js
- * Purpose: Single-Threaded Atomic Boot, Loud Module Boot Diagnostics, Native Meta
- *          Webhooks, Credential Sanitization, Rate-Limited Airtable Pacer & Linked-
- *          Record Resolver, Adaptive 10-Min Pro->Flash 503/Timeout Circuit Breaker,
- *          Thread-Aware Executive Email Copilot, Multimodal Two-Way Client Concierge,
- *          Canonical 9-Gate Named Milestones, Maintenance Service Mode Guard,
- *          Voice & Text Multi-Court >3 Venue Disambiguation ("Court 3", "T10 Court 3"),
- *          Subcontractor Flat-Rate & Natural Weekly Hours ("52 this week") -> One-Tap
- *          QBO Supplier Bill Approval Engine, Autonomous Returnables Engine,
- *          Retroactive "Be Water" Media Binding Buffer, Large Video Gemini File API
- *          Ingestion (>12MB), Delegated Gmail Diagnostic & 2-Min Poller, and Swarm Dispatch.
+ * Purpose: Single-Threaded Atomic Boot (WEB_CONCURRENCY=1), Loud Module Boot Diagnostics,
+ *          Native Meta Webhooks (v21.0), Credential Sanitization, Rate-Limited Airtable
+ *          Pacer & Universal 422 Schema Auto-Healer, Adaptive 10-Min Pro->Flash Circuit
+ *          Breaker, Single & Batch WhatsApp Contact Card ('contacts') Subscriber Assignment
+ *          to Single/Multi-Court Sites ('Subscribed Phones' + 'Contacts'), One-Tap Payroll
+ *          Receipt Triage (100% Out-of-Pocket HST Pass-Through vs. Company Card -> QBO),
+ *          Autonomous Gate 2/5/7 BOM Depletion Trigger, Spoken Supply/Consumable Intake,
+ *          Role-Scoped V1 Field + Fabrication Reports ('Executive Leadership'), Central
+ *          Network & Partner Oversight ('iNOC Manager'), Weekly & Month-End Digests
+ *          ('Bookkeeping' — Vanessa), Thread-Aware Gmail Copilot, and Two-Way Client Concierge.
  */
 
 // ====================================================================
@@ -333,6 +333,7 @@ const CACHE_TTL_MS = 10 * 60 * 1000;
 const ASSIGNMENTS_CACHE_TTL_MS = 3 * 60 * 1000;
 const UNBOUND_MEDIA_TTL_MS = 10 * 60 * 1000;
 const MULTI_COURT_SELECT_TTL_MS = 10 * 60 * 1000;
+const CONTACT_CARD_BUFFER_TTL_MS = 10 * 60 * 1000;
 const DRAFT_LOCK_TTL_MS = 10 * 60 * 1000;
 const CLIENT_REPLY_TTL_MS = 15 * 60 * 1000;
 const PRO_CIRCUIT_COOLDOWN_MS = 10 * 60 * 1000;
@@ -341,6 +342,7 @@ let serverProCircuitOpenUntil = 0;
 const pendingNewSiteRequests = new Map();
 const pendingUnboundMediaBatches = new Map();
 const pendingCourtSelections = new Map(); // Key: speakerPhone -> { candidates: [], timestamp: number }
+const pendingContactCardBatches = new Map(); // Key: speakerPhone -> { contacts: [], updatedAtMs: number }
 const processedMessageIds = new Map();
 const processedGmailIds = new Set();
 const DEDUP_TTL_MS = 300 * 1000;
@@ -522,6 +524,7 @@ async function airtablePacedFetch(url, options = {}, retries = 3) {
     }
   });
 }
+
 async function discoverAirtableBaseSchema(force = false) {
   if (airtableSchemaCache.discovered && !force) return airtableSchemaCache;
   if (!CONFIG.airtable.apiKey || !CONFIG.airtable.baseId) return airtableSchemaCache;
@@ -820,6 +823,8 @@ async function airtableWriteWithAutoDrop(tableName, payload, recordId = null, re
   }
   let resolvedTable = tableName;
   if (tableName === 'Sites') resolvedTable = airtableSchemaCache.sitesTable;
+  else if (tableName === 'Contacts') resolvedTable = airtableSchemaCache.contactsTable;
+  else if (tableName === 'Workers') resolvedTable = airtableSchemaCache.workersTable;
   else if (tableName === 'Reports 2') resolvedTable = airtableSchemaCache.reportsTable;
   else if (tableName === 'Daily Assignments') resolvedTable = airtableSchemaCache.assignmentsTable;
 
@@ -903,9 +908,9 @@ CONFIG.getCachedContacts = getCachedContacts;
 CONFIG.getCachedSites = getCachedSites;
 CONFIG.getCachedWorkers = getCachedWorkers;
 CONFIG.airtableWriteWithAutoDrop = airtableWriteWithAutoDrop;
-
+CONFIG.sendWhatsAppButtons = (cfg, target, body, btns) => whatsapp.sendWhatsAppButtons(cfg || CONFIG, target, body, btns);
 // ====================================================================
-// 2B. MULTILINGUAL FORENSIC PAYLOAD BUILDER, LARGE VIDEO UPLOADER & LEDGER NORMALIZER
+// 2B. MULTILINGUAL FORENSIC PAYLOAD BUILDER, BOM HOOK & SITE BINDING
 // ====================================================================
 
 async function uploadMediaBufferToGeminiFileApi(config, buffer, mimeType, displayName = 'titan_media') {
@@ -1026,6 +1031,32 @@ function formatAirtableMediaValue(rawMedia, fieldType) {
   return urls.join('\n');
 }
 
+function fireAutonomousGateBomTriggers(siteRecord, gateNumbers = []) {
+  if (!siteRecord?.id || !inventory || typeof inventory.processMilestoneBOMDeduction !== 'function') return;
+  const nums = Array.isArray(gateNumbers) ? gateNumbers : [gateNumbers];
+  const bomTargets = new Set();
+
+  for (const rawG of nums) {
+    const g = parseInt(rawG, 10);
+    if (!Number.isFinite(g)) continue;
+    if (g >= 2) bomTargets.add(2); // Steel frame (Outdoor BPC auto-routes to Galvanized)
+    if (g >= 4) bomTargets.add(5); // 12mm Glass kit (Gate 4 Glass / Gate 5 Silicone)
+    if (g >= 7) bomTargets.add(7); // Turf + Mapei 2k PU Glue + Clear Silicone
+  }
+
+  // Snapshot prior siteRecord state before Current Gate overwrites so idempotent check sees exact pre-transition state
+  const siteSnapshot = {
+    id: siteRecord.id,
+    fields: { ...(siteRecord.fields || {}) }
+  };
+
+  for (const bomGate of bomTargets) {
+    inventory.processMilestoneBOMDeduction(CONFIG, siteSnapshot, bomGate).catch(err => {
+      console.warn(`[Autonomous BOM Hook] Gate ${bomGate} warning:`, err.message);
+    });
+  }
+}
+
 function buildForensicLedgerPayloads({
   siteRecord,
   workerRecord,
@@ -1041,6 +1072,10 @@ function buildForensicLedgerPayloads({
   const namedEnglishSummary = replaceGateNumbersWithNames(englishLedgerSummary, 'en', siteRecord);
   const namedWorkerSummary = replaceGateNumbersWithNames(workerNativeSummary || englishLedgerSummary, 'es', siteRecord);
   const primaryVideoUrl = Array.isArray(signedMediaUrls) && signedMediaUrls.length > 0 ? signedMediaUrls[0] : '';
+
+  if (!isMaintenance && siteRecord) {
+    fireAutonomousGateBomTriggers(siteRecord, progress.latestMilestoneNum);
+  }
 
   const schemaObj = discoveredSchema || airtableSchemaCache;
   const sitesColumns = schemaObj.sitesFields || schemaObj?.Sites?.columns || [];
@@ -1138,6 +1173,7 @@ function buildForensicLedgerPayloads({
 }
 
 CONFIG.buildForensicLedgerPayloads = buildForensicLedgerPayloads;
+
 function createForensicAirtableWriter(baseWriteFn, batchContext) {
   return async function forensicAirtableWriter(tableName, payload, recordId = null, retries = 2) {
     if (!payload || typeof payload !== 'object') {
@@ -1159,6 +1195,8 @@ function createForensicAirtableWriter(baseWriteFn, batchContext) {
       if (!isMaintenance) {
         if (singleGateMatch) {
           const gNum = parseInt(singleGateMatch[1], 10);
+          if (targetSite) fireAutonomousGateBomTriggers(targetSite, gNum);
+
           const progress = computeSiteGateProgress(targetSite, gNum);
           const colType = airtableSchemaCache.sitesFieldTypes['Completion %'];
 
@@ -1192,6 +1230,13 @@ function createForensicAirtableWriter(baseWriteFn, batchContext) {
             enrichedPayload['Completion %'] = Math.round(enrichedPayload['Completion %'] * 100);
           }
         } else if (gateStr) {
+          // Check if named milestone maps to BOM gate (Steel frame up / Glass installed / Turf installed)
+          if (targetSite) {
+            const lowerG = gateStr.toLowerCase();
+            if (lowerG.includes('turf installed')) fireAutonomousGateBomTriggers(targetSite, 7);
+            else if (lowerG.includes('glass installed') || lowerG.includes('silicone')) fireAutonomousGateBomTriggers(targetSite, 5);
+            else if (lowerG.includes('steel frame')) fireAutonomousGateBomTriggers(targetSite, 2);
+          }
           enrichedPayload['Current Gate'] = replaceGateNumbersWithNames(gateStr, 'en', targetSite);
         }
       } else {
@@ -1388,6 +1433,12 @@ if (whatsapp && typeof whatsapp.sendWhatsAppMessage === 'function' && !whatsapp.
 }
 
 async function runForensicMediaBatch(batchObj) {
+  if (metrics && typeof metrics.incrementMetric === 'function') {
+    metrics.incrementMetric('remote_audits');
+    if (batchObj?.site?.fields?.['Partner']) {
+      metrics.incrementMetric('partner_installations_supervised');
+    }
+  }
   const forensicWriter = createForensicAirtableWriter(airtableWriteWithAutoDrop, batchObj);
   await whatsapp.processMediaBatch(CONFIG, batchObj, forensicWriter, getActiveOracleURIs());
   await getCachedSites(true);
@@ -1559,7 +1610,6 @@ async function recoverPersistedSiteForWorker(allSites, worker, callerIdentity, s
     ? (whatsapp.getUserBoundSiteId(dispatchTarget) || whatsapp.getUserBoundSiteId(speakerPhone))
     : null;
 
-  // 1. Durable Supabase recovery (survives Render container restarts)
   if (!boundId && whatsapp && typeof whatsapp.recoverDurableWorkerBinding === 'function') {
     try {
       const durableId = await whatsapp.recoverDurableWorkerBinding(CONFIG, speakerPhone || dispatchTarget);
@@ -1573,7 +1623,6 @@ async function recoverPersistedSiteForWorker(allSites, worker, callerIdentity, s
     }
   }
 
-  // 2. Airtable Workers 'Current Site Bound' fallback
   if (!boundId && worker?.fields?.['Current Site Bound']) {
     const persisted = worker.fields['Current Site Bound'];
     const persistedId = Array.isArray(persisted) ? persisted[0] : persisted;
@@ -1583,7 +1632,6 @@ async function recoverPersistedSiteForWorker(allSites, worker, callerIdentity, s
     }
   }
 
-  // 3. Airtable Sites [SITE BOUND] Last Note fallback
   if (!boundId && Array.isArray(allSites) && callerIdentity?.name) {
     const escapedName = String(callerIdentity.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const checkInRegex = new RegExp(`\\[SITE BOUND\\]\\s*${escapedName}\\s+checked in`, 'i');
@@ -1602,6 +1650,517 @@ async function recoverPersistedSiteForWorker(allSites, worker, callerIdentity, s
   }
 
   return boundId;
+}
+
+// ====================================================================
+// 2C. SINGLE & BATCH CONTACT CARD SUBSCRIBER ENGINE ("BE THE WATER")
+// ====================================================================
+
+function normalizeContactCardPhoneDigits(rawPhone) {
+  if (!rawPhone) return '';
+  const str = String(rawPhone).trim();
+  const hasPlus = str.startsWith('+');
+  let digits = str.replace(/\D/g, '');
+  if (!digits) return '';
+  if (!hasPlus && digits.length === 10) digits = `1${digits}`;
+  return digits;
+}
+
+function extractInboundWhatsAppContactCards(waMessage) {
+  try {
+    const contactsArr = Array.isArray(waMessage?.contacts) ? waMessage.contacts : [];
+    if (contactsArr.length === 0) return [];
+
+    const extracted = [];
+    for (const entry of contactsArr) {
+      if (!entry || typeof entry !== 'object') continue;
+      const nameObj = entry.name || {};
+      const fullName =
+        String(nameObj.formatted_name || '').trim() ||
+        [nameObj.first_name, nameObj.middle_name, nameObj.last_name]
+          .map(p => String(p || '').trim())
+          .filter(Boolean)
+          .join(' ') ||
+        'Subscriber';
+
+      const phonesArr = Array.isArray(entry.phones) ? entry.phones : [];
+      const primaryPhoneObj = phonesArr.find(p => p && (p.wa_id || p.phone)) || phonesArr[0] || {};
+      const rawPhone = String(primaryPhoneObj.wa_id || primaryPhoneObj.phone || '').trim();
+      const phoneE164 = normalizeContactCardPhoneDigits(rawPhone);
+
+      const emailsArr = Array.isArray(entry.emails) ? entry.emails : [];
+      const email = String(emailsArr[0]?.email || '').trim();
+      const orgName = String(entry.org?.company || '').trim();
+
+      extracted.push({ fullName, rawPhone, phoneE164, email, orgName });
+    }
+    return extracted;
+  } catch (err) {
+    console.warn('[Contact Card Extract Warning]:', err.message);
+    return [];
+  }
+}
+
+function resolveMultipleSitesForSubscriberAssignment(allSites = [], instructionText = '', lookupMaps = null) {
+  const raw = String(instructionText || '').trim();
+  if (!raw || !Array.isArray(allSites) || allSites.length === 0) {
+    return [];
+  }
+
+  const lowerRaw = raw.toLowerCase();
+  const matchedById = new Map();
+
+  // 1. Direct exact substring check against all customer site display names
+  for (const s of allSites) {
+    if (isExecutiveOrOperationalSite(s)) continue;
+    const sName = getSiteDisplayName(s);
+    if (sName && sName.length >= 3 && lowerRaw.includes(sName.toLowerCase())) {
+      matchedById.set(s.id, s);
+    }
+  }
+
+  // 2. Range expansion ("Fairgrounds Yorkdale Court 1 to 6", "Fairgrounds Yorkdale Court 1 through Court 6")
+  const rangeRx = /([a-z0-9\s\-_']+?\bcourt)\s*(\d{1,2})\s*(?:to|through|thru|-|–)\s*(?:court\s*)?(\d{1,2})/gi;
+  let rm;
+  while ((rm = rangeRx.exec(raw)) !== null) {
+    const basePrefix = rm[1].replace(/\b(please|assign|these|those|subscribers?|as|a|to|for|the)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+    const startN = parseInt(rm[2], 10);
+    const endN = parseInt(rm[3], 10);
+    if (Number.isFinite(startN) && Number.isFinite(endN) && endN >= startN && (endN - startN) <= 30) {
+      for (let n = startN; n <= endN; n++) {
+        const candidateQuery = `${basePrefix} ${n}`;
+        const hit = findMatchingSite(allSites, candidateQuery, null, lookupMaps);
+        if (hit) matchedById.set(hit.id, hit);
+      }
+    }
+  }
+
+  // 3. Clause-by-clause fallback (handles "Fairgrounds Yorkdale Court 1, Court 2, Court 3" or "TrounceCorp 1")
+  const clauses = raw
+    .split(/[\n,;]+|\band\b/i)
+    .map(c => c.replace(/\b(please|assign|add|set|these|those|subscribers?|subscriber|as|a|to|the|for|site|sites)\b/gi, ' ').replace(/\s+/g, ' ').trim())
+    .filter(c => c.length >= 2);
+
+  let carryPrefix = '';
+  for (const clause of clauses) {
+    const prefixCapture = clause.match(/^(.+?\bcourt)\s*\d{1,2}$/i);
+    if (prefixCapture && prefixCapture[1].trim().split(/\s+/).length >= 2) {
+      carryPrefix = prefixCapture[1].trim();
+    }
+
+    let effectiveClause = clause;
+    if (/^(?:court\s*)?\d{1,2}$/i.test(clause) && carryPrefix) {
+      const idxDigits = clause.replace(/\D/g, '');
+      effectiveClause = `${carryPrefix} ${idxDigits}`;
+    }
+
+    const hit = findMatchingSite(allSites, effectiveClause, null, lookupMaps);
+    if (hit) matchedById.set(hit.id, hit);
+  }
+
+  return Array.from(matchedById.values());
+}
+
+function mergeSubscriberPhonesIntoSiteField(existingRawValue, newPhoneDigitsList = []) {
+  const existingStr = Array.isArray(existingRawValue)
+    ? existingRawValue.join(', ')
+    : String(existingRawValue || '');
+
+  const existingTokens = existingStr
+    .split(/[,;\n]+/)
+    .map(t => t.trim())
+    .filter(Boolean);
+
+  const seenNormalized = new Set();
+  const finalTokens = [];
+
+  for (const tok of existingTokens) {
+    const norm = normalizeContactCardPhoneDigits(tok);
+    const key = norm.length >= 10 ? norm.slice(-10) : tok;
+    if (!seenNormalized.has(key)) {
+      seenNormalized.add(key);
+      finalTokens.push(tok);
+    }
+  }
+
+  let addedCount = 0;
+  for (const newDigits of newPhoneDigitsList) {
+    const clean = normalizeContactCardPhoneDigits(newDigits);
+    if (!clean) continue;
+    const key = clean.length >= 10 ? clean.slice(-10) : clean;
+    if (!seenNormalized.has(key)) {
+      seenNormalized.add(key);
+      finalTokens.push(`+${clean}`);
+      addedCount++;
+    }
+  }
+
+  return { mergedValue: finalTokens.join(', '), addedCount };
+}
+
+async function handleContactCardSubscriberFlow({
+  waMessage = null,
+  instructionText = '',
+  speakerPhone,
+  dispatchTarget,
+  callerIdentity,
+  allSites = [],
+  lookupMaps = null,
+  isAuthorized = false
+}) {
+  try {
+    const now = Date.now();
+    const incomingCards = waMessage ? extractInboundWhatsAppContactCards(waMessage) : [];
+
+    let staged = [];
+    const existingBatch = pendingContactCardBatches.get(speakerPhone);
+    if (existingBatch && (now - existingBatch.updatedAtMs <= CONTACT_CARD_BUFFER_TTL_MS)) {
+      staged = Array.isArray(existingBatch.contacts) ? [...existingBatch.contacts] : [];
+    } else if (existingBatch) {
+      pendingContactCardBatches.delete(speakerPhone);
+    }
+
+    if (incomingCards.length > 0) {
+      if (!isAuthorized) {
+        return await whatsapp.sendWhatsAppMessage(
+          CONFIG,
+          dispatchTarget,
+          `🔒 Assigning court subscribers via contact card requires Supervisor or Executive Leadership access.`
+        );
+      }
+
+      for (const card of incomingCards) {
+        const dup = staged.some(
+          c => (c.phoneE164 && card.phoneE164 && c.phoneE164 === card.phoneE164) ||
+               c.fullName.toLowerCase() === card.fullName.toLowerCase()
+        );
+        if (!dup) staged.push(card);
+      }
+
+      pendingContactCardBatches.set(speakerPhone, {
+        contacts: staged,
+        updatedAtMs: now
+      });
+    }
+
+    const cleanInstr = String(instructionText || '').trim();
+    const hasSubscriberIntent = /\b(subscriber|subscribers|subscribe|assign|joy\s*cannon)\b/i.test(cleanInstr);
+
+    if (staged.length === 0) {
+      return { handled: false };
+    }
+
+    // Contact card(s) arrived without text/voice instruction yet — hold in RAM for follow-up voice/text note
+    if (!cleanInstr) {
+      const preview = staged
+        .map(c => `• *${c.fullName}*${c.phoneE164 ? ` (+${c.phoneE164})` : ' _(no phone on card)_'}`)
+        .join('\n');
+      await whatsapp.sendWhatsAppMessage(
+        CONFIG,
+        dispatchTarget,
+        `📇 *Staged ${staged.length} Contact Card${staged.length === 1 ? '' : 's'}:*\n${preview}\n\n` +
+        `Send a quick voice note or text with the court(s) to assign (e.g., *"Please assign ${staged[0].fullName} as a subscriber to TrounceCorp 1"* or *"Assign these subscribers to Fairgrounds Yorkdale Court 1 through Court 6"*).`
+      );
+      return { handled: true, stagedOnly: true };
+    }
+
+    if (/^(cancel|clear|discard|stop)$/i.test(cleanInstr)) {
+      pendingContactCardBatches.delete(speakerPhone);
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🗑️ Cleared staged contact card(s).`);
+      return { handled: true, cancelled: true };
+    }
+
+    // Match one or multiple target sites from the spoken or typed follow-up
+    const matchedSites = resolveMultipleSitesForSubscriberAssignment(allSites, cleanInstr, lookupMaps);
+    if (matchedSites.length === 0) {
+      if (!hasSubscriberIntent && !incomingCards.length) {
+        // Unrelated message while a card happens to be in buffer — let normal router handle it
+        return { handled: false };
+      }
+      await whatsapp.sendWhatsAppMessage(
+        CONFIG,
+        dispatchTarget,
+        `⚠️ I have *${staged.length}* contact card(s) staged, but couldn't match any court in \`Sites\` from:\n*"${cleanInstr.slice(0, 160)}"*\n\nReply or voice the exact court name(s) (or reply *cancel* to clear).`
+      );
+      return { handled: true, missingSite: true };
+    }
+
+    const validPhoneCards = staged.filter(c => Boolean(c.phoneE164));
+    if (validPhoneCards.length === 0) {
+      pendingContactCardBatches.delete(speakerPhone);
+      await whatsapp.sendWhatsAppMessage(
+        CONFIG,
+        dispatchTarget,
+        `⚠️ None of the forwarded contact card(s) contained a valid phone number.`
+      );
+      return { handled: true, ok: false };
+    }
+
+    const newPhones = validPhoneCards.map(c => c.phoneE164);
+    const updatedSiteNames = [];
+    const matchedSiteIds = matchedSites.map(s => s.id);
+
+    // 1. Update 'Subscribed Phones' on every matched Sites record (preserves existing numbers!)
+    for (const targetSite of matchedSites) {
+      const sName = getSiteDisplayName(targetSite);
+      const existingSubscribed = targetSite.fields?.['Subscribed Phones'] || '';
+      const { mergedValue } = mergeSubscriberPhonesIntoSiteField(existingSubscribed, newPhones);
+      const prevNote = String(targetSite.fields?.['Last Note'] || '');
+      const stamp = `[SUBSCRIBER ASSIGNED] ${callerIdentity?.name || 'Executive'} added ${validPhoneCards.map(c => `${c.fullName} (+${c.phoneE164})`).join(', ')}`;
+
+      const siteWrite = await airtableWriteWithAutoDrop('Sites', {
+        'Subscribed Phones': mergedValue,
+        'Last Note': prevNote ? `${stamp}\n${prevNote.slice(0, 750)}` : stamp
+      }, targetSite.id);
+
+      if (siteWrite?.success) {
+        if (targetSite.fields) targetSite.fields['Subscribed Phones'] = mergedValue;
+        updatedSiteNames.push(sName);
+      }
+    }
+
+    // 2. Additive upsert/create into Contacts table via schema-safe airtableWriteWithAutoDrop
+    for (const card of validPhoneCards) {
+      const contactPayload = {
+        'Full Name': card.fullName,
+        'Name': card.fullName,
+        'WhatsApp Number': card.phoneE164,
+        'Phone': `+${card.phoneE164}`,
+        'Sites': matchedSiteIds,
+        'Notes': `Assigned via WhatsApp Contact Card to: ${updatedSiteNames.join(', ')}${card.email ? ` | Email: ${card.email}` : ''}${card.orgName ? ` | Org: ${card.orgName}` : ''}`
+      };
+      if (card.email) contactPayload['Email'] = card.email;
+      await airtableWriteWithAutoDrop('Contacts', contactPayload).catch(() => {});
+    }
+
+    pendingContactCardBatches.delete(speakerPhone);
+    getCachedSites(true).catch(() => {});
+    getCachedContacts(true).catch(() => {});
+
+    const subLines = validPhoneCards.map(c => `• *${c.fullName}* (+${c.phoneE164})`).join('\n');
+    const courtLines = updatedSiteNames.map(n => `• *${n}*`).join('\n');
+
+    await whatsapp.sendWhatsAppMessage(
+      CONFIG,
+      dispatchTarget,
+      `✅ *TITAN OS | SUBSCRIBERS ASSIGNED*\n` +
+      `──────────────────────────────\n` +
+      `👤 *Subscriber${validPhoneCards.length === 1 ? '' : 's'} (${validPhoneCards.length}):*\n${subLines}\n\n` +
+      `🏟️ *Linked Court${updatedSiteNames.length === 1 ? '' : 's'} (${updatedSiteNames.length}):*\n${courtLines}\n` +
+      `──────────────────────────────\n` +
+      `✅ \`Subscribed Phones\` & \`Contacts\` synced — zero Airtable copy-paste.`
+    );
+
+    return { handled: true, ok: true, updatedSites: updatedSiteNames };
+  } catch (err) {
+    console.error('[Contact Card Subscriber Flow Error]:', err.message);
+    await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Error assigning contact card subscriber(s): ${err.message}`);
+    return { handled: true, ok: false };
+  }
+}
+
+// ====================================================================
+// 2D. V1 FIELD + FABRICATION REPORTS (EXECUTIVE) & iNOC MANAGER BRIEF
+// ====================================================================
+
+async function buildV1FieldOperationsReport(config) {
+  try {
+    const [sites, openAssignments] = await Promise.all([
+      getCachedSites(true),
+      getCachedOpenAssignments(true)
+    ]);
+
+    const customerSites = sites.filter(s => !isExecutiveOrOperationalSite(s));
+
+    const activeInstalls = customerSites.filter(s => {
+      const f = s.fields || {};
+      const mode = String(f['Workflow Mode'] || '').toUpperCase();
+      const status = String(f['Site Status'] || '').toUpperCase();
+      const comp = Number(String(f['Completion %'] || '0').replace('%', '').trim());
+      return (mode === 'INSTALLATION' || status === 'IN_CONSTRUCTION') && status !== 'OPEN_FOR_PLAY' && (!Number.isFinite(comp) || comp < 100);
+    });
+
+    const activeHolds = customerSites.filter(s => {
+      const f = s.fields || {};
+      const readiness = String(f['Build Readiness Gate'] || '').toUpperCase();
+      const note = String(f['Last Note'] || '').toUpperCase();
+      return Boolean(f['Blocker Active']) || readiness.includes('HOLD') || readiness.includes('BLOCKED') || note.includes('WEATHER HOLD') || note.includes('PHYSICAL HOLD');
+    });
+
+    const unretrievedReturnables = customerSites.filter(s => {
+      const f = s.fields || {};
+      const hasAFrame = String(f['A-Frames On Site'] || '').toLowerCase() === 'yes' && !f['A-Frames Retrieved'];
+      const hasCrates = String(f['Steel Crates On Site'] || '').toLowerCase() === 'yes';
+      return hasAFrame || hasCrates;
+    });
+
+    const installLines = activeInstalls.length > 0
+      ? activeInstalls.slice(0, 12).map(s => {
+          const f = s.fields || {};
+          const gate = replaceGateNumbersWithNames(String(f['Current Gate'] || 'Pre-Con / Unset'), 'en', s);
+          const partnerTag = f['Partner'] ? ` _[Partner: ${f['Partner']}]_` : '';
+          const crewTag = f['Assigned Crew'] ? ` (${f['Assigned Crew']})` : '';
+          return `• *${getSiteDisplayName(s)}*${crewTag}: ${gate}${partnerTag}`;
+        }).join('\n') + (activeInstalls.length > 12 ? `\n  _...and ${activeInstalls.length - 12} more active install(s)_` : '')
+      : `• _No active courts in INSTALLATION mode right now._`;
+
+    const holdLines = activeHolds.length > 0
+      ? activeHolds.slice(0, 8).map(s => {
+          const f = s.fields || {};
+          const reason = f['Build Readiness Gate'] || String(f['Last Note'] || '').split('\n')[0].slice(0, 80) || 'Active Blocker';
+          return `• *${getSiteDisplayName(s)}:* ${reason}`;
+        }).join('\n')
+      : `• None (0 weather/substrate/pre-con holds active)`;
+
+    const maintTickets = openAssignments.filter(a => {
+      const cat = String(a.fields?.['Task Category'] || '').toLowerCase();
+      return cat === 'maintenance' || String(a.fields?.['Assignment Type'] || '').toLowerCase() === 'maintenance';
+    });
+    const logisticsTickets = openAssignments.filter(a => String(a.fields?.['Task Category'] || '').toLowerCase() === 'logistics');
+    const supplyTickets = openAssignments.filter(a => String(a.fields?.['Task Category'] || '').toLowerCase().includes('supply'));
+
+    let leverageBlock = '';
+    if (metrics && typeof metrics.getTelemetryReport === 'function') {
+      const rawTel = String(metrics.getTelemetryReport() || '').trim();
+      if (rawTel) {
+        leverageBlock = `\n⚡ *TITAN LEVERAGE TELEMETRY:*\n${rawTel.replace(/^.*?\n/, '').trim()}\n`;
+      }
+    }
+
+    return (
+      `🏟️ *TITAN OS | V1 FIELD OPERATIONS REPORT*\n` +
+      `──────────────────────────────\n` +
+      `🏗️ *ACTIVE INSTALLATIONS (${activeInstalls.length}):*\n${installLines}\n\n` +
+      `🛑 *HOLDS & BLOCKERS (${activeHolds.length}):*\n${holdLines}\n\n` +
+      `🛠️ *OPEN FIELD & DISPATCH QUEUE (${openAssignments.length} Total):*\n` +
+      `• Maintenance Tickets: *${maintTickets.length}*\n` +
+      `• Logistics / Swarm Runs: *${logisticsTickets.length}*\n` +
+      `• Shop / Field Supply Requests: *${supplyTickets.length}*\n` +
+      `• Sites w/ Unretrieved A-Frames/Crates: *${unretrievedReturnables.length}*\n` +
+      `${leverageBlock}` +
+      `──────────────────────────────`
+    ).slice(0, 4000);
+  } catch (err) {
+    console.error('[V1 Field Report Error]:', err.message);
+    return `⚠️ Could not compile V1 Field Report: ${err.message}`;
+  }
+}
+
+async function buildINocManagerBrief(config) {
+  try {
+    const [sites, openAssignments, equipment] = await Promise.all([
+      getCachedSites(true),
+      getCachedOpenAssignments(true),
+      inventory && typeof inventory.refreshEquipmentCache === 'function'
+        ? inventory.refreshEquipmentCache(config, true)
+        : Promise.resolve([])
+    ]);
+
+    const customerSites = sites.filter(s => !isExecutiveOrOperationalSite(s));
+    const siteNameById = new Map();
+    sites.forEach(s => siteNameById.set(s.id, getSiteDisplayName(s)));
+
+    const partnerBuilds = customerSites.filter(s => {
+      const f = s.fields || {};
+      return Boolean(f['Partner']) && String(f['Site Status'] || '').toUpperCase() !== 'WINTERIZED_CLOSED';
+    });
+
+    const activeBuilds = customerSites.filter(s => String(s.fields?.['Workflow Mode'] || '').toUpperCase() === 'INSTALLATION');
+    const returnableSites = customerSites.filter(s => {
+      const f = s.fields || {};
+      return (String(f['A-Frames On Site'] || '').toLowerCase() === 'yes' && !f['A-Frames Retrieved']) ||
+             String(f['Steel Crates On Site'] || '').toLowerCase() === 'yes';
+    });
+
+    const equipLines = Array.isArray(equipment) && equipment.length > 0
+      ? equipment.slice(0, 8).map(eq => {
+          const name = String(eq.fields?.['Asset Name'] || eq.fields?.['Name'] || eq.id).trim();
+          const locIds = Array.isArray(eq.fields?.['Current Location']) ? eq.fields['Current Location'] : [];
+          const locLabel = locIds.length > 0 ? locIds.map(id => siteNameById.get(id) || id).join(', ') : 'Factory / Yard';
+          return `• *${name}:* 📍 ${locLabel}`;
+        }).join('\n')
+      : `• _No serialized assets loaded._`;
+
+    const partnerLines = partnerBuilds.length > 0
+      ? partnerBuilds.slice(0, 8).map(s => {
+          const f = s.fields || {};
+          const gate = replaceGateNumbersWithNames(String(f['Current Gate'] || 'In Progress'), 'en', s);
+          return `• *${getSiteDisplayName(s)}* (${f['Partner']}): ${gate}`;
+        }).join('\n')
+      : `• _No active partner builds flagged._`;
+
+    return (
+      `🛰️ *TITAN OS | iNOC CENTRAL NETWORK BRIEF*\n` +
+      `──────────────────────────────\n` +
+      `🏗️ *Active Installations:* ${activeBuilds.length} | 🤝 *Partner Sites:* ${partnerBuilds.length}\n` +
+      `🛠️ *Open Assignments:* ${openAssignments.length} | 📦 *Stranded A-Frames/Crates:* ${returnableSites.length}\n\n` +
+      `🤝 *PARTNER & REMOTE SUPERVISION:*\n${partnerLines}\n\n` +
+      `🚜 *SERIALIZED FLEET & TRAILERS:*\n${equipLines}\n` +
+      `──────────────────────────────`
+    ).slice(0, 4000);
+  } catch (err) {
+    console.error('[iNOC Brief Error]:', err.message);
+    return `⚠️ Could not compile iNOC Central Brief: ${err.message}`;
+  }
+}
+
+async function handleRoleScopedReportRequest(config, rawQuery, callerIdentity, isMasterAdmin, dispatchTarget) {
+  const q = String(rawQuery || '').toLowerCase();
+  const roles = (callerIdentity?.roles || []).map(r => String(r).toLowerCase());
+  const isExec = isMasterAdmin || roles.some(r => r.includes('executive'));
+  const isInoc = isExec || roles.some(r => r.includes('inoc') || r.includes('supervisor'));
+  const isBookkeeping = isMasterAdmin || roles.some(r => r.includes('bookkeep') || r.includes('payroll') || r.includes('finance'));
+
+  // 1. Bookkeeping Digests (Vanessa / Bob)
+  if (/\b(bookkeep|month[-\s]*end\s+inventory|weekly\s+payout\s+digest|vanessa)\b/i.test(q) || q === '/bookkeeping' || q === '/month-end') {
+    if (!isBookkeeping) {
+      return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, `🔒 Bookkeeping digests require the *Bookkeeping* or *Payroll* role pill.`);
+    }
+    if (/month|inventory/i.test(q) && inventory?.buildBookkeepingInventoryDigest) {
+      const invDigest = await inventory.buildBookkeepingInventoryDigest(config);
+      return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, invDigest);
+    }
+    if (finance?.buildWeeklyBookkeepingDigest) {
+      const wkDigest = await finance.buildWeeklyBookkeepingDigest(config, 7);
+      return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, wkDigest);
+    }
+  }
+
+  // 2. iNOC Manager Central Brief (Morris / Bob)
+  if (/\b(inoc|noc\s+brief|network\s+brief|central\s+ops)\b/i.test(q) || q === '/inoc') {
+    if (!isInoc) {
+      return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, `🔒 iNOC network briefs require the *iNOC Manager*, *Supervisor*, or *Executive Leadership* pill.`);
+    }
+    const brief = await buildINocManagerBrief(config);
+    return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, brief);
+  }
+
+  // 3. Executive V1 Reports: Field, Fabrication, or Both (Bob / Rob)
+  if (!isExec && !isInoc) {
+    return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, `🔒 Executive Field & Fabrication reports require the *Executive Leadership* role pill.`);
+  }
+
+  const wantsFabOnly = /\b(fab(?:rication)?\s+report|backlog\s+report|weld(?:ing)?\s+report|pace\s+report)\b/i.test(q) || q === '/fab';
+  const wantsFieldOnly = /\b(field\s+report|install(?:ation)?\s+report)\b/i.test(q) || q === '/field';
+
+  if (wantsFabOnly && inventory?.buildFabricationAndBacklogReport) {
+    const fabCard = await inventory.buildFabricationAndBacklogReport(config);
+    return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, fabCard);
+  }
+
+  if (wantsFieldOnly) {
+    const fieldCard = await buildV1FieldOperationsReport(config);
+    return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, fieldCard);
+  }
+
+  // Default "/report" or "executive report": Send V1 Field Report followed immediately by V1 Fabrication & BPC Backlog Report
+  const fieldCard = await buildV1FieldOperationsReport(config);
+  await whatsapp.sendWhatsAppMessage(config, dispatchTarget, fieldCard);
+
+  if (inventory?.buildFabricationAndBacklogReport) {
+    const fabCard = await inventory.buildFabricationAndBacklogReport(config);
+    await whatsapp.sendWhatsAppMessage(config, dispatchTarget, fabCard);
+  }
 }
 
 // ====================================================================
@@ -1667,6 +2226,7 @@ function enrichRecordFields(record, lookupMaps) {
   }
   return enriched;
 }
+
 function levenshteinDistance(a, b) {
   const s = String(a || '');
   const t = String(b || '');
@@ -1715,7 +2275,8 @@ function findMatchingSite(allSites, queryText, fallbackBoundSite = null, lookupM
     'court', 'courts', 'site', 'sites', 'details', 'detail', 'config', 'configuration', 'specs',
     'specifications', 'directions', 'direction', 'location', 'map', 'lights', 'light', 'turf',
     'steel', 'color', 'colour', 'supplier', 'manufacturer', 'status', 'gate', 'address', 'info',
-    'aframe', 'aframes', 'frame', 'frames', 'crate', 'crates', 'picked', 'picking', 'up', 'back', 'factory'
+    'aframe', 'aframes', 'frame', 'frames', 'crate', 'crates', 'picked', 'picking', 'up', 'back', 'factory',
+    'assign', 'subscriber', 'subscribers'
   ]);
 
   const queryTokens = qClean
@@ -1796,9 +2357,9 @@ function findMatchingSite(allSites, queryText, fallbackBoundSite = null, lookupM
       }
     }
 
-    // Bonus when court index matches explicitly (e.g., "T10 Court 3" vs "T10 Court 1")
-    const qCourtIdx = qClean.match(/\bcourt\s*(\d{1,2})\b/i);
-    const sCourtIdx = primaryDisplayName.match(/\bcourt\s*(\d{1,2})\b/i);
+    // Bonus when court index matches explicitly (e.g., "Fairgrounds Yorkdale Court 3" vs "Court 1")
+    const qCourtIdx = qClean.match(/\bcourt\s*(\d{1,2})\b/i) || qClean.match(/\b(\d{1,2})$/);
+    const sCourtIdx = primaryDisplayName.match(/\bcourt\s*(\d{1,2})\b/i) || primaryDisplayName.match(/\b(\d{1,2})$/);
     if (qCourtIdx && sCourtIdx) {
       if (qCourtIdx[1] === sCourtIdx[1]) score += 45;
       else score -= 40;
@@ -1860,7 +2421,7 @@ Instructions:
 1. Answer the user's question directly and accurately using ONLY the record above.
 2. If the user asks for general court configuration or court details, present a crisp WhatsApp summary covering:
   - Site Name, Client Name / Partner, & Site location
-  - Model Type, Manufacturer, & Foundation Type
+  - Model Type, Manufacturer, & Foundation Type (note: any BPC Outdoor Super Panoramic court uses galvanized steel)
   - Steel Color, Turf Color, & Turf Supplier
   - Lights (from the "Lights" field) & Returnables on site ("A-Frames On Site", "Steel Crates On Site") if populated
   - Current Milestone (from "Current Gate"), Completion %, Site Status, Workflow Mode, Year Installed, & Deposit Status (if populated)
@@ -1892,8 +2453,8 @@ Instructions:
   const fallbackCard =
     `🏟️ *TITAN OS | ${siteName.toUpperCase()}*\n` +
     `──────────────────────────────\n` +
-    `• *Client / Venue:* ${f['Client Name'] || f['Parent Venue / Complex'] || 'Not specified'}\n` +
-    `• *Site Location:* ${f['Site location'] || f['Site Location'] || 'Not specified'}\n` +
+    `• *Client / Partner:* ${f['Client Name'] || f['Partner'] || 'Not specified'}\n` +
+    `• *Site Location:* ${f['Site location'] || 'Not specified'}\n` +
     `• *Status / Milestone:* ${f['Site Status'] || 'Active'} (${replaceGateNumbersWithNames(f['Current Gate'] || 'Unset', 'en', targetSite)})\n` +
     `• *Manufacturer / Model:* ${f['Manufacturer'] || 'Unspecified'} — ${f['Model Type'] || 'Standard'}\n` +
     `• *Steel Color:* ${f['Steel Color'] || 'Unspecified'}\n` +
@@ -1953,10 +2514,10 @@ The user asked: "${queryText}"
 
 Calculate the exact answer strictly from the live Airtable JSON tables provided below.
 Rules:
-1. Count and list matching records accurately (inspect all fields on every record, including 'Deposit Status', 'Year Installed', 'Total Courts', 'Site Status', 'Workflow Mode', 'Slab Pour Date', 'Install Started', 'Install Completed', 'Current Gate', 'Manufacturer', 'Model Type', 'Steel Color', 'Turf Color', 'Turf Supplier', 'Lights', 'A-Frames On Site', 'Steel Crates On Site', 'A-Frames Retrieved', 'Site location', 'Client Name', 'Partner', 'Parent Venue / Complex', and Worker 'Pay Tier', 'Flat Court Rate', 'Turf Rate', 'Hourly Rate', 'QBO Vendor Name').
+1. Count and list matching records accurately (inspect all fields on every record, including 'Deposit Status', 'Year Installed', 'Total Courts', 'Site Status', 'Workflow Mode', 'Slab Pour Date', 'Current Gate', 'Manufacturer', 'Model Type', 'Steel Color', 'Turf Color', 'Turf Supplier', 'Lights', 'A-Frames On Site', 'Steel Crates On Site', 'A-Frames Retrieved', 'Site location', 'Client Name', 'Partner', and Worker 'Role', 'Pay Tier', 'Flat Court Rate', 'Turf Rate', 'Hourly Rate', 'QBO Vendor Name').
 2. If 'Total Courts' is specified on a site record, report both the site record count and the sum of courts.
 3. Never hallucinate numbers or records. If a specific year does not appear on any record, list what deposit statuses or installation years ARE currently documented in the ledger.
-4. Format concisely for WhatsApp with *bold* highlights and bullet points.
+4. Format concisely for WhatsApp with *bold* highlights and bullet points (no markdown tables).
 
 AIRTABLE CUSTOMER SITES (${fullSites.length} records):
 ${JSON.stringify(fullSites)}
@@ -2114,7 +2675,9 @@ async function evaluateVirtualSiteReadiness(config, siteNameStr, dispatchTarget)
   let inventoryStatus = `✅ Core Materials Ready`;
   if (inventory && inventory.refreshInventoryCache) {
     const stock = await inventory.refreshInventoryCache(config);
-    const criticalItems = ['Glass', 'Steel', 'Turf', 'Neoprene', 'Entrance'];
+    const isOutdoorBpc = String(site.fields['Manufacturer'] || 'BPC').toLowerCase().includes('bpc') &&
+                         String(site.fields['Model Type'] || '').toLowerCase().includes('outdoor');
+    const criticalItems = ['Glass', 'Steel', 'Turf', 'Neoprene'];
     const missing = [];
     for (const crit of criticalItems) {
       const match = stock.find(i => (i.fields['Item Name'] || '').toLowerCase().includes(crit.toLowerCase()));
@@ -2128,6 +2691,8 @@ async function evaluateVirtualSiteReadiness(config, siteNameStr, dispatchTarget)
     if (missing.length > 0) {
       inventoryStatus = `❌ Missing: ${missing.join(', ')}`;
       confidenceScore -= 30;
+    } else if (isOutdoorBpc) {
+      inventoryStatus = `✅ Core Materials Ready (Outdoor BPC — Galvanized Rule Active)`;
     }
   }
 
@@ -2148,7 +2713,6 @@ async function evaluateVirtualSiteReadiness(config, siteNameStr, dispatchTarget)
 
   await whatsapp.sendWhatsAppMessage(config, dispatchTarget, card);
 }
-
 // ====================================================================
 // 3B. THREAD-AWARE EXECUTIVE EMAIL COPILOT, CC ROUTING & GMAIL POLLER
 // ====================================================================
@@ -2194,6 +2758,7 @@ function registerCriticalEmailSession(meta) {
 }
 
 CONFIG.registerCriticalEmailSession = registerCriticalEmailSession;
+
 function applyConversationalCcDirectives(textInput, session, allContacts = []) {
   if (!session || !textInput) return session;
   const raw = String(textInput).trim();
@@ -2877,9 +3442,36 @@ Return STRICTLY JSON:
     console.error('[External Subscriber Handler Error]:', err.message);
   }
 }
+
+// ====================================================================
+// 3D. SCHEDULED ROLE-PILL DIGESTS (FRIDAY EXECUTIVE + BOOKKEEPING WEEKLY & EOM)
+// ====================================================================
+
+let lastMonthEndDigestPeriod = '';
+
+function resolveActivePhonesByRolePill(workers = [], pillMatcherFn) {
+  const botDigits = String(CONFIG.meta.botPhoneNumber || '12892217329').replace(/\D/g, '');
+  const phones = [];
+  for (const w of workers) {
+    if (!w || !w.fields || w.fields['Active'] === false) continue;
+    const rawRoles = w.fields['Role'];
+    const roles = Array.isArray(rawRoles)
+      ? rawRoles.map(r => String(r || '').trim().toLowerCase())
+      : String(rawRoles || '').split(',').map(r => r.trim().toLowerCase());
+    if (!pillMatcherFn(roles)) continue;
+
+    let digits = String(w.fields['WhatsApp Number'] || w.fields['Phone E164'] || w.fields['Phone'] || '').replace(/\D/g, '');
+    if (digits.length === 10) digits = `1${digits}`;
+    if (digits && digits !== botDigits && !phones.includes(digits)) {
+      phones.push(digits);
+    }
+  }
+  return phones;
+}
+
 function startFridayNewsletterCron() {
   const now = new Date();
-  const estDateString = now.toLocaleString("en-US", { timeZone: "America/New_York" });
+  const estDateString = now.toLocaleString('en-US', { timeZone: 'America/Toronto' });
   const estDate = new Date(estDateString);
 
   let daysUntilFriday = 5 - estDate.getDay();
@@ -2888,25 +3480,73 @@ function startFridayNewsletterCron() {
   }
 
   const nextFriday = new Date(estDate.getFullYear(), estDate.getMonth(), estDate.getDate() + daysUntilFriday, 16, 0, 0, 0);
-  const msUntilNextFriday = nextFriday - estDate;
+  const msUntilNextFriday = Math.max(60000, nextFriday - estDate);
 
   setTimeout(async () => {
-    await dispatchExecutiveNewsletter();
+    try {
+      await dispatchExecutiveNewsletter();
+      if (finance && typeof finance.dispatchBookkeepingWeeklyDigest === 'function') {
+        await finance.dispatchBookkeepingWeeklyDigest(CONFIG, (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m));
+      }
+    } catch (cronErr) {
+      console.error('[Friday Digest Cron Error]:', cronErr.message);
+    }
     startFridayNewsletterCron();
   }, msUntilNextFriday);
 }
 
+function startMonthEndBookkeepingInventoryCron() {
+  // Checks every 6 hours whether today in America/Toronto is the final calendar day of the month after 5:00 PM EST
+  setInterval(async () => {
+    try {
+      const torontoNowStr = new Date().toLocaleString('en-US', { timeZone: 'America/Toronto' });
+      const torontoDate = new Date(torontoNowStr);
+      const year = torontoDate.getFullYear();
+      const month = torontoDate.getMonth();
+      const day = torontoDate.getDate();
+      const hour = torontoDate.getHours();
+
+      const lastDayOfMonth = new Date(year, month + 1, 0).getDate();
+      const periodKey = `${year}-${String(month + 1).padStart(2, '0')}`;
+
+      if (day === lastDayOfMonth && hour >= 17 && lastMonthEndDigestPeriod !== periodKey) {
+        lastMonthEndDigestPeriod = periodKey;
+        if (inventory && typeof inventory.buildBookkeepingInventoryDigest === 'function') {
+          const workers = await getCachedWorkers(true);
+          const bookkeeperPhones = resolveActivePhonesByRolePill(
+            workers,
+            roles => roles.some(r => r === 'bookkeeping' || r === 'bookkeeper')
+          );
+          if (bookkeeperPhones.length > 0) {
+            const digest = await inventory.buildBookkeepingInventoryDigest(CONFIG);
+            for (const phone of bookkeeperPhones) {
+              await whatsapp.sendWhatsAppMessage(CONFIG, phone, digest);
+            }
+            console.log(`[Month-End Inventory Digest] Dispatched ${periodKey} valuation snapshot to ${bookkeeperPhones.length} Bookkeeping recipient(s).`);
+          }
+        }
+      }
+    } catch (eomErr) {
+      console.warn('[Month-End Bookkeeping Cron Warning]:', eomErr.message);
+    }
+  }, 6 * 60 * 60 * 1000);
+}
+
 async function dispatchExecutiveNewsletter() {
-  console.log('[Newsletter Engine] Compiling Friday Executive Briefing...');
-  const sites = await getCachedSites(true);
-  const assignments = await getCachedOpenAssignments(true);
+  console.log('[Newsletter Engine] Compiling Friday Executive Briefing (Executive Leadership Pill)...');
+  const [sites, assignments, workers] = await Promise.all([
+    getCachedSites(true),
+    getCachedOpenAssignments(true),
+    getCachedWorkers(true)
+  ]);
 
   const customerSites = sites.filter(s => !isExecutiveOrOperationalSite(s));
   const activeBuilds = customerSites.filter(s => s.fields['Workflow Mode'] === 'INSTALLATION').length;
   const nominalMaintenance = customerSites.filter(s => s.fields['Workflow Mode'] === 'MAINTENANCE' && s.fields['Site Status'] !== 'WINTERIZED_CLOSED').length;
   const forgottenReturnables = customerSites.filter(s => {
     const f = s.fields || {};
-    const hasItems = String(f['A-Frames On Site'] || '').toLowerCase() === 'yes' || String(f['Steel Crates On Site'] || '').toLowerCase() === 'yes';
+    const hasItems = (String(f['A-Frames On Site'] || '').toLowerCase() === 'yes' && !f['A-Frames Retrieved']) ||
+                     String(f['Steel Crates On Site'] || '').toLowerCase() === 'yes';
     return hasItems && (f['Workflow Mode'] === 'MAINTENANCE' || f['Site Status'] === 'OPEN_FOR_PLAY');
   }).length;
   const openTickets = assignments.length;
@@ -2962,23 +3602,46 @@ Only report categories with actual evidence. Be concise. No preamble.`;
     ? `\n🚨 Completed Courts Awaiting A-Frame/Crate Pickup: ${forgottenReturnables}`
     : '';
 
+  let leverageSection = '';
+  if (metrics && typeof metrics.getTelemetryReport === 'function') {
+    const tel = String(metrics.getTelemetryReport() || '').trim();
+    if (tel) {
+      leverageSection = `━━━━━━━━━━━━━━━━━━━━\n⚡ *TITAN LEVERAGE METRICS*\n${tel.replace(/^.*?\n/, '').trim()}\n`;
+    }
+  }
+
   const msg = `📊 *TITAN OS | WEEKLY EXECUTIVE BRIEFING*\n` +
               `━━━━━━━━━━━━━━━━━━━━\n` +
               `*FLEET CAPACITY*\n` +
               `🏗️ Active Installs Underway: ${activeBuilds}\n` +
               `🎾 Maintained VIP Assets: ${nominalMaintenance}\n` +
               `🛠️ Open Fleet Work Orders: ${openTickets}${returnablesLine}\n` +
+              `${leverageSection}` +
               `━━━━━━━━━━━━━━━━━━━━\n` +
               `🌑 *FIELD INTELLIGENCE SIGNAL (7-Day Exhaust)*\n` +
               `${darkMatterContent}\n\n` +
-              `_Generated autonomously. Have a great weekend._`;
+              `_Generated autonomously for Executive Leadership._`;
 
-  if (whatsapp && whatsapp.fanOutToSubscribers) {
-    await whatsapp.fanOutToSubscribers(CONFIG, CONFIG.meta.targetVerifiedPhone, msg);
+  const fabReport = (inventory && typeof inventory.buildFabricationAndBacklogReport === 'function')
+    ? await inventory.buildFabricationAndBacklogReport(CONFIG)
+    : null;
+
+  const execTargets = resolveActivePhonesByRolePill(
+    workers,
+    roles => roles.some(r => r === 'executive leadership')
+  );
+  const recipients = execTargets.length > 0 ? execTargets : [CONFIG.meta.targetVerifiedPhone];
+
+  for (const phone of recipients) {
+    await whatsapp.sendWhatsAppMessage(CONFIG, phone, msg);
+    if (fabReport) {
+      await whatsapp.sendWhatsAppMessage(CONFIG, phone, fabReport);
+    }
   }
 }
+
 // ====================================================================
-// 4. INGRESS WEBHOOK CONTROLLER (NATIVE META GRAPH API ONLY)
+// 4A. PRE-WEBHOOK OPERATIONAL HELPERS (WEEKLY HOURS, MAINT, RETURNABLES)
 // ====================================================================
 
 const app = express();
@@ -3004,13 +3667,11 @@ app.get('/webhook', (req, res) => {
   return res.sendStatus(403);
 });
 
-// Helper: Deterministic Weekly Hours Parser ("52 this week", "Evening total hours 56 Thankyou", "Hello boss...67 hrs this week")
 function extractDeterministicWeeklyHours(rawText) {
   if (!rawText || typeof rawText !== 'string') return null;
   const s = rawText.trim();
   if (s.length > 140) return null;
 
-  // Guard against false positives (court specs, AR aging, gate numbers, estimates)
   if (/\b(ar|overdue|days\s+late|court\s*\d+|gate\s*\d+|estimate|invoice|\$|cad|usd|panes?|rolls?|bags?|buckets?)\b/i.test(s)) {
     return null;
   }
@@ -3034,7 +3695,6 @@ function extractDeterministicWeeklyHours(rawText) {
   return null;
 }
 
-// Helper: Route Crew Weekly Hours Submission -> Airtable Log + Executive QBO Supplier Bill Approval Card
 async function handleWeeklyHoursSubmission(config, worker, callerIdentity, reportedHours, rawText, dispatchTarget, dM, dB) {
   try {
     const hrs = parseFloat(reportedHours);
@@ -3051,7 +3711,6 @@ async function handleWeeklyHoursSubmission(config, worker, callerIdentity, repor
       ? whatsapp.getWorkerWeeklyMaintHours(worker.id)
       : null;
 
-    // 1. Archive immutable weekly timesheet entry on Daily Assignments
     try {
       const tsPayload = {
         'Assignment Type': 'Service',
@@ -3067,7 +3726,6 @@ async function handleWeeklyHoursSubmission(config, worker, callerIdentity, repor
       console.warn('[Weekly Hours Ledger Log Warning]:', tsErr.message);
     }
 
-    // 2. Stage QBO Supplier Bill & dispatch one-tap approval card to Executive WhatsApp
     if (finance && typeof finance.stageWeeklyHoursPayout === 'function') {
       await finance.stageWeeklyHoursPayout(config, {
         worker,
@@ -3089,7 +3747,6 @@ async function handleWeeklyHoursSubmission(config, worker, callerIdentity, repor
   }
 }
 
-// Helper: Context-Aware Zero-Swarm Maintenance Ticket Creator (Idempotent + On-Site Auto-Start + Explicit Site Override)
 async function handleMaintenanceTicketCreation(config, triage, rawText, allSites, activeBoundSite, lookupMaps, callerIdentity, worker, speakerPhone, dispatchTarget, dM) {
   try {
     const explicitSiteHint = triage?.referenced_site_name && !/^(none|null|n\/a|unknown)$/i.test(String(triage.referenced_site_name).trim())
@@ -3218,7 +3875,6 @@ async function handleMaintenanceTicketCreation(config, triage, rawText, allSites
   }
 }
 
-// Helper: Returnables Pickup Handler ("Be Water" A-Frames & Steel Crates)
 async function handleReturnablesPickupFlow(triage, rawText, allSites, activeBoundSite, lookupMaps, callerIdentity, dispatchTarget, dM) {
   try {
     const explicitSiteHint = triage?.referenced_site_name && !/^(none|null|n\/a|unknown)$/i.test(String(triage.referenced_site_name).trim())
@@ -3279,7 +3935,7 @@ async function handleReturnablesPickupFlow(triage, rawText, allSites, activeBoun
     return await dM(dispatchTarget, `⚠️ Returnables update error: ${err.message}`);
   }
 }
-// Helper: Dispatch Executive Voice/Text Reply Back to External Client
+
 async function dispatchExecutiveClientReply(session, rawText, audioBuffer, mimeType, speakerPhone, dispatchTarget) {
   try {
     let finalReplyText = String(rawText || '').trim();
@@ -3325,8 +3981,9 @@ async function dispatchExecutiveClientReply(session, rawText, audioBuffer, mimeT
     return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Error sending client reply: ${err.message}`);
   }
 }
-
-// Single-Threaded Atomic Deduplication Flow
+// ====================================================================
+// 4B. MAIN META GRAPH API WEBHOOK CONTROLLER (SINGLE-THREADED ATOMIC)
+// ====================================================================
 app.post('/webhook', async (req, res) => {
   res.sendStatus(200);
 
@@ -3376,11 +4033,27 @@ app.post('/webhook', async (req, res) => {
     const userRoles = callerIdentity.roles.map(r => String(r).toLowerCase());
     console.log(`[Bouncer] Resolved Speaker ${speakerPhone}: ${callerIdentity.type} (${callerIdentity.name}) | Lang: ${callerIdentity.language} | Roles: [${userRoles.join(', ')}]`);
 
-    // MASTER ADMIN OVERRIDE: Bob Burk is never denied access
+    // ROLE-PILL RBAC FLAGS (Consolidated 8+ Clean Pills + Master Admin Override)
     const isMasterAdmin = speakerPhone === CONFIG.meta.targetVerifiedPhone || speakerPhone === '14379287172';
-    const hasFinanceAccess = userRoles.some(r => r.includes('admin') || r.includes('finance') || r.includes('executive')) || isMasterAdmin;
-    const hasInventoryAccess = userRoles.some(r => r.includes('admin') || r.includes('fabrication') || r.includes('warehouse') || r.includes('supervisor') || r.includes('executive')) || isMasterAdmin;
-    const canRemoteBind = isMasterAdmin || userRoles.some(r => r.includes('admin') || r.includes('supervisor') || r.includes('executive'));
+    const hasPayrollAccess = isMasterAdmin || userRoles.some(r => r === 'payroll');
+    const hasBookkeepingAccess = hasPayrollAccess || userRoles.some(r => r.includes('bookkeep'));
+    const hasFinanceAccess = hasPayrollAccess || userRoles.some(r => r.includes('finance') || r.includes('executive'));
+    const hasInventoryAccess = isMasterAdmin || userRoles.some(r =>
+      r.includes('central warehouse') ||
+      r.includes('warehouse') ||
+      r.includes('inventory') ||
+      r.includes('fabrication') ||
+      r.includes('logistics') ||
+      r.includes('inoc') ||
+      r.includes('supervisor') ||
+      r.includes('executive')
+    );
+    const canAssignSubscribers = isMasterAdmin || userRoles.some(r =>
+      r.includes('executive') || r.includes('supervisor') || r.includes('inoc')
+    );
+    const canRemoteBind = isMasterAdmin || userRoles.some(r =>
+      r.includes('supervisor') || r.includes('executive') || r.includes('inoc')
+    );
 
     const worker = callerIdentity.workerRecord;
     let site = null;
@@ -3403,7 +4076,7 @@ app.post('/webhook', async (req, res) => {
 
     try {
       let safeMessageType = message.type || 'text';
-      if (safeMessageType === 'interactive') safeMessageType = 'text';
+      if (safeMessageType === 'interactive' || safeMessageType === 'contacts') safeMessageType = 'text';
 
       await airtableWriteWithAutoDrop('Inbound Messages 2', {
         'Message ID': messageId,
@@ -3439,21 +4112,57 @@ app.post('/webhook', async (req, res) => {
     const send3Arg = (cfg, target, msg) => whatsapp.sendWhatsAppMessage(cfg || CONFIG, target, msg);
 
     // ------------------------------------------------------------------
+    // ROUTE A0: FORWARDED WHATSAPP CONTACT CARDS ('contacts' — SINGLE OR BATCH)
+    // ------------------------------------------------------------------
+    if (message.type === 'contacts' || Array.isArray(message.contacts)) {
+      await whatsapp.sendWhatsAppReaction(CONFIG, dispatchTarget, messageId, '📇').catch(() => {});
+      await handleContactCardSubscriberFlow({
+        waMessage: message,
+        instructionText: message.text?.body || '',
+        speakerPhone,
+        dispatchTarget,
+        callerIdentity,
+        allSites,
+        lookupMaps,
+        isAuthorized: canAssignSubscribers
+      });
+      return;
+    }
+
+    // ------------------------------------------------------------------
     // ROUTE A: INTERACTIVE BUTTON CALLBACKS
     // ------------------------------------------------------------------
     const interactiveButtonId = message.interactive?.button_reply?.id || '';
     if (interactiveButtonId) {
-      // V6.2.0 One-Tap Subcontractor & Weekly Hours QBO Supplier Bill Approval
+      // V6.3.0 One-Tap Payroll Receipt Accept (100% Incl. HST) vs. Company Card -> QBO
+      if (interactiveButtonId.startsWith('RCPT_ACCEPT_') || interactiveButtonId.startsWith('RCPT_COMPANY_')) {
+        if (!hasPayrollAccess) {
+          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🔒 Access Denied. Receipt reimbursement triage requires the *Payroll* role pill.`);
+        }
+        if (finance && typeof finance.handleReceiptDecision === 'function') {
+          await finance.handleReceiptDecision(
+            CONFIG,
+            interactiveButtonId,
+            dispatchTarget,
+            (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m),
+            airtableWriteWithAutoDrop
+          );
+        }
+        return;
+      }
+
+      // V6.3.0 One-Tap Subcontractor & Weekly Hours QBO Supplier Bill Approval ("Payroll" Pill Exclusive)
       if (interactiveButtonId.startsWith('QBO_POST_BILLS_') || interactiveButtonId.startsWith('QBO_SKIP_BILLS_')) {
-        if (!hasFinanceAccess) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Access Denied. Supplier Bill posting requires Admin or Finance authorization.`);
+        if (!hasPayrollAccess) {
+          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🔒 Access Denied. Approving crew payouts and Supplier Bills requires the *Payroll* role pill.`);
         }
         if (finance && typeof finance.executeApprovedQboPayoutBatch === 'function') {
           await finance.executeApprovedQboPayoutBatch(
             CONFIG,
             interactiveButtonId,
             dispatchTarget,
-            (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m)
+            (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m),
+            airtableWriteWithAutoDrop
           );
         }
         return;
@@ -3636,8 +4345,8 @@ app.post('/webhook', async (req, res) => {
             'Status': 'In Progress'
           }, assignmentId);
 
-          let directionsStr = "";
-          let targetSiteName = "the site";
+          let directionsStr = '';
+          let targetSiteName = 'the site';
           const openAssignments = await fetchAllAirtableRecords(airtableSchemaCache.assignmentsTable, `RECORD_ID()='${assignmentId}'`);
 
           if (openAssignments.length > 0) {
@@ -3678,7 +4387,7 @@ app.post('/webhook', async (req, res) => {
 
       if (interactiveButtonId.startsWith('QBO_EMAIL_EST_')) {
         if (!hasFinanceAccess) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Access Denied. Financial operations require Admin or Finance roles.`);
+          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Access Denied. Financial operations require Executive Leadership or Finance roles.`);
         }
         const estId = interactiveButtonId.replace('QBO_EMAIL_EST_', '');
         await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, "⏳ Dispatching Estimate PDF via QuickBooks...");
@@ -3697,7 +4406,7 @@ app.post('/webhook', async (req, res) => {
 
       if (interactiveButtonId.startsWith('QBO_EMAIL_INV_')) {
         if (!hasFinanceAccess) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Access Denied. Financial operations require Admin or Finance roles.`);
+          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Access Denied. Financial operations require Executive Leadership or Finance roles.`);
         }
         const invId = interactiveButtonId.replace('QBO_EMAIL_INV_', '');
         await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, "⏳ Dispatching Invoice PDF via QuickBooks...");
@@ -3716,7 +4425,7 @@ app.post('/webhook', async (req, res) => {
 
       if (interactiveButtonId.startsWith('QBO_CONVERT_')) {
         if (!hasFinanceAccess) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Access Denied. Financial operations require Admin or Finance roles.`);
+          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Access Denied. Financial operations require Executive Leadership or Finance roles.`);
         }
         const parts = interactiveButtonId.split('_');
         const estimateId = parts[2];
@@ -3732,10 +4441,10 @@ app.post('/webhook', async (req, res) => {
 
           const defaultItemRef = finance.getDefaultQboItemRef
             ? await finance.getDefaultQboItemRef(CONFIG)
-            : { value: "1", name: "Services" };
+            : { value: '1', name: 'Services' };
           const defaultTaxRef = finance.resolveQboTaxCode
             ? await finance.resolveQboTaxCode(CONFIG, true)
-            : { value: "TAX" };
+            : { value: 'TAX' };
 
           const invLines = [];
           const estLines = (estimate.Line || []).filter(l => l.DetailType === 'SalesItemLineDetail');
@@ -3746,7 +4455,7 @@ app.post('/webhook', async (req, res) => {
               const drawAmt = parseFloat((origAmt * (percentage / 100)).toFixed(2));
               invLines.push({
                 Amount: drawAmt,
-                DetailType: "SalesItemLineDetail",
+                DetailType: 'SalesItemLineDetail',
                 Description: `Progress Draw (${percentage}%) - ${line.Description || 'Bounce Padel Court Construction'}`,
                 SalesItemLineDetail: {
                   Qty: line.SalesItemLineDetail?.Qty || 1,
@@ -3761,7 +4470,7 @@ app.post('/webhook', async (req, res) => {
             const drawAmt = parseFloat((totalAmt * (percentage / 100)).toFixed(2));
             invLines.push({
               Amount: drawAmt,
-              DetailType: "SalesItemLineDetail",
+              DetailType: 'SalesItemLineDetail',
               Description: `Progress Draw (${percentage}%) against Estimate #${estimate.DocNumber || estimate.Id}`,
               SalesItemLineDetail: {
                 Qty: 1,
@@ -3774,9 +4483,9 @@ app.post('/webhook', async (req, res) => {
 
           const invPayload = {
             CustomerRef: { value: String(estimate.CustomerRef.value), name: estimate.CustomerRef.name },
-            GlobalTaxCalculation: "TaxExcluded",
+            GlobalTaxCalculation: 'TaxExcluded',
             Line: invLines,
-            LinkedTxn: [{ TxnId: estimate.Id, TxnType: "Estimate" }]
+            LinkedTxn: [{ TxnId: estimate.Id, TxnType: 'Estimate' }]
           };
           if (estimate.BillEmail) invPayload.BillEmail = estimate.BillEmail;
           if (estimate.BillAddr) invPayload.BillAddr = estimate.BillAddr;
@@ -3798,7 +4507,7 @@ app.post('/webhook', async (req, res) => {
                               `──────────────────────────────\n` +
                               `✅ Invoice sealed in QuickBooks Online.`;
 
-          const buttons = [{ id: `QBO_EMAIL_INV_${inv?.Id}`, title: "Email Invoice" }];
+          const buttons = [{ id: `QBO_EMAIL_INV_${inv?.Id}`, title: 'Email Invoice' }];
           await whatsapp.sendWhatsAppButtons(CONFIG, dispatchTarget, successCard, buttons);
         } catch (convErr) {
           await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `Headquarters is finalizing the ledger sync for this invoice.`);
@@ -3808,14 +4517,14 @@ app.post('/webhook', async (req, res) => {
 
       if (interactiveButtonId.startsWith('QBO_APPROVE_CO_')) {
         if (!hasFinanceAccess) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Access Denied. Financial operations require Admin or Finance roles.`);
+          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Access Denied. Financial operations require Executive Leadership or Finance roles.`);
         }
         const coEstimateId = interactiveButtonId.replace('QBO_APPROVE_CO_', '');
         try {
           await finance.qboApiRequest(CONFIG, '/estimate?operation=update', 'POST', {
             Id: coEstimateId,
-            SyncToken: "0",
-            TxnStatus: "Accepted"
+            SyncToken: '0',
+            TxnStatus: 'Accepted'
           });
           await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `✅ *TITAN OS | CHANGE-ORDER SEALED*\nScope approved on QBO Estimate #${coEstimateId}. Authorized to proceed.`);
         } catch (coApproveErr) {
@@ -3824,8 +4533,9 @@ app.post('/webhook', async (req, res) => {
         return;
       }
     }
+
     // ------------------------------------------------------------------
-    // ROUTE B: WHATSAPP LOCATION PIN CHECK-IN (SUPPORTS >3 MULTI-COURT VENUES)
+    // ROUTE B: WHATSAPP LOCATION PIN CHECK-IN (800M HAVERSINE + >3 MULTI-COURT)
     // ------------------------------------------------------------------
     if (message.type === 'location') {
       console.log(`[Location Triage] Received pin from ${speakerPhone} in thread ${dispatchTarget}. Triggering reaction...`);
@@ -3864,7 +4574,6 @@ app.post('/webhook', async (req, res) => {
           }
         }
 
-        // Sort by distance first, then naturally by Site Name so T10 Court 1..4 always print in clean numerical order
         nearby.sort((a, b) => {
           const distDiff = Math.round(a.distance) - Math.round(b.distance);
           if (Math.abs(distDiff) > 5) return distDiff;
@@ -3922,7 +4631,7 @@ app.post('/webhook', async (req, res) => {
             `Would you like to register this as a *NEW SITE*?\n\n` +
             `Reply with the site name:\n` +
             `*CREATE SITE: [Site Name]*\n` +
-            `_(e.g., CREATE SITE: RCOR Court 1)_`;
+            `_(e.g., CREATE SITE: Fairgrounds Yorkdale Court 1)_`;
 
           await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, promptMsg);
         }
@@ -3931,7 +4640,7 @@ app.post('/webhook', async (req, res) => {
     }
 
     // ------------------------------------------------------------------
-    // ROUTE C: MEDIA BURST DEBOUNCER (VIDEO / IMAGE / DOCUMENT)
+    // ROUTE C: MEDIA BURST DEBOUNCER (3,500MS — VIDEO / IMAGE / RECEIPTS)
     // ------------------------------------------------------------------
     if (message.type === 'video' || message.type === 'image' || message.type === 'document') {
       const mediaObj = message[message.type];
@@ -4158,8 +4867,17 @@ app.post('/webhook', async (req, res) => {
             }
           }
 
+          // V6.3.0 Hold-Until-Payout Receipt Upload -> Routes Accept/Company-Card Buttons Exclusively to Payroll (Bob)
           if (!hasVideo && isReceipt && finance && finance.handleReceiptUpload) {
-            await finance.handleReceiptUpload(CONFIG, currentBatch, dispatchTarget, (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m), callerIdentity, airtableWriteWithAutoDrop);
+            await finance.handleReceiptUpload(
+              CONFIG,
+              currentBatch,
+              dispatchTarget,
+              (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m),
+              callerIdentity,
+              airtableWriteWithAutoDrop,
+              (cfg, target, bodyText, btns) => whatsapp.sendWhatsAppButtons(cfg || CONFIG, target, bodyText, btns)
+            );
             return;
           }
 
@@ -4196,7 +4914,7 @@ app.post('/webhook', async (req, res) => {
     }
 
     // ------------------------------------------------------------------
-    // ROUTE D: SPOKEN VOICE MEMOS (AUDIO / VOICE — VOICE COURT BIND & WEEKLY HOURS)
+    // ROUTE D: SPOKEN VOICE MEMOS (AUDIO / VOICE)
     // ------------------------------------------------------------------
     if (message.type === 'audio' || message.type === 'voice') {
       const mediaObj = message[message.type];
@@ -4285,7 +5003,22 @@ app.post('/webhook', async (req, res) => {
         const transcript = spokenTriage.transcript_en || '';
         const transcriptLower = transcript.toLowerCase();
 
-        // V6.2.0 Pending Multi-Court Voice Disambiguation Interceptor ("Court 3", "T10 Court 3", "Number 3", "Three")
+        // V6.3.0 Staged Contact Card Voice Follow-Up ("Please assign Cliff as a subscriber to TrounceCorp 1" / "Fairgrounds Yorkdale Court 1 to 6")
+        if (pendingContactCardBatches.has(speakerPhone) && transcript) {
+          const contactOutcome = await handleContactCardSubscriberFlow({
+            waMessage: null,
+            instructionText: transcript,
+            speakerPhone,
+            dispatchTarget,
+            callerIdentity,
+            allSites,
+            lookupMaps,
+            isAuthorized: canAssignSubscribers
+          });
+          if (contactOutcome?.handled) return;
+        }
+
+        // Pending Multi-Court Voice Disambiguation Interceptor ("Court 3", "Number 3")
         if (pendingCourtSelections.has(speakerPhone)) {
           const pendingSel = pendingCourtSelections.get(speakerPhone);
           if (Date.now() - pendingSel.timestamp <= MULTI_COURT_SELECT_TTL_MS && whatsapp.resolveCourtSelection) {
@@ -4301,12 +5034,10 @@ app.post('/webhook', async (req, res) => {
           }
         }
 
-        // Executive / Supervisor Remote Check-In via Voice ("Check me into T10 Court 3")
         if (/^(?:check\s*(?:me\s*)?in(?:to|\s+to)|bind\s+(?:me\s+)?to|switch\s+(?:me\s+)?to)\s+\S+/i.test(transcript.trim())) {
           return await handleRemoteSiteCheckIn(transcript, allSites, lookupMaps, worker, callerIdentity, dispatchTarget, speakerPhone, canRemoteBind);
         }
 
-        // Post-Draft 10-Min Lock Check for Voice Confirmations
         if (draftingSessions.has(speakerPhone)) {
           const lockedSession = draftingSessions.get(speakerPhone);
           if (lockedSession.lockedUntil && Date.now() < lockedSession.lockedUntil && (lockedSession.draftedBody || lockedSession.suggestedDraft)) {
@@ -4322,13 +5053,27 @@ app.post('/webhook', async (req, res) => {
           }
         }
 
-        // V6.2.0 Spoken Weekly Hours -> QBO Supplier Bill Approval ("52 this week", "Total hours 56")
+        // V6.3.0 Spoken Executive / iNOC / Bookkeeping V1 Report Requests
+        if (/\b(field\s+report|fab(?:rication)?\s+report|backlog\s+report|executive\s+report|v1\s+report|inoc\s+(?:report|brief|status)|bookkeep(?:ing)?\s+(?:digest|summary|report)|month[-\s]*end\s+inventory)\b/i.test(transcriptLower)) {
+          return await handleRoleScopedReportRequest(CONFIG, transcript, callerIdentity, isMasterAdmin, dispatchTarget);
+        }
+
+        // V6.3.0 Spoken Shop / Field Consumable & Tool Requests ("Need grinding discs and metal tabs", "Low on blades / gas")
+        if (
+          inventory?.handleSpokenSupplyRequest &&
+          /\b(need\s+more|low\s+on|out\s+of|running\s+low|we\s+need)\b/i.test(transcriptLower) &&
+          /\b(grinding\s+discs?|discs?|metal\s+tabs?|tabs?|cutting\s+blades?|blades?|drills?|welding\s+wire|shielding\s+gas|gas|gloves?|consumables?)\b/i.test(transcriptLower)
+        ) {
+          callerIdentity.activeSite = activeBoundSite;
+          return await inventory.handleSpokenSupplyRequest(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
+        }
+
+        // Spoken Weekly Hours -> QBO Supplier Bill Approval ("52 this week", "Total hours 56")
         const extractedSpokenHours = spokenTriage.reported_hours ?? spokenTriage.structured_payload?.reported_hours ?? extractDeterministicWeeklyHours(transcript);
         if (spokenTriage.intent === 'WEEKLY_HOURS_LOG' || (extractedSpokenHours !== null && spokenTriage.intent === 'UNKNOWN')) {
           return await handleWeeklyHoursSubmission(CONFIG, worker, callerIdentity, extractedSpokenHours, transcript, dispatchTarget, dM, dB);
         }
 
-        // Autonomous Returnables
         if (spokenTriage.intent === 'RETURNABLES_QUERY' || spokenTriage.structured_payload?.returnables_lookup === true) {
           const freshSites = await getCachedSites(true);
           return await dM(dispatchTarget, whatsapp.buildReturnablesTrackerCard(freshSites));
@@ -4357,22 +5102,22 @@ app.post('/webhook', async (req, res) => {
         }
 
         if (spokenTriage.intent === 'CREATE_ESTIMATE' && finance?.handleEstimateCreation) {
-          if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Admin or Finance roles.`);
+          if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Executive Leadership or Finance roles.`);
           return await finance.handleEstimateCreation(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM, dB);
         }
 
         if (spokenTriage.intent === 'CONVERT_ESTIMATE' && finance?.handleInvoiceApproval) {
-          if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Admin or Finance roles.`);
+          if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Executive Leadership or Finance roles.`);
           return await finance.handleInvoiceApproval(CONFIG, spokenTriage, dispatchTarget, dM, dB);
         }
 
         if (spokenTriage.intent === 'CREATE_INVOICE' && finance?.handleInvoiceCreation) {
-          if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Admin or Finance roles.`);
+          if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Executive Leadership or Finance roles.`);
           return await finance.handleInvoiceCreation(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM, dB);
         }
 
         if (spokenTriage.intent === 'CHANGE_ORDER' && finance?.handleConversationalChangeOrder) {
-          if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Admin or Finance roles.`);
+          if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Executive Leadership or Finance roles.`);
           return await finance.handleConversationalChangeOrder(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM, dB, callerIdentity);
         }
 
@@ -4411,7 +5156,7 @@ app.post('/webhook', async (req, res) => {
 
           const ticketId = assignment.record.id;
 
-          const runnerRoles = ['delivery', 'logistics', 'supervisor', 'fabrication', 'production'];
+          const runnerRoles = ['logistics', 'supervisor', 'fabrication', 'inoc'];
           const swarmRunners = allWorkers.filter(w => {
             if (w.fields['Active'] === false) return false;
             const wPhone = String(w.fields['WhatsApp Number'] || w.fields['Phone E164'] || w.fields['Phone'] || w.fields['Mobile'] || '').replace(/\D/g, '');
@@ -4463,9 +5208,10 @@ app.post('/webhook', async (req, res) => {
           }
           return;
         }
+
         if (spokenTriage.intent === 'AR_LOOKUP') {
           if (!hasFinanceAccess) {
-            return await dM(dispatchTarget, `⚠️ Access Denied. Financial ledger queries are restricted to Admin or Finance roles.`);
+            return await dM(dispatchTarget, `⚠️ Access Denied. Financial ledger queries are restricted to Executive Leadership or Finance roles.`);
           }
           if (finance?.handleARLookup) {
             return await finance.handleARLookup(CONFIG, dispatchTarget, dM, callerIdentity, spokenTriage);
@@ -4477,23 +5223,24 @@ app.post('/webhook', async (req, res) => {
         }
 
         if (spokenTriage.intent === 'INVENTORY_QUERY' && inventory?.handleSpokenInventorySnapshot) {
-          if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Inventory queries require Fabrication, Warehouse, or Admin roles.`);
+          if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Inventory queries require Fabrication, Central Warehouse and Inventory, or Executive roles.`);
           if (metrics && metrics.incrementMetric) metrics.incrementMetric('inventory_queries');
           return await inventory.handleSpokenInventorySnapshot(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
         }
 
         if (spokenTriage.intent === 'INVENTORY_UPDATE' && inventory?.handleSpokenInventoryUpdate) {
-          if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Inventory mutations require Fabrication, Warehouse, or Admin roles.`);
+          if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Inventory mutations require Fabrication or Central Warehouse and Inventory roles.`);
+          callerIdentity.activeSite = activeBoundSite;
           return await inventory.handleSpokenInventoryUpdate(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
         }
 
         if (spokenTriage.intent === 'EQUIPMENT_QUERY' && inventory?.handleSpokenEquipmentQuery) {
-          if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Equipment queries require Fabrication, Warehouse, or Admin roles.`);
+          if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Equipment queries require Logistics, Warehouse, iNOC, or Executive roles.`);
           return await inventory.handleSpokenEquipmentQuery(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
         }
 
         if (spokenTriage.intent === 'EQUIPMENT_UPDATE' && inventory?.handleSpokenEquipmentUpdate) {
-          if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Equipment mutations require Fabrication, Warehouse, or Admin roles.`);
+          if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Equipment mutations require Logistics, Warehouse, iNOC, or Executive roles.`);
           return await inventory.handleSpokenEquipmentUpdate(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
         }
 
@@ -4673,6 +5420,21 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
 
       console.log(`[Text Engine] Parsing payload: "${txt}" from ${dispatchTarget} (Caller: ${callerIdentity.name}, Roles: [${userRoles.join(', ')}])`);
 
+      // V6.3.0 Staged Contact Card Text Follow-Up ("Please assign Cliff as a subscriber to TrounceCorp 1" / "Fairgrounds Yorkdale Court 1, 2, 3...")
+      if (!interactiveButtonId && pendingContactCardBatches.has(speakerPhone)) {
+        const contactOutcome = await handleContactCardSubscriberFlow({
+          waMessage: null,
+          instructionText: txt,
+          speakerPhone,
+          dispatchTarget,
+          callerIdentity,
+          allSites,
+          lookupMaps,
+          isAuthorized: canAssignSubscribers
+        });
+        if (contactOutcome?.handled) return;
+      }
+
       if (!interactiveButtonId && clientReplySessions.has(speakerPhone)) {
         const cSession = clientReplySessions.get(speakerPhone);
         if (cSession.active && Date.now() - cSession.timestamp <= CLIENT_REPLY_TTL_MS) {
@@ -4684,7 +5446,6 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         }
       }
 
-      // Pending Multi-Court Disambiguation Reply Interceptor ("3", "Court 3", "T10 Court 3")
       if (!interactiveButtonId && pendingCourtSelections.has(speakerPhone)) {
         const pendingSel = pendingCourtSelections.get(speakerPhone);
         if (Date.now() - pendingSel.timestamp <= MULTI_COURT_SELECT_TTL_MS && whatsapp.resolveCourtSelection) {
@@ -4699,9 +5460,20 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         }
       }
 
+      // Manual text fallback for receipt triage commands if buttons unavailable
+      if (/^rcpt_(?:accept|company)_/i.test(txt)) {
+        if (!hasPayrollAccess) {
+          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🔒 Receipt triage requires the *Payroll* role pill.`);
+        }
+        if (finance?.handleReceiptDecision) {
+          await finance.handleReceiptDecision(CONFIG, txt.toUpperCase(), dispatchTarget, (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m), airtableWriteWithAutoDrop);
+        }
+        return;
+      }
+
       if (lTxt === '/refresh') {
-        if (!userRoles.some(r => r.includes('admin')) && !isMasterAdmin) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Restricted to Admin.`);
+        if (!userRoles.some(r => r.includes('executive')) && !isMasterAdmin) {
+          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Restricted to Executive Leadership.`);
         }
         await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⏳ Manual cache bust initiated...`);
         try {
@@ -4721,6 +5493,14 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         }
       }
 
+      // Role-Scoped V1 Reports & Digests (/report, /field, /fab, /inoc, /bookkeeping, /month-end, or conversational)
+      if (
+        /^\/(?:report|reports|field|fab|fabrication|inoc|bookkeeping|month-end)\b/i.test(lTxt) ||
+        /\b(field\s+report|fab(?:rication)?\s+report|backlog\s+report|executive\s+report|v1\s+report|inoc\s+(?:report|brief|status)|bookkeep(?:ing)?\s+(?:digest|summary|report)|month[-\s]*end\s+inventory)\b/i.test(lTxt)
+      ) {
+        return await handleRoleScopedReportRequest(CONFIG, txt, callerIdentity, isMasterAdmin, dispatchTarget);
+      }
+
       if (/^(?:\/(?:checkin|bind)\b|(?:check\s*(?:me\s*)?in(?:to|\s+to)|bind\s+to)\s+\S+)/i.test(txt)) {
         return await handleRemoteSiteCheckIn(txt, allSites, lookupMaps, worker, callerIdentity, dispatchTarget, speakerPhone, canRemoteBind);
       }
@@ -4733,8 +5513,8 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
       }
 
       if (lTxt === '/inventory' || lTxt === '/stock' || lTxt.startsWith('/inventory ') || lTxt.startsWith('/stock ')) {
-        if (!hasInventoryAccess) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Access Denied. Inventory queries require Fabrication, Warehouse, or Admin roles.`);
+        if (!hasInventoryAccess && !hasBookkeepingAccess) {
+          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Access Denied. Inventory queries require Fabrication, Central Warehouse and Inventory, Bookkeeping, or Executive roles.`);
         }
         if (metrics && metrics.incrementMetric) metrics.incrementMetric('inventory_queries');
         const subQuery = txt.replace(/^\/(?:inventory|stock)\s*/i, '').trim();
@@ -4746,7 +5526,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
 
       if (lTxt === '/equipment' || lTxt.startsWith('/equipment ')) {
         if (!hasInventoryAccess) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Access Denied. Equipment queries require Fabrication, Warehouse, or Admin roles.`);
+          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Access Denied. Equipment queries require Logistics, Warehouse, iNOC, or Executive roles.`);
         }
         const subQuery = txt.replace(/^\/equipment\s*/i, '').trim();
         if (inventory?.handleSpokenEquipmentQuery) {
@@ -4820,34 +5600,41 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
       }
 
       if (lTxt === '/help' || lTxt === 'help' || lTxt === '?') {
-        const helpMenu = `🛠️ *TITAN OS | COMMAND CENTER*\n` +
+        const helpMenu = `🛠️ *TITAN OS V6.3.0 | COMMAND CENTER*\n` +
                          `━━━━━━━━━━━━━━━━━━━━\n` +
-                         `*👷 Field Installation, Hours & Maintenance*\n` +
-                         `• Drop a 📍 Pin to check in (speak or type court # at multi-court venues).\n` +
-                         `• Send photos/videos/receipts to log expenses, build milestones, or maintenance sweeps.\n` +
-                         `• Hourly crew: text or voice weekly hours (e.g., *"52 this week"*).\n\n` +
-                         `*🏟️ Court Specs & Airtable Analytics*\n` +
-                         `• "What court configuration does Weiss have?"\n` +
-                         `• "Where are my A-frames?" or \`/returnables\`\n` +
-                         `• "Picked up A-frames and crates, heading to factory"\n\n` +
-                         `*🚚 Navigation, Oracle & Telemetry*\n` +
-                         `• \`/map [Site]\` or "Directions to Rosenberg"\n` +
-                         `• \`/docs\` or ask any engineering/blueprint question\n` +
-                         `• \`/readiness [Site Name]\` for audit matrix\n` +
-                         `• \`/metrics\` for operational leverage telemetry\n\n` +
-                         `*📦 Resources & 💰 Finance*\n` +
-                         `• \`/inventory\`, \`/equipment\`, or voice yard counts\n` +
-                         `• "What is my 30+ AR?"\n` +
-                         `• "Create an estimate for [Client]..."`;
+                         `*👷 Field, Shop & Weekly Receipts*\n` +
+                         `• Drop a 📍 Pin to check in; snap receipt photos for weekly payout.\n` +
+                         `• Welders: voice finished pieces (*"Completed 1 upper mesh, 2 lower mesh"*).\n` +
+                         `• Supplies: voice consumable needs (*"Need grinding discs and metal tabs"*).\n` +
+                         `• Hourly crew: text or voice weekly hours (*"52 this week"*).\n\n` +
+                         `*📇 Zero-UI Subscriber Cards*\n` +
+                         `• Forward 1 or multiple WhatsApp Contact Cards + voice/text court(s) (*"Assign Cliff to TrounceCorp 1"* or *"Courts 1 to 6"*).\n\n` +
+                         `*📊 Role-Scoped V1 Reports*\n` +
+                         `• \`/report\`, \`/field\`, \`/fab\` — V1 Field & Fabrication/Backlog (Executive)\n` +
+                         `• \`/inoc\` — Central Network, Partners & Trailers (iNOC Manager)\n` +
+                         `• \`/bookkeeping\`, \`/month-end\` — Weekly Payouts & EOM Inventory (Bookkeeping)\n\n` +
+                         `*📦 Resources, Oracle & 💰 Finance*\n` +
+                         `• \`/inventory\`, \`/equipment\`, \`/returnables\`, \`/docs\`, \`/readiness [Site]\`\n` +
+                         `• "What is my 30+ AR?" | "Create an estimate for [Client]..."`;
         return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, helpMenu);
       }
 
-      // V6.2.0 Zero-Latency Deterministic Weekly Hours Fast-Path ("52 this week", "Evening total hours 56 Thankyou", "Hello boss...67 hrs this week")
+      // Deterministic Weekly Hours Fast-Path ("52 this week", "Evening total hours 56")
       const deterministicHours = extractDeterministicWeeklyHours(txt);
       if (deterministicHours !== null && !txt.startsWith('/')) {
         const dM = (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m);
         const dB = (t, m, b) => whatsapp.sendWhatsAppButtons(CONFIG, t, m, b);
         return await handleWeeklyHoursSubmission(CONFIG, worker, callerIdentity, deterministicHours, txt, dispatchTarget, dM, dB);
+      }
+
+      // Fast-Path Text Consumable / Tool Request ("Need grinding discs and tabs")
+      if (
+        inventory?.handleSpokenSupplyRequest &&
+        /\b(need\s+more|low\s+on|out\s+of|running\s+low|we\s+need)\b/i.test(lTxt) &&
+        /\b(grinding\s+discs?|discs?|metal\s+tabs?|tabs?|cutting\s+blades?|blades?|drills?|welding\s+wire|shielding\s+gas|gas|gloves?|consumables?)\b/i.test(lTxt)
+      ) {
+        callerIdentity.activeSite = site;
+        return await inventory.handleSpokenSupplyRequest(CONFIG, txt, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
       }
 
       if (lTxt.startsWith('/map ') || /\b(directions to|direction to|location for|map of|how do i get to)\b/i.test(lTxt)) {
@@ -4892,8 +5679,8 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
       }
 
       if (lTxt === '/metrics' || lTxt === '/telemetry') {
-        if (!userRoles.some(r => r.includes('admin')) && !isMasterAdmin) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Restricted to Admin.`);
+        if (!userRoles.some(r => r.includes('executive')) && !isMasterAdmin) {
+          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Restricted to Executive Leadership.`);
         }
         if (metrics && metrics.getTelemetryReport) {
           return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, metrics.getTelemetryReport());
@@ -4964,7 +5751,6 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
       const dB = (t, m, b) => whatsapp.sendWhatsAppButtons(CONFIG, t, m, b);
 
       if (triage) {
-        // V6.2.0 NLP Weekly Hours Fallback ("I worked forty eight hours")
         const nlpHours = triage.reported_hours ?? triage.structured_payload?.reported_hours;
         if (triage.intent === 'WEEKLY_HOURS_LOG' && nlpHours) {
           return await handleWeeklyHoursSubmission(CONFIG, worker, callerIdentity, nlpHours, txt, dispatchTarget, dM, dB);
@@ -4984,6 +5770,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         ) {
           return await handleReturnablesPickupFlow(triage, txt, allSites, boundSite, lookupMaps, callerIdentity, dispatchTarget, dM);
         }
+
         if (triage.intent === 'CREATE_MAINTENANCE_TICKET') {
           return await handleMaintenanceTicketCreation(CONFIG, triage, txt, allSites, boundSite, lookupMaps, callerIdentity, worker, speakerPhone, dispatchTarget, dM);
         }
@@ -4997,22 +5784,22 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         }
 
         if (triage.intent === 'CREATE_ESTIMATE' && finance?.handleEstimateCreation) {
-          if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Admin or Finance roles.`);
+          if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Executive Leadership or Finance roles.`);
           return await finance.handleEstimateCreation(CONFIG, triage, dispatchTarget, getActiveOracleURIs(), dM, dB);
         }
 
         if (triage.intent === 'CONVERT_ESTIMATE' && finance?.handleInvoiceApproval) {
-          if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Admin or Finance roles.`);
+          if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Executive Leadership or Finance roles.`);
           return await finance.handleInvoiceApproval(CONFIG, triage, dispatchTarget, dM, dB);
         }
 
         if (triage.intent === 'CREATE_INVOICE' && finance?.handleInvoiceCreation) {
-          if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Admin or Finance roles.`);
+          if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Executive Leadership or Finance roles.`);
           return await finance.handleInvoiceCreation(CONFIG, triage, dispatchTarget, getActiveOracleURIs(), dM, dB);
         }
 
         if (triage.intent === 'CHANGE_ORDER' && finance?.handleConversationalChangeOrder) {
-          if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Admin or Finance roles.`);
+          if (!hasFinanceAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Financial operations require Executive Leadership or Finance roles.`);
           return await finance.handleConversationalChangeOrder(CONFIG, triage, dispatchTarget, getActiveOracleURIs(), dM, dB, callerIdentity);
         }
 
@@ -5051,7 +5838,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
 
           const ticketId = assignment.record.id;
 
-          const runnerRoles = ['delivery', 'logistics', 'supervisor', 'fabrication', 'production'];
+          const runnerRoles = ['logistics', 'supervisor', 'fabrication', 'inoc'];
           const swarmRunners = allWorkers.filter(w => {
             if (w.fields['Active'] === false) return false;
             const wPhone = String(w.fields['WhatsApp Number'] || w.fields['Phone E164'] || w.fields['Phone'] || w.fields['Mobile'] || '').replace(/\D/g, '');
@@ -5106,7 +5893,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
 
         if (triage.intent === 'AR_LOOKUP') {
           if (!hasFinanceAccess) {
-            return await dM(dispatchTarget, `⚠️ Access Denied. Financial ledger queries are restricted to Admin or Finance roles.`);
+            return await dM(dispatchTarget, `⚠️ Access Denied. Financial ledger queries are restricted to Executive Leadership or Finance roles.`);
           }
           if (finance?.handleARLookup) {
             return await finance.handleARLookup(CONFIG, dispatchTarget, dM, callerIdentity, txt);
@@ -5118,23 +5905,24 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         }
 
         if (triage.intent === 'INVENTORY_QUERY' && inventory?.handleSpokenInventorySnapshot) {
-          if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Inventory queries require Fabrication, Warehouse, or Admin roles.`);
+          if (!hasInventoryAccess && !hasBookkeepingAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Inventory queries require Fabrication, Central Warehouse and Inventory, Bookkeeping, or Executive roles.`);
           if (metrics && metrics.incrementMetric) metrics.incrementMetric('inventory_queries');
           return await inventory.handleSpokenInventorySnapshot(CONFIG, txt, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
         }
 
         if (triage.intent === 'INVENTORY_UPDATE' && inventory?.handleSpokenInventoryUpdate) {
-          if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Inventory mutations require Fabrication, Warehouse, or Admin roles.`);
+          if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Inventory mutations require Fabrication or Central Warehouse and Inventory roles.`);
+          callerIdentity.activeSite = boundSite;
           return await inventory.handleSpokenInventoryUpdate(CONFIG, txt, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
         }
 
         if (triage.intent === 'EQUIPMENT_QUERY' && inventory?.handleSpokenEquipmentQuery) {
-          if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Equipment queries require Fabrication, Warehouse, or Admin roles.`);
+          if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Equipment queries require Logistics, Warehouse, iNOC, or Executive roles.`);
           return await inventory.handleSpokenEquipmentQuery(CONFIG, txt, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
         }
 
         if (triage.intent === 'EQUIPMENT_UPDATE' && inventory?.handleSpokenEquipmentUpdate) {
-          if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Equipment mutations require Fabrication, Warehouse, or Admin roles.`);
+          if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Equipment mutations require Logistics, Warehouse, iNOC, or Executive roles.`);
           return await inventory.handleSpokenEquipmentUpdate(CONFIG, txt, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
         }
 
@@ -5359,7 +6147,7 @@ app.post('/api/telemetry/iot', async (req, res) => {
 });
 
 // ====================================================================
-// 6. COMMERCIAL EMAIL INGRESS (DEDUPLICATED SINGLE-PASS WEBHOOK)
+// 6. COMMERCIAL EMAIL INGRESS, ORACLE SYNC & HEALTH ENDPOINTS
 // ====================================================================
 async function processInboundEmailWebhook(req, res) {
   res.sendStatus(200);
@@ -5428,7 +6216,7 @@ app.post('/api/sync-oracle', async (req, res) => {
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'healthy',
-    version: '6.2.1',
+    version: '6.3.0',
     oracleDocsLoaded: getActiveOracleURIs().length,
     sitesCached: Array.isArray(memoryCache.sites) ? memoryCache.sites.length : 0,
     workersCached: Array.isArray(memoryCache.workers) ? memoryCache.workers.length : 0,
@@ -5443,10 +6231,13 @@ app.get('/health', (req, res) => {
 async function resolveIdentity(speakerPhone) {
   const workers = await getCachedWorkers();
   const cleanDigits = String(speakerPhone).replace(/\D/g, '');
+  const botDigits = String(CONFIG.meta.botPhoneNumber || '12892217329').replace(/\D/g, '');
 
   const worker = workers.find(w => {
+    if (!w || !w.fields || w.fields['Active'] === false) return false;
     const rawNumber = String(w.fields['WhatsApp Number'] || w.fields['Phone E164'] || w.fields['Phone'] || w.fields['Mobile'] || '').replace(/\D/g, '');
-    return rawNumber && (rawNumber === cleanDigits || cleanDigits.endsWith(rawNumber) || rawNumber.endsWith(cleanDigits));
+    if (!rawNumber || rawNumber === botDigits) return false;
+    return rawNumber === cleanDigits || cleanDigits.endsWith(rawNumber) || rawNumber.endsWith(cleanDigits);
   });
 
   if (worker) {
@@ -5469,7 +6260,7 @@ async function resolveIdentity(speakerPhone) {
 }
 
 // ====================================================================
-// 7. SINGLE-THREADED ATOMIC BOOT SEQUENCE
+// 7. SINGLE-THREADED ATOMIC BOOT SEQUENCE (WEB_CONCURRENCY=1)
 // ====================================================================
 if (!globalThis.__TITAN_SERVER_INITIALIZED__) {
   globalThis.__TITAN_SERVER_INITIALIZED__ = true;
@@ -5482,7 +6273,7 @@ if (!globalThis.__TITAN_SERVER_INITIALIZED__) {
     : 'MISSING';
 
   console.log(`====================================================================`);
-  console.log(`🚀 TITAN OS V6.2.1 SINGLE-THREADED ORCHESTRATOR RUNNING`);
+  console.log(`🚀 TITAN OS V6.3.0 SINGLE-THREADED ORCHESTRATOR RUNNING`);
   console.log(`🔑 Airtable Auth: ${keyFingerprint} | Base: ${CONFIG.airtable.baseId}`);
   console.log(`====================================================================`);
 
@@ -5502,6 +6293,7 @@ if (!globalThis.__TITAN_SERVER_INITIALIZED__) {
       await hydrateQBOCache();
 
       startFridayNewsletterCron();
+      startMonthEndBookkeepingInventoryCron();
 
       // Delegated 2-Minute Gmail REST Background Poller (runs startup scope diagnostic at 15s)
       setTimeout(() => { pollUnreadInboundEmails(); }, 15000);
