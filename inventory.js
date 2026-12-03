@@ -1,5 +1,5 @@
 /**
- * TITAN OS V6.1.8 — HEADLESS INVENTORY, FLEET EQUIPMENT & AUTONOMOUS BOM ENGINE
+ * TITAN OS V6.2.0 — HEADLESS INVENTORY, FLEET EQUIPMENT, PIECE-RATE LOGGING & AUTONOMOUS BOM ENGINE
  * Module: inventory.js
  * Purpose: Isolated RAM Cache-Aside for Inventory (172+ Master / 51 Weekly Count
  *          SKUs) & Serialized Fleet Equipment, Adaptive 10-Min Pro->Flash 503
@@ -7,10 +7,18 @@
  *          Multilingual Scribe Support (English, Swahili, Spanish, Punjabi,
  *          Hindi), Zero-UI Weekly Count & Shortage Radar, Schema-Exact Airtable
  *          Writes (strictly protects read-only 'Available' formula column),
- *          Linked-Record Equipment Relocation (Workers + Sites/Factory),
- *          Manufacturer-Aware Idempotent Gate 2 / 5 / 7 BOM Depletion, and
- *          Proactive Reorder Threshold Alerts.
+ *          Non-Blocking QBO QtyOnHand Sync via finance.js, Individual Welder
+ *          Piece-Rate Credit Logging to Daily Assignments, Linked-Record
+ *          Equipment Relocation (Workers + Sites/Factory), Manufacturer-Aware
+ *          Idempotent Gate 2 / 5 / 7 BOM Depletion, and Proactive Reorder Alerts.
  */
+
+let financeModule;
+try {
+  financeModule = require('./finance');
+} catch (e) {
+  financeModule = null;
+}
 
 const INVENTORY_CACHE_TTL_MS = 5 * 60 * 1000;
 const PRO_CIRCUIT_COOLDOWN_MS = 10 * 60 * 1000; // 10-min fast bypass during Google 503 spikes
@@ -254,6 +262,12 @@ async function getSitesLookup(config, force = false) {
 }
 
 async function getWorkersLookup(config, force = false) {
+  if (!force && typeof config?.getCachedWorkers === 'function') {
+    try {
+      const shared = await config.getCachedWorkers(false);
+      if (Array.isArray(shared) && shared.length > 0) return shared;
+    } catch (e) {}
+  }
   const now = Date.now();
   if (!force && ramState.workers.length > 0 && (now - ramState.workersLastFetched < INVENTORY_CACHE_TTL_MS)) {
     return ramState.workers;
@@ -315,6 +329,60 @@ function extractPackQtyFromName(skuName) {
   return Number.isFinite(packSize) && packSize > 1 ? packSize : null;
 }
 
+function getFabricationPieceRate(record) {
+  const raw = record?.fields?.['Fabrication Piece Rate'];
+  if (raw === undefined || raw === null || raw === '') return 0;
+  const cleaned = typeof raw === 'number'
+    ? raw
+    : parseFloat(String(raw).replace(/[^0-9.-]/g, ''));
+  return Number.isFinite(cleaned) && cleaned > 0 ? Number(cleaned.toFixed(2)) : 0;
+}
+
+function fireQboInventorySyncAsync(config, targetRec, nextQty, airtableWriteWithAutoDrop = null) {
+  if (!financeModule || typeof financeModule.syncInventoryQtyToQbo !== 'function' || !targetRec) return;
+  const skuName = getSkuName(targetRec);
+  const qboItemId = targetRec.fields?.['QBO Item ID'] || null;
+  financeModule.syncInventoryQtyToQbo(config, {
+    skuName,
+    qboItemId,
+    newQty: nextQty,
+    recordId: targetRec.id,
+    airtableWriteWithAutoDrop: airtableWriteWithAutoDrop || config?.airtableWriteWithAutoDrop
+  }).catch(err => console.warn(`[QBO Inventory Sync Async Warning] ${skuName}:`, err.message));
+}
+
+async function logFabricationPieceCreditsToLedger(config, operativeName, workerRecord, pieceRateCredits, airtableWriteWithAutoDrop) {
+  if (!Array.isArray(pieceRateCredits) || pieceRateCredits.length === 0) return 0;
+  const totalCredit = Number(pieceRateCredits.reduce((sum, c) => sum + c.credit, 0).toFixed(2));
+  const writer = airtableWriteWithAutoDrop || config?.airtableWriteWithAutoDrop;
+  if (typeof writer !== 'function' || totalCredit <= 0) return totalCredit;
+
+  try {
+    const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+    const breakdownStr = pieceRateCredits
+      .map(c => `${c.qty}x ${c.skuName} @ $${c.rate.toFixed(2)} = $${c.credit.toFixed(2)}`)
+      .join(' | ');
+
+    const payload = {
+      'Date': todayIso,
+      'Assignment Type': 'Service',
+      'Task Category': 'Shop QA / Fabrication',
+      'Status': 'Complete',
+      'Priority': 'Medium',
+      'Notes': `[FABRICATION PIECE LOG] ${operativeName}: ${breakdownStr} | Total Piece Credit: $${totalCredit.toFixed(2)} CAD`
+    };
+    if (workerRecord?.id) {
+      payload['Worker'] = [workerRecord.id];
+    }
+
+    await writer('Daily Assignments', payload);
+  } catch (err) {
+    console.warn('[Piece-Rate Daily Assignments Log Warning]:', err.message);
+  }
+
+  return totalCredit;
+}
+
 function classifyInventoryBucket(rec) {
   const cat = String(rec.fields?.['Category'] || '').toLowerCase();
   const nameLower = getSkuName(rec).toLowerCase();
@@ -340,7 +408,6 @@ function classifyInventoryBucket(rec) {
   }
   return '🧪 Consumables & Other';
 }
-
 // ====================================================================
 // 2. INVENTORY SNAPSHOT, WEEKLY COUNT RADAR & VOICE/TEXT MUTATIONS
 // ====================================================================
@@ -532,7 +599,7 @@ ${JSON.stringify(compactCatalog)}
 Rules:
 1. Determine the exact operation for each matched SKU:
   - "set": The operative is stating a physical count on hand (e.g., "We have 15 panes of glass", "Counted 40 LED lights", "top steel galvanized is at 12", "side mesh is 8", "Zero base plates left").
-  - "add": The operative received, fabricated, or added stock (e.g., "Added 10 base plates", "Received 6 rolls of blue turf", "Built 4 corners").
+  - "add": The operative received, fabricated, welded, built, or added stock (e.g., "Added 10 base plates", "Received 6 rolls of blue turf", "Built 4 corners", "Welded 6 upper mesh").
   - "subtract": The operative used, consumed, shipped, or pulled stock (e.g., "Used 2 kits of Mapei PU glue", "Pulled 2 rolls of green Mondo turf", "Sent 1 Super Panoramic steel kit").
 2. KIT-PACK ("QTY X") CONVERSION RULE:
   - Several SKUs have "kit_contains_pieces" (e.g., "CONS - Silicone Clear - QTY 16 - Tubes" has kit_contains_pieces=16, meaning 1 unit on the ledger = 1 court kit of 16 tubes; "CONS - Mapei 2k PU Glue - QTY 2 - 2 Gallon" = 1 kit of 2 tubs).
@@ -567,7 +634,17 @@ Rules:
       );
     }
 
+    // Resolve Worker record if callerIdentity didn't attach full workerRecord
+    let resolvedWorkerRecord = callerIdentity?.workerRecord || null;
+    if (!resolvedWorkerRecord?.id && operativeName && operativeName !== 'Operative') {
+      const workers = await getWorkersLookup(config, false);
+      resolvedWorkerRecord = workers.find(w =>
+        String(w.fields?.['Full Name'] || '').trim().toLowerCase() === operativeName.toLowerCase()
+      ) || null;
+    }
+
     const appliedLines = [];
+    const pieceRateCredits = [];
     const lowStockWarnings = [];
     const failedLines = [];
 
@@ -603,13 +680,31 @@ Rules:
 
       if (writeOk) {
         if (targetRec.fields) targetRec.fields[qtyKey] = nextQty;
+        fireQboInventorySyncAsync(config, targetRec, nextQty, airtableWriteWithAutoDrop);
+
+        const skuLabel = getSkuName(targetRec);
+        let pieceSuffix = '';
+        if (op === 'add') {
+          const pieceRate = getFabricationPieceRate(targetRec);
+          if (pieceRate > 0) {
+            const lineCredit = Number((amt * pieceRate).toFixed(2));
+            pieceRateCredits.push({
+              skuName: skuLabel,
+              qty: amt,
+              rate: pieceRate,
+              credit: lineCredit
+            });
+            pieceSuffix = ` _(+$${lineCredit.toFixed(2)} piece credit)_`;
+          }
+        }
+
         const prevLabel = wasUncounted ? 'Uncounted' : String(prevQty);
         const deltaBadge = op === 'add' ? `(+${amt})` : (op === 'subtract' ? `(-${amt})` : `(count set)`);
         const convSuffix = u.conversion_note ? ` _[${u.conversion_note}]_` : '';
-        appliedLines.push(`• *${getSkuName(targetRec)}:* ${prevLabel} ➡️ *${nextQty}* ${deltaBadge}${convSuffix}`);
+        appliedLines.push(`• *${skuLabel}:* ${prevLabel} ➡️ *${nextQty}* ${deltaBadge}${convSuffix}${pieceSuffix}`);
 
         if (nextQty <= 2 && (op === 'subtract' || nextQty === 0)) {
-          lowStockWarnings.push(`• *${getSkuName(targetRec)}:* *${nextQty}* remaining`);
+          lowStockWarnings.push(`• *${skuLabel}:* *${nextQty}* remaining`);
         }
       } else {
         failedLines.push(getSkuName(targetRec));
@@ -623,6 +718,17 @@ Rules:
       return await reply(`❌ Airtable rejected the inventory update for: ${failedLines.join(', ')}.`);
     }
 
+    const totalPieceCredit = await logFabricationPieceCreditsToLedger(
+      config,
+      operativeName,
+      resolvedWorkerRecord,
+      pieceRateCredits,
+      airtableWriteWithAutoDrop
+    );
+
+    const pieceCreditBlock = totalPieceCredit > 0
+      ? `\n💰 *Fabrication Piece Credit Logged (${operativeName}):* $${totalPieceCredit.toFixed(2)} CAD`
+      : '';
     const reorderBlock = lowStockWarnings.length > 0
       ? `\n🔴 *LOW / ZERO STOCK ALERT:*\n${lowStockWarnings.join('\n')}`
       : '';
@@ -638,7 +744,7 @@ Rules:
       `──────────────────────────────\n` +
       `👤 *Operative:* ${operativeName}\n` +
       `${appliedLines.join('\n')}` +
-      `${reorderBlock}${unmatchedFooter}${failedFooter}\n` +
+      `${pieceCreditBlock}${reorderBlock}${unmatchedFooter}${failedFooter}\n` +
       `──────────────────────────────\n` +
       `✅ Master inventory ledger synced.`;
 
@@ -650,7 +756,6 @@ Rules:
     );
   }
 }
-
 // ====================================================================
 // 3. FLEET EQUIPMENT TRACKER & LINKED-RECORD RELOCATION ENGINE
 // ====================================================================
@@ -969,6 +1074,7 @@ async function processMilestoneBOMDeduction(config, siteRecord, gateNumber) {
         const ok = await patchAirtableRecordSafe(config, 'Inventory', entry.rec.id, { [qtyKey]: newQty });
         if (ok) {
           if (entry.rec.fields) entry.rec.fields[qtyKey] = newQty;
+          fireQboInventorySyncAsync(config, entry.rec, newQty, config?.airtableWriteWithAutoDrop);
           console.log(`[BOM Engine] Auto-deducted ${entry.deduct} from "${getSkuName(entry.rec)}" (${currentQty} -> ${newQty}) for ${siteName} Gate ${gNum}`);
           if (newQty <= 1) {
             depletedAlerts.push(`• *${getSkuName(entry.rec)}:* ${currentQty} ➡️ *${newQty}* remaining`);
