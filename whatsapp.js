@@ -1,5 +1,5 @@
 /**
- * TITAN OS V6.2.0 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
+ * TITAN OS V6.2.1 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
  * Module: whatsapp.js
  * Purpose: Webhooks, Debouncing, NLP Intent Routing (Swarm, Fabrication,
  *          WEEKLY_HOURS_LOG Natural Timesheet Extraction, Zero-Swarm Maintenance
@@ -8,11 +8,11 @@
  *          Voice-Aware Multi-Court Selection ("Court 3", "Number 3", "T10 Court 3"),
  *          Spoken/Caption Wrong-Site Self-Correction on Video Sweeps,
  *          Cold-Pass Zero-UI Receipt Photo Auto-Routing to QBO Expenses,
- *          Restart-Safe 3-Day Crew Pin Persistence & Pin-to-Sweep Maintenance
- *          Hours Telemetry, Practical Sand/Cleanliness Court-Close Threshold +
- *          Automated QBO Subcontractor Bill Staging, Self-Healing Utility->Marketing
- *          Template Cascade (court_status_update -> joy_cannon_update + 24h Native
- *          Image Fallback), Adaptive 10-Min Pro->Flash Circuit Breaker, Model-Type
+ *          Durable Supabase + RAM 3-Day Crew Pin Persistence & Pin-to-Sweep
+ *          Maintenance Hours Telemetry, Explicit Schema Auto-Drop Logging,
+ *          Fallback Outcome Telemetry, Self-Healing Utility->Marketing Template
+ *          Cascade (court_status_update -> joy_cannon_update + 24h Native Image
+ *          Fallback), Adaptive 10-Min Pro->Flash Circuit Breaker, Model-Type
  *          Indoor Weather Guard, Supabase Private Vault Storage, BOM Triggers, and
  *          Thread-Aware Inbound Email Gatekeeper.
  */
@@ -66,10 +66,42 @@ async function fetchWithExponentialBackoff(url, options = {}, retries = 2, timeo
   }
 }
 
-async function callGeminiFastJson(config, payload, retries = 2, timeoutMs = 45000) {
-  const proEndpoint = config.gemini.endpoint;
-  const flashEndpoint = String(config.gemini.endpoint || '').replace('gemini-2.5-pro', 'gemini-2.5-flash');
+function buildGeminiCandidateUrls(config, retries, timeoutMs) {
+  const apiKey = String(config?.gemini?.apiKey || process.env.GEMINI_API_KEY || '').trim();
+  const baseEndpoint = String(config?.gemini?.endpoint || 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent').trim();
+  const proEndpoint = baseEndpoint;
+  const flashEndpoint = baseEndpoint.includes('gemini-2.5-pro')
+    ? baseEndpoint.replace('gemini-2.5-pro', 'gemini-2.5-flash')
+    : baseEndpoint;
+  const modernFlashEndpoint = baseEndpoint.replace(/gemini-[^:]+/, 'gemini-3.8-flash');
 
+  const candidates = [];
+  if (!isProCircuitOpen()) {
+    candidates.push({
+      label: 'gemini-2.5-pro',
+      url: `${proEndpoint}?key=${apiKey}`,
+      retries: 0,
+      timeoutMs: Math.min(timeoutMs, 18000)
+    });
+  }
+  candidates.push({
+    label: 'gemini-2.5-flash',
+    url: `${flashEndpoint}?key=${apiKey}`,
+    retries: Math.max(1, retries),
+    timeoutMs
+  });
+  if (modernFlashEndpoint !== flashEndpoint && modernFlashEndpoint !== proEndpoint) {
+    candidates.push({
+      label: 'gemini-3.8-flash',
+      url: `${modernFlashEndpoint}?key=${apiKey}`,
+      retries: 0,
+      timeoutMs
+    });
+  }
+  return candidates;
+}
+
+async function callGeminiFastJson(config, payload, retries = 2, timeoutMs = 45000) {
   const cleanPayload = {
     ...payload,
     generationConfig: {
@@ -81,23 +113,7 @@ async function callGeminiFastJson(config, payload, retries = 2, timeoutMs = 4500
   delete cleanPayload.generationConfig.thinkingConfig;
 
   const bodyStr = JSON.stringify(cleanPayload);
-  const candidates = [];
-
-  if (!isProCircuitOpen()) {
-    candidates.push({
-      label: 'gemini-2.5-pro',
-      url: `${proEndpoint}?key=${config.gemini.apiKey}`,
-      retries: 0,
-      timeoutMs: Math.min(timeoutMs, 18000)
-    });
-  }
-
-  candidates.push({
-    label: 'gemini-2.5-flash',
-    url: `${flashEndpoint}?key=${config.gemini.apiKey}`,
-    retries: Math.max(1, retries),
-    timeoutMs
-  });
+  const candidates = buildGeminiCandidateUrls(config, retries, timeoutMs);
 
   let lastRes = null;
   let lastErr = null;
@@ -168,7 +184,7 @@ function normalizeE164Phone(raw) {
 }
 
 // ====================================================================
-// 1. IN-MEMORY DEBOUNCERS, PIN LEDGERS, TIMERS & GEOSPATIAL CACHES
+// 1. IN-MEMORY DEBOUNCERS, DURABLE BINDINGS, PIN LEDGERS & GEOSPATIAL
 // ====================================================================
 const mediaDebounceQueues = new Map();
 const DEBOUNCE_DELAY_MS = 3500;
@@ -178,7 +194,7 @@ const dailyEasterEggTracker = new Map();
 const resolvedTemplateLangCache = new Map();
 const siteCumulativeGatesMap = new Map(); // Key: siteId -> Set<canonicalGateInt>
 
-// V6.2.0 Crew Payout & Maintenance Span Trackers
+// V6.2.1 Crew Payout, Durable Binding & Maintenance Span Trackers
 const siteWorkerPinDaysMap = new Map(); // Key: siteId -> Map<workerId, Set<YYYY-MM-DD>>
 const workerMaintenanceArrivalMap = new Map(); // Key: `${workerId}_${siteId}` -> epoch ms
 const workerWeeklyMaintHoursMap = new Map(); // Key: `${workerId}_${isoWeekKey}` -> cumulative float hours
@@ -190,6 +206,90 @@ function getIsoWeekKey(dateObj = new Date()) {
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
   const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
   return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+async function persistWorkerBindingToSupabase(config, phone, siteId, workerId = null, pinDaysArr = []) {
+  const cleanDigits = normalizeE164Phone(phone);
+  if (cleanDigits && siteId) {
+    userActiveSiteMap.set(cleanDigits, siteId);
+    if (cleanDigits.length === 11 && cleanDigits.startsWith('1')) {
+      userActiveSiteMap.set(cleanDigits.slice(1), siteId);
+    }
+  }
+
+  if (!config?.supabase?.url || !config?.supabase?.serviceRoleKey || !cleanDigits || !siteId) return false;
+
+  const bindingTable = config.supabase.tableWorkerBindings || 'worker_site_bindings';
+  try {
+    const res = await fetch(`${config.supabase.url}/rest/v1/${bindingTable}?on_conflict=phone_e164`, {
+      method: 'POST',
+      headers: {
+        'apikey': config.supabase.serviceRoleKey,
+        'Authorization': `Bearer ${config.supabase.serviceRoleKey}`,
+        'Content-Type': 'application/json',
+        'Prefer': 'resolution=merge-duplicates,return=minimal'
+      },
+      body: JSON.stringify({
+        phone_e164: cleanDigits,
+        site_id: siteId,
+        worker_id: workerId || null,
+        pin_days: Array.isArray(pinDaysArr) ? pinDaysArr : [],
+        updated_at: new Date().toISOString()
+      })
+    });
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      console.warn(`[Durable Binding] Supabase upsert HTTP ${res.status} on ${bindingTable}: ${txt.slice(0, 120)}`);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn('[Durable Binding] Supabase write exception:', err.message);
+    return false;
+  }
+}
+
+async function recoverDurableWorkerBinding(config, phone) {
+  const cleanDigits = normalizeE164Phone(phone);
+  if (!cleanDigits) return null;
+
+  if (userActiveSiteMap.has(cleanDigits)) return userActiveSiteMap.get(cleanDigits);
+  if (cleanDigits.length === 11 && cleanDigits.startsWith('1') && userActiveSiteMap.has(cleanDigits.slice(1))) {
+    return userActiveSiteMap.get(cleanDigits.slice(1));
+  }
+
+  if (!config?.supabase?.url || !config?.supabase?.serviceRoleKey) return null;
+  const bindingTable = config.supabase.tableWorkerBindings || 'worker_site_bindings';
+
+  try {
+    const candidates = [cleanDigits];
+    if (cleanDigits.length === 11 && cleanDigits.startsWith('1')) candidates.push(cleanDigits.slice(1));
+    const inFilter = candidates.map(c => `"${c}"`).join(',');
+    const url = `${config.supabase.url}/rest/v1/${bindingTable}?phone_e164=in.(${encodeURIComponent(inFilter)})&select=site_id,worker_id,pin_days&order=updated_at.desc&limit=1`;
+    const res = await fetch(url, {
+      headers: {
+        'apikey': config.supabase.serviceRoleKey,
+        'Authorization': `Bearer ${config.supabase.serviceRoleKey}`,
+        'Accept': 'application/json'
+      }
+    });
+    if (!res.ok) return null;
+    const rows = await res.json();
+    const row = Array.isArray(rows) ? rows[0] : null;
+    if (row?.site_id) {
+      userActiveSiteMap.set(cleanDigits, row.site_id);
+      if (row.worker_id && Array.isArray(row.pin_days) && row.pin_days.length > 0) {
+        if (!siteWorkerPinDaysMap.has(row.site_id)) siteWorkerPinDaysMap.set(row.site_id, new Map());
+        const sMap = siteWorkerPinDaysMap.get(row.site_id);
+        if (!sMap.has(row.worker_id)) sMap.set(row.worker_id, new Set());
+        row.pin_days.filter(d => /^\d{4}-\d{2}-\d{2}$/.test(String(d))).forEach(d => sMap.get(row.worker_id).add(String(d)));
+      }
+      return row.site_id;
+    }
+  } catch (err) {
+    console.warn('[Durable Binding] Supabase recovery warning:', err.message);
+  }
+  return null;
 }
 
 function hydrateSitePinLedgerFromRecord(site) {
@@ -664,8 +764,8 @@ async function sendWhatsAppTemplate(config, toTarget, templateName, variablesObj
   return res.ok;
 }
 
-async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText, imageUrl = null) {
-  if (!phoneNumbersData) return;
+async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText, imageUrl = null, siteRecord = null, airtableWriteWithAutoDrop = null) {
+  if (!phoneNumbersData) return { deliveredCount: 0, fallbackCount: 0, blockedCount: 0 };
 
   let rawNumbers = [];
   if (Array.isArray(phoneNumbersData)) {
@@ -673,7 +773,7 @@ async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText,
   } else if (typeof phoneNumbersData === 'string') {
     rawNumbers = phoneNumbersData.split(/[,;\n]+/);
   } else {
-    return;
+    return { deliveredCount: 0, fallbackCount: 0, blockedCount: 0 };
   }
 
   const cleanNumbers = rawNumbers
@@ -684,14 +784,14 @@ async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText,
 
   if (uniqueTargets.length === 0) {
     console.log(`[Joy Cannon] No valid E164 subscriber numbers found.`);
-    return;
+    return { deliveredCount: 0, fallbackCount: 0, blockedCount: 0 };
   }
 
   if (typeof variablesObjOrText === 'string') {
     for (const target of uniqueTargets) {
       await sendWhatsAppMessage(config, target, variablesObjOrText);
     }
-    return;
+    return { deliveredCount: uniqueTargets.length, fallbackCount: 0, blockedCount: 0 };
   }
 
   console.log(`[Joy Cannon] Broadcasting milestone to ${uniqueTargets.length} subscribers: [${uniqueTargets.join(', ')}]`);
@@ -703,40 +803,44 @@ async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText,
 
   const blockedDiagnostics = [];
   const adminPhone = normalizeE164Phone(config?.meta?.targetVerifiedPhone || '');
+  let deliveredCount = 0;
+  let fallbackCount = 0;
 
   for (const target of uniqueTargets) {
     try {
-      // Automatically cascades court_status_update (Utility) -> joy_cannon_update (Active fallback)
       const tplResult = await dispatchPriorityTemplateCascade(config, target, variablesObjOrText, headerMedia);
+      if (tplResult.ok) {
+        deliveredCount++;
+        continue;
+      }
 
-      if (!tplResult.ok) {
-        console.warn(`[Joy Cannon] Templates rejected for ${target} (${tplResult.reason}). Firing native 24h image + milestone card fallback...`);
-        const fallbackCaption =
-          `🎾 *BOUNCE PADEL | COURT STATUS UPDATE*\n` +
-          `━━━━━━━━━━━━━━━━━━━━\n` +
-          `🏟️ *Project:* ${variablesObjOrText.projectName || 'Active Court'}\n` +
-          `🏁 *Milestone:* ${variablesObjOrText.milestoneTitle || 'Milestone Reached'}\n` +
-          `📊 *Progress:* ${variablesObjOrText.progressStr || '[████░░░░░░]'}\n` +
-          `━━━━━━━━━━━━━━━━━━━━\n` +
-          `${variablesObjOrText.summary || 'Construction progressing on schedule.'}`;
+      console.warn(`[Joy Cannon] Templates rejected for ${target} (${tplResult.reason}). Firing native 24h image + milestone card fallback...`);
+      const fallbackCaption =
+        `🎾 *BOUNCE PADEL | COURT STATUS UPDATE*\n` +
+        `━━━━━━━━━━━━━━━━━━━━\n` +
+        `🏟️ *Project:* ${variablesObjOrText.projectName || 'Active Court'}\n` +
+        `🏁 *Milestone:* ${variablesObjOrText.milestoneTitle || 'Milestone Reached'}\n` +
+        `📊 *Progress:* ${variablesObjOrText.progressStr || '[████░░░░░░]'}\n` +
+        `━━━━━━━━━━━━━━━━━━━━\n` +
+        `${variablesObjOrText.summary || 'Construction progressing on schedule.'}`;
 
-        const imgResult = await sendWhatsAppImageDetailed(config, target, headerMedia, fallbackCaption);
-        if (imgResult.ok) {
-          console.log(`[Joy Cannon] ✅ Delivered native image + milestone card fallback to ${target}.`);
-        } else if (target !== adminPhone) {
-          blockedDiagnostics.push({
-            phone: `+${target}`,
-            windowClosed: imgResult.windowClosed,
-            templateReason: tplResult.reason || 'Template unavailable'
-          });
-        }
+      const imgResult = await sendWhatsAppImageDetailed(config, target, headerMedia, fallbackCaption);
+      if (imgResult.ok) {
+        fallbackCount++;
+        console.log(`[Joy Cannon] ✅ Delivered native image + milestone card fallback to ${target}.`);
+      } else if (target !== adminPhone) {
+        blockedDiagnostics.push({
+          phone: `+${target}`,
+          windowClosed: imgResult.windowClosed,
+          templateReason: tplResult.reason || 'Template unavailable'
+        });
       }
     } catch (err) {
       console.error(`[Joy Cannon] Subscriber dispatch error for ${target}:`, err.message);
     }
   }
 
-  if (blockedDiagnostics.length > 0 && adminPhone) {
+  if (blockedDiagnostics.length > 0) {
     const lines = blockedDiagnostics.map(d =>
       `• *${d.phone}:* ${d.windowClosed ? '24h WhatsApp window closed' : 'Media fallback rejected'} | Template cascade: _${d.templateReason}_`
     );
@@ -747,8 +851,21 @@ async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText,
       `──────────────────────────────\n` +
       `_Fix: Have the subscriber send "Hi" to Titan OS (+${config.meta.botPhoneNumber || '12892217329'}) or confirm \`court_status_update\` is Active in Meta WhatsApp Manager._`;
 
-    await sendWhatsAppMessage(config, adminPhone, diagMsg, 1, false);
+    if (adminPhone) {
+      await sendWhatsAppMessage(config, adminPhone, diagMsg, 1, false);
+    }
+
+    if (siteRecord?.id && typeof airtableWriteWithAutoDrop === 'function') {
+      const prevNote = String(siteRecord.fields?.['Last Note'] || '').slice(0, 500);
+      const fbBreadcrumb = `[JOY_CANNON_FALLBACK ${new Date().toISOString()}] ${blockedDiagnostics.map(d => `${d.phone}:${d.windowClosed ? '24h_closed' : 'rejected'}`).join(', ')}`;
+      airtableWriteWithAutoDrop('Sites', {
+        'Last Intent': 'JOY_CANNON_FALLBACK',
+        'Last Note': prevNote ? `${fbBreadcrumb}\n${prevNote}` : fbBreadcrumb
+      }, siteRecord.id).catch(() => {});
+    }
   }
+
+  return { deliveredCount, fallbackCount, blockedCount: blockedDiagnostics.length };
 }
 
 // ====================================================================
@@ -946,7 +1063,7 @@ async function getHyperlocalWeather(lat, lon) {
 }
 
 function evaluateWeatherTripwires(weather) {
-  if (!weather) return { criticalAlerts: [], holds: [], warnings: [], nominal: true, summaryText: '' };
+  if (!weather) return { criticalAlerts: [], holds: [], warnings: [], nominal: true, fallbackUsed: true, summaryText: '\n⚠️ *WEATHER_TELEMETRY_FALLBACK:* Open-Meteo unavailable; verify site weather visually before adhesive/glass work.' };
 
   const criticalAlerts = [];
   const holds = [];
@@ -995,11 +1112,11 @@ function evaluateWeatherTripwires(weather) {
   if (warnings.length > 0) summaryText += `\n` + warnings.join('\n');
   if (isNominal) summaryText += `\n🟢 *Conditions Clear:* Wind (${weather.windSpeed} km/h), Temp (${weather.temp}°C), and moisture clear for work.`;
 
-  return { criticalAlerts, holds, warnings, nominal: isNominal, summaryText };
+  return { criticalAlerts, holds, warnings, nominal: isNominal, fallbackUsed: false, summaryText };
 }
 
 // ====================================================================
-// 4. IDENTITY, VOICE-AWARE MULTI-COURT SELECTION & PIN PERSISTENCE
+// 4. IDENTITY, VOICE-AWARE MULTI-COURT SELECTION & DURABLE PIN LEDGER
 // ====================================================================
 
 function parseCoordinatePair(rawVal) {
@@ -1156,7 +1273,6 @@ function resolveCourtSelection(replyText, candidates = []) {
       .replace(/\s+/g, ' ')
       .trim();
 
-    // 1. Exact candidate Site Name match first ("T10 Court 3")
     const exactMatch = list.find((site) => {
       const candidateName = String(site?.fields?.['Site Name'] || site?.siteName || site?.name || '')
         .trim()
@@ -1166,7 +1282,6 @@ function resolveCourtSelection(replyText, candidates = []) {
     });
     if (exactMatch) return exactMatch;
 
-    // 2. Unique partial Site Name match ("Court 3" matching "T10 Court 3" when distinct)
     const partialMatches = list.filter((site) => {
       const candidateName = String(site?.fields?.['Site Name'] || site?.siteName || site?.name || '')
         .trim()
@@ -1176,7 +1291,6 @@ function resolveCourtSelection(replyText, candidates = []) {
     });
     if (partialMatches.length === 1) return partialMatches[0];
 
-    // 3. Spoken or typed number / court ordinal ("3", "#3", "Court 3", "number 3", "three", "third", "cancha 3")
     const wordToNum = {
       one: 1, first: 1, uno: 1, primera: 1,
       two: 2, second: 2, dos: 2, segunda: 2,
@@ -1209,14 +1323,12 @@ function resolveCourtSelection(replyText, candidates = []) {
     }
 
     if (selectedNum !== null) {
-      // First check if a candidate explicitly ends with that court number (e.g., "T10 Court 3")
       const courtNamedCandidate = list.filter((site) => {
         const candidateName = String(site?.fields?.['Site Name'] || site?.siteName || site?.name || '');
         return new RegExp(`\\b(?:court|cancha|#)?\\s*0*${selectedNum}\\b$`, 'i').test(candidateName.trim());
       });
       if (courtNamedCandidate.length === 1) return courtNamedCandidate[0];
 
-      // Otherwise use 1-based list index
       if (selectedNum >= 1 && selectedNum <= list.length) {
         return list[selectedNum - 1];
       }
@@ -1239,39 +1351,45 @@ async function bindSiteContext(config, site, worker, callerIdentity, dispatchTar
     }
   }
 
-  // Record 3-day crew check-in pin day & start Maintenance arrival clock
   let distinctPinDaysCount = 0;
+  let workerPinDatesArr = [];
   if (worker?.id && site?.id) {
     distinctPinDaysCount = recordWorkerSitePinDay(site, worker.id);
     workerMaintenanceArrivalMap.set(`${worker.id}_${site.id}`, Date.now());
+    const siteMap = siteWorkerPinDaysMap.get(site.id);
+    workerPinDatesArr = siteMap?.get(worker.id) ? [...siteMap.get(worker.id)].sort() : [];
+  }
+
+  if (cleanDigits && site?.id) {
+    persistWorkerBindingToSupabase(config, cleanDigits, site.id, worker?.id || null, workerPinDatesArr).catch(() => {});
   }
 
   if (worker && worker.id) {
     try {
       await airtableWriteWithAutoDrop('Workers', { 'Current Site Bound': [site.id] }, worker.id);
     } catch (e) {
-      console.warn(`[Airtable Auto-Healer] Ignored missing 'Current Site Bound' field for worker ${worker.id}`);
+      console.warn(`[Airtable Auto-Healer] [${new Date().toISOString()}] Ignored missing 'Current Site Bound' field for worker ${worker.id}`);
     }
   }
 
   const indoor = isIndoorSite(site);
   let arrivalWeather = indoor ? '' : overriddenWeatherStr;
   let hasActiveOutdoorHold = Boolean(!indoor && overriddenWeatherStr && /HOLD|HAZARD|LIGHTNING/i.test(overriddenWeatherStr));
+  let weatherFallbackUsed = false;
 
   if (!indoor && userLat && userLon && !arrivalWeather) {
     const weather = await getHyperlocalWeather(userLat, userLon);
-    if (weather) {
-      const evaluated = evaluateWeatherTripwires(weather);
-      arrivalWeather = evaluated.summaryText;
-      if (evaluated.criticalAlerts.length > 0 || evaluated.holds.length > 0) {
-        hasActiveOutdoorHold = true;
-      }
+    const evaluated = evaluateWeatherTripwires(weather);
+    arrivalWeather = evaluated.summaryText;
+    weatherFallbackUsed = Boolean(evaluated.fallbackUsed);
+    if (evaluated.criticalAlerts.length > 0 || evaluated.holds.length > 0) {
+      hasActiveOutdoorHold = true;
     }
   }
 
   const cleanHoldSummary = hasActiveOutdoorHold
     ? ` | Weather Hold: ${String(arrivalWeather).replace(/[\r\n*]+/g, ' ').trim().slice(0, 220)}`
-    : '';
+    : (weatherFallbackUsed ? ' | [WEATHER_TELEMETRY_FALLBACK]' : '');
 
   const pinLedgerTag = serializeSitePinLedgerTag(site.id);
   const existingSiteNotes = String(site.fields?.['Notes'] || '').replace(/\[PIN_LEDGER:[^\]]*\]/g, '').trim();
@@ -1281,7 +1399,9 @@ async function bindSiteContext(config, site, worker, callerIdentity, dispatchTar
 
   const siteBindPatch = {
     'Last Note': `[SITE BOUND] ${workerName} checked in (${Math.round(distanceMeters)}m from court).${cleanHoldSummary}${pinLedgerTag ? ` ${pinLedgerTag}` : ''}`,
-    'Last Intent': hasActiveOutdoorHold ? 'WEATHER_HOLD_OBSERVED' : 'PRESENCE_VERIFIED'
+    'Last Intent': hasActiveOutdoorHold
+      ? 'WEATHER_HOLD_OBSERVED'
+      : (weatherFallbackUsed ? 'WEATHER_TELEMETRY_FALLBACK' : 'PRESENCE_VERIFIED')
   };
   if (pinLedgerTag) {
     siteBindPatch['Notes'] = updatedSiteNotes;
@@ -1337,9 +1457,8 @@ function updateSessionContext(fromPhone, update) {
   if (!getUserBoundSiteId(fromPhone)) return;
   console.log(`[Session State] Updated context for ${fromPhone}:`, update);
 }
-
 // ====================================================================
-// 5. NLP INTENT CLASSIFICATION (GEMINI 2.5 PRO -> FLASH CASCADE)
+// 5. NLP INTENT CLASSIFICATION (GEMINI PRO -> FLASH CASCADE)
 // ====================================================================
 
 async function triageSpokenOrTextNLP(config, rawInput, activeSitesList, isAudio = false, audioItems = [], fromPhone, boundSite = null) {
@@ -1571,32 +1690,27 @@ async function translateSummaryToEnglishForClient(config, text, workerLang = 'En
 
   if (!looksNonEnglish) return raw;
 
-  const flashEndpoint = String(config.gemini.endpoint || '').replace('gemini-2.5-pro', 'gemini-2.5-flash');
-  const endpoints = [`${flashEndpoint}?key=${config.gemini.apiKey}`];
-  if (!isProCircuitOpen()) {
-    endpoints.push(`${config.gemini.endpoint}?key=${config.gemini.apiKey}`);
-  }
-
   const prompt = `Translate the following padel court update into clear, warm, professional English for an executive client notification (if already in fluent English, return it unchanged). Preserve technical accuracy and output ONLY the English text:\n\n${raw}`;
   const bodyStr = JSON.stringify({
     contents: [{ parts: [{ text: prompt }] }],
     generationConfig: { temperature: 0.0 }
   });
 
-  for (const url of endpoints) {
+  const candidates = buildGeminiCandidateUrls(config, 1, 20000);
+  for (const candidate of candidates) {
     try {
-      const res = await fetchWithExponentialBackoff(url, {
+      const res = await fetchWithExponentialBackoff(candidate.url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: bodyStr
-      }, 1, 20000);
+      }, candidate.retries, candidate.timeoutMs);
       if (res && res.ok) {
         const data = await res.json();
         const translated = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
         if (translated) return translated;
       }
     } catch (err) {
-      console.warn('[Joy Cannon Translator] Endpoint warning:', err.message);
+      console.warn(`[Joy Cannon Translator] ${candidate.label} warning:`, err.message);
     }
   }
   return raw;
@@ -1758,7 +1872,6 @@ async function inspectBlindVisualGroundTruth(config, mediaItem, batchText, dispa
   const mediaPart = buildGeminiMediaPart(mediaItem);
   if (!mediaPart) return { is_padel_court: true, is_receipt: false, detected_scene: 'Bypassed on missing media part' };
 
-  const flashEndpoint = String(config.gemini.endpoint || '').replace('gemini-2.5-pro', 'gemini-2.5-flash');
   const payload = {
     system_instruction: {
       parts: [{
@@ -1784,19 +1897,13 @@ Output strictly JSON: {"is_padel_court": boolean, "is_receipt": boolean, "detect
   };
 
   try {
-    const res = await fetchWithExponentialBackoff(`${flashEndpoint}?key=${config.gemini.apiKey}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    }, 1, 25000);
-
+    const res = await callGeminiFastJson(config, payload, 1, 25000);
     if (!res || !res.ok) return { is_padel_court: true, is_receipt: false, detected_scene: 'Bypassed on API error' };
 
     const data = await res.json();
     const raw = data.candidates?.[0]?.content?.parts?.[0]?.text;
     const visualTruth = JSON.parse(raw.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
 
-    // Zero-UI Receipt Bypass: Do not send macro-hardware card if it's an expense receipt
     if (visualTruth.is_receipt === true) {
       return { is_padel_court: false, is_receipt: true, detected_scene: visualTruth.detected_scene || 'Expense Receipt' };
     }
@@ -1866,14 +1973,10 @@ async function evaluateCourtMediaBatch(config, items, cumulativeContext, mainten
     }
   };
 
-  const proEndpoint = config.gemini.endpoint;
-  const flashEndpoint = String(config.gemini.endpoint || '').replace('gemini-2.5-pro', 'gemini-2.5-flash');
-
-  const candidates = [];
-  if (!isProCircuitOpen()) {
-    candidates.push({ label: 'gemini-2.5-pro', url: `${proEndpoint}?key=${config.gemini.apiKey}`, timeoutMs: 75000 });
-  }
-  candidates.push({ label: 'gemini-2.5-flash', url: `${flashEndpoint}?key=${config.gemini.apiKey}`, timeoutMs: 45000 });
+  const candidates = buildGeminiCandidateUrls(config, 0, 75000).map((c, idx) => ({
+    ...c,
+    timeoutMs: idx === 0 && c.label === 'gemini-2.5-pro' ? 75000 : 45000
+  }));
 
   for (const candidate of candidates) {
     try {
@@ -1942,7 +2045,6 @@ async function resolveTicketRequesterPhone(config, ticketRecord) {
   return null;
 }
 
-// Helper: Match an explicitly spoken or captioned site name against cached Airtable Sites
 async function resolveExplicitlyNamedSite(config, hintText) {
   if (!hintText || typeof config.getCachedSites !== 'function') return null;
   const needle = String(hintText).trim().toLowerCase().replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -1952,11 +2054,9 @@ async function resolveExplicitlyNamedSite(config, hintText) {
     const sites = (await config.getCachedSites()) || [];
     const validSites = sites.filter(s => s && !isOperationalOrExecutiveSite(s));
 
-    // 1. Exact Site Name match
     const exact = validSites.find(s => String(s.fields?.['Site Name'] || '').trim().toLowerCase().replace(/\s+/g, ' ') === needle);
     if (exact) return exact;
 
-    // 2. Contains full Site Name (longest name wins so "T10 Court 3" beats "T10")
     const sortedByLen = [...validSites].sort((a, b) =>
       String(b.fields?.['Site Name'] || '').length - String(a.fields?.['Site Name'] || '').length
     );
@@ -1979,7 +2079,6 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
   const combinedCaptions = items.map(i => i.caption).filter(Boolean).join(' | ');
 
   try {
-    // Stage 0: Cold Visual Ground-Truth & Zero-UI Expense Receipt Auto-Intercept (Works even when NOT pinned to a site!)
     const firstVisual = items.find(i => i.type === 'image' || i.type === 'video');
     let coldGroundTruth = null;
 
@@ -2014,15 +2113,22 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       }
     }
 
-    // Pre-check caption for explicit court override before requiring a pin
     if (combinedCaptions) {
       const captionSite = await resolveExplicitlyNamedSite(config, combinedCaptions);
       if (captionSite && (!site || captionSite.id !== site.id)) {
         console.log(`[Site Auto-Switch] Caption named "${captionSite.fields['Site Name']}" (was "${site?.fields?.['Site Name'] || 'None'}"). Switching context.`);
         site = captionSite;
         if (callerIdentity?.phone) {
-          userActiveSiteMap.set(normalizeE164Phone(callerIdentity.phone), site.id);
+          persistWorkerBindingToSupabase(config, callerIdentity.phone, site.id, worker?.id || null).catch(() => {});
         }
+      }
+    }
+
+    if (!site && callerIdentity?.phone) {
+      const recoveredId = await recoverDurableWorkerBinding(config, callerIdentity.phone);
+      if (recoveredId && typeof config.getCachedSites === 'function') {
+        const freshSites = (await config.getCachedSites()) || [];
+        site = freshSites.find(s => s.id === recoveredId) || null;
       }
     }
 
@@ -2042,7 +2148,6 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
     let manufacturer = site.fields['Manufacturer'] || 'Bounce Padel';
     let modelType = site.fields['Model Type'] || 'Standard';
 
-    // Stage 2: Parallel Supabase Vault Archival + Forensic Evaluation (Adaptive Pro -> Flash Breaker)
     const uploadPromises = items.map(async (item) => {
       const signedUrl = await uploadMediaToSupabaseVault(config, item);
       return { type: item.type, mimeType: item.mimeType, signedUrl, item };
@@ -2060,7 +2165,6 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 
     const [uploadedAssets, audit] = await Promise.all([Promise.all(uploadPromises), evalPromise]);
 
-    // V6.2.0 Spoken Wrong-Site Self-Correction (e.g., speaking "T10 Court 3" in video while stale-bound to "RCOR Court 2")
     if (audit && audit.spoken_site_name) {
       const spokenMatchedSite = await resolveExplicitlyNamedSite(config, audit.spoken_site_name);
       if (spokenMatchedSite && spokenMatchedSite.id !== site.id) {
@@ -2074,11 +2178,14 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
         modelType = site.fields['Model Type'] || 'Standard';
 
         const speakerPhone = normalizeE164Phone(callerIdentity?.phone || dispatchTarget);
-        if (speakerPhone) {
-          userActiveSiteMap.set(speakerPhone, site.id);
-        }
+        let pinDaysList = [];
         if (worker?.id) {
           recordWorkerSitePinDay(site, worker.id);
+          const sMap = siteWorkerPinDaysMap.get(site.id);
+          pinDaysList = sMap?.get(worker.id) ? [...sMap.get(worker.id)].sort() : [];
+        }
+        if (speakerPhone) {
+          persistWorkerBindingToSupabase(config, speakerPhone, site.id, worker?.id || null, pinDaysList).catch(() => {});
         }
       }
     }
@@ -2086,6 +2193,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
     const validAssets = uploadedAssets.filter(a => Boolean(a.signedUrl));
     const validLinks = validAssets.map(a => a.signedUrl);
     const primarySiteMediaUrl = validAssets.find(a => a.type === 'video')?.signedUrl || validLinks[0] || null;
+    const vaultFallbackUsed = items.length > 0 && validLinks.length < items.length;
 
     let joyCannonStillImageUrl = validAssets.find(a => a.type === 'image')?.signedUrl || null;
     if (!joyCannonStillImageUrl) {
@@ -2099,7 +2207,6 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       }
     }
 
-    // Practical Sand & Cleanliness Tolerance (V6.2.0)
     let verifiedGates = Array.isArray(audit.verified_gates)
       ? [...new Set(audit.verified_gates.map(n => Number(n)).filter(g => Number.isInteger(g) && g >= 0 && g <= 10))]
       : [];
@@ -2215,13 +2322,14 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       : (canonicalProgress ? canonicalProgress.currentGateLabel : `${latestMilestoneTitle} (${verifiedGates.length}/11 Verified)`);
 
     const pinLedgerTag = serializeSitePinLedgerTag(site.id);
-    const auditNote = `[FORENSIC SWEEP] ${workerName}: ${gateLabel}. ${audit.summary || ''}${validLinks.length > 0 ? `\nVault: ${validLinks.join(', ')}` : ''}${pinLedgerTag ? `\n${pinLedgerTag}` : ''}`;
+    const vaultFallbackTag = vaultFallbackUsed ? `\n[VAULT_FALLBACK: ${validLinks.length}/${items.length} media signed]` : '';
+    const auditNote = `[FORENSIC SWEEP] ${workerName}: ${gateLabel}. ${audit.summary || ''}${validLinks.length > 0 ? `\nVault: ${validLinks.join(', ')}` : ''}${vaultFallbackTag}${pinLedgerTag ? `\n${pinLedgerTag}` : ''}`;
 
     const sitePatch = {
       'Last Note': auditNote,
       'Last Intent': isInstallationComplete
         ? 'INSTALLATION_COMPLETE_MAINTENANCE_FLIP'
-        : (workflowMode === 'MAINTENANCE' ? 'MAINTENANCE_SWEEP' : 'FORENSIC_GATE_AUDIT')
+        : (vaultFallbackUsed ? 'VAULT_FALLBACK_SWEEP' : (workflowMode === 'MAINTENANCE' ? 'MAINTENANCE_SWEEP' : 'FORENSIC_GATE_AUDIT'))
     };
 
     if (primarySiteMediaUrl) {
@@ -2288,7 +2396,6 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 
     await airtableWriteWithAutoDrop('Sites', sitePatch, site.id);
 
-    // Stage 3B: Maintenance Ticket Sync, Pin-to-Sweep Duration Telemetry & Two-Transition Joy Cannon
     let maintenanceTransition = null;
     let matchedMaintenanceTicket = null;
     let computedMaintSpanHrs = null;
@@ -2375,7 +2482,6 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       await logToDarkMatterVault(config, siteName, workerName, workflowMode, combinedCaptions, audit.field_observations);
     }
 
-    // Stage 4: Automated BOM Depletion on Structural Gates (2: Steel, 5: Glass, 7: Turf)
     if (workflowMode === 'INSTALLATION' && verifiedGates.length > 0) {
       try {
         const inventory = require('./inventory');
@@ -2391,7 +2497,6 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       }
     }
 
-    // Stage 4B: Subcontractor Flat-Rate Court / Turf Payout Staging -> Executive WhatsApp QBO Approval Card
     const isTurfReplacementCompleted =
       Boolean(audit.is_turf_replacement_only) &&
       practicalCleanPassed &&
@@ -2421,7 +2526,6 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       }
     }
 
-    // Stage 5: Asymmetric Stakeholder Output (Field Card + English Client Broadcast)
     const blockersHeading = practicalCleanPassed ? '📝 *Follow-Up Notes:*' : '⚠️ *Pending Adjustments:*';
     const blockersBlock = filteredBlockers.length > 0
       ? `\n${blockersHeading}\n${filteredBlockers.map(b => `• ${b}`).join('\n')}\n`
@@ -2490,7 +2594,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
           summary: englishJoySummary
         };
 
-        await fanOutToSubscribers(config, subscriberPhones, templateVars, joyCannonStillImageUrl);
+        await fanOutToSubscribers(config, subscriberPhones, templateVars, joyCannonStillImageUrl, site, airtableWriteWithAutoDrop);
       }
     }
 
@@ -2525,11 +2629,19 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
           summary: englishJoySummary
         };
 
-        await fanOutToSubscribers(config, targetList, templateVars, joyCannonStillImageUrl);
+        await fanOutToSubscribers(config, targetList, templateVars, joyCannonStillImageUrl, site, airtableWriteWithAutoDrop);
       }
     }
   } catch (err) {
     console.error('[processMediaBatch Runtime Error]:', err.message);
+    if (site?.id && typeof airtableWriteWithAutoDrop === 'function') {
+      const errStamp = `[MEDIA_BATCH_ERROR ${new Date().toISOString()}] ${workerName}: ${String(err.message).slice(0, 180)}`;
+      const prev = String(site.fields?.['Last Note'] || '').slice(0, 500);
+      airtableWriteWithAutoDrop('Sites', {
+        'Last Intent': 'MEDIA_BATCH_ERROR',
+        'Last Note': prev ? `${errStamp}\n${prev}` : errStamp
+      }, site.id).catch(() => {});
+    }
     await sendWhatsAppMessage(config, dispatchTarget, `⚠️ Forensic audit encountered a temporary interruption: ${err.message}`);
   }
 }
@@ -2831,7 +2943,7 @@ function normalizeSitePayload(rawPayload, cachedSiteRecord) {
     }
 
     if (!actualKey) {
-      console.warn(`[Schema Normalizer] Dropping unknown field: "${key}"`);
+      console.warn(`[Schema Normalizer] [${new Date().toISOString()}] Dropping unknown field: "${key}"`);
       continue;
     }
 
@@ -2872,6 +2984,8 @@ module.exports = {
   workerMaintenanceArrivalMap,
   workerWeeklyMaintHoursMap,
   recordWorkerSitePinDay,
+  persistWorkerBindingToSupabase,
+  recoverDurableWorkerBinding,
   getSitePinDaysPlainObject,
   getWorkerWeeklyMaintHours,
   getUserBoundSiteId,
