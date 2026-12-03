@@ -1,12 +1,15 @@
 /**
- * TITAN OS V6.2.0 — FINANCE, SUBCONTRACTOR BILLS & QBO ORCHESTRATOR
+ * TITAN OS V6.2.2 — FINANCE, PAYROLL-PILL RBAC, SUBCONTRACTOR BILLS, PDF VOUCHERS & QBO
  * Module: finance.js
  * Purpose: Intuit OAuth2 & Supabase Vault Sync (28s AbortController Guard for 45s QBO Limit),
- *          Vendor Provisioning, Smart Receipt Expense & Tax Mapping, Traffic-Light AR Aging,
- *          Subcontractor Flat-Rate & Weekly Hourly QBO Bill Staging/Execution,
- *          Conversational Multi-Line Estimate & Invoice Compiler, and One-Tap Dispatch.
+ *          "Payroll" Role Pill Exclusive Approver Routing (Hours, Court Installs, Turf),
+ *          Vendor Provisioning, Smart Receipt Expense + Tax Mapping + Receipt Photo Attachment
+ *          to QBO Purchases, Duplicate Bill Idempotency Guard, Zero-Dependency Native 1-Page PDF
+ *          Subcontractor Tax Voucher Generator, Direct Meta WhatsApp PDF Dispatch (EN/ES/SW/PA) +
+ *          QBO Bill PDF Audit Attachment + Supabase Vault Archival, AR Aging, & Oracle Estimates.
  */
 
+const crypto = require('crypto');
 const fetch = globalThis.fetch || require('node-fetch');
 
 let metrics;
@@ -17,8 +20,614 @@ try {
 }
 
 const QBO_REQUEST_TIMEOUT_MS = 28000;
+const GEMINI_TIMEOUT_MS = 35000;
 const PAYOUT_BATCH_TTL_MS = 72 * 60 * 60 * 1000; // 72 hours for executive approval
 const pendingPayoutBatches = new Map();
+
+// ====================================================================
+// 0. SHARED UTILITIES, PAYROLL-PILL RBAC & GEMINI FAILOVER CASCADE
+// ====================================================================
+
+function normalizeE164Digits(raw) {
+  if (!raw) return '';
+  const str = String(raw).trim();
+  const hasPlus = str.startsWith('+');
+  const hasDoubleZero = !hasPlus && str.startsWith('00');
+  let digits = str.replace(/\D/g, '');
+  if (!digits) return '';
+  if (hasDoubleZero && digits.startsWith('00')) digits = digits.slice(2);
+  digits = digits.replace(/^(44|33|49|31|32|41|43|46|48|351|353|358)0(\d{7,11})$/, '$1$2');
+  if (!hasPlus && !hasDoubleZero && digits.length === 10) digits = '1' + digits;
+  return digits;
+}
+
+function workerHasPayrollPill(workerRecord) {
+  if (!workerRecord || !workerRecord.fields) return false;
+  if (workerRecord.fields['Active'] === false) return false;
+  const rawRole = workerRecord.fields['Role'];
+  const roles = Array.isArray(rawRole)
+    ? rawRole.map(r => String(r || '').trim().toLowerCase())
+    : String(rawRole || '').split(',').map(r => r.trim().toLowerCase());
+  return roles.some(r => r === 'payroll');
+}
+
+/**
+ * Resolves the WhatsApp E.164 destination(s) of active Workers holding the "Payroll"
+ * role pill in Airtable (e.g., Bob only, excluding broader Admin/Finance staff).
+ */
+async function resolvePayrollApproverPhones(config, preloadedWorkers = null) {
+  let workers = Array.isArray(preloadedWorkers) && preloadedWorkers.length > 0
+    ? preloadedWorkers
+    : null;
+
+  if (!workers && typeof config?.getCachedWorkers === 'function') {
+    try {
+      workers = await config.getCachedWorkers();
+    } catch (err) {
+      console.warn('[Payroll RBAC] Worker cache lookup warning:', err.message);
+    }
+  }
+
+  const botDigits = normalizeE164Digits(config?.meta?.botPhoneNumber || '12892217329');
+  const payrollTargets = [];
+
+  if (Array.isArray(workers)) {
+    for (const w of workers) {
+      if (!workerHasPayrollPill(w)) continue;
+      const rawPhone = w.fields?.['WhatsApp Number'] || w.fields?.['Phone E164'] || w.fields?.['Phone'] || w.fields?.['Mobile'];
+      const clean = normalizeE164Digits(rawPhone);
+      if (clean && clean !== botDigits && !payrollTargets.includes(clean)) {
+        payrollTargets.push(clean);
+      }
+    }
+  }
+
+  if (payrollTargets.length > 0) {
+    return payrollTargets;
+  }
+
+  const fallbackAdmin = normalizeE164Digits(config?.meta?.targetVerifiedPhone || '14379287172');
+  return fallbackAdmin ? [fallbackAdmin] : [];
+}
+
+async function isAuthorizedPayrollApprover(config, callerPhoneOrThread) {
+  const cleanCaller = normalizeE164Digits(callerPhoneOrThread);
+  const masterPhone = normalizeE164Digits(config?.meta?.targetVerifiedPhone || '14379287172');
+  if (cleanCaller && cleanCaller === masterPhone) return true;
+
+  const approverPhones = await resolvePayrollApproverPhones(config);
+  return approverPhones.includes(cleanCaller);
+}
+
+function buildMultipartBuffer(parts = [], boundary = `----TitanOSBoundary${crypto.randomUUID().replace(/-/g, '')}`) {
+  const chunks = [];
+  for (const part of parts) {
+    chunks.push(Buffer.from(`--${boundary}\r\n`, 'utf8'));
+    chunks.push(Buffer.from(part.headers.join('\r\n') + '\r\n\r\n', 'utf8'));
+    chunks.push(Buffer.isBuffer(part.body) ? part.body : Buffer.from(String(part.body || ''), 'utf8'));
+    chunks.push(Buffer.from('\r\n', 'utf8'));
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`, 'utf8'));
+  return { boundary, buffer: Buffer.concat(chunks) };
+}
+
+async function callFinanceGeminiJson(config, payload, preferFlashFirst = false) {
+  const proEndpoint = String(config?.gemini?.endpoint || 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent').trim();
+  const flashEndpoint = proEndpoint.replace('gemini-2.5-pro', 'gemini-2.5-flash');
+  const apiKey = String(config?.gemini?.apiKey || process.env.GEMINI_API_KEY || '').trim();
+
+  const endpoints = preferFlashFirst
+    ? [
+        { label: 'gemini-2.5-flash', url: `${flashEndpoint}?key=${apiKey}`, timeoutMs: 25000 },
+        { label: 'gemini-2.5-pro', url: `${proEndpoint}?key=${apiKey}`, timeoutMs: GEMINI_TIMEOUT_MS }
+      ]
+    : [
+        { label: 'gemini-2.5-pro', url: `${proEndpoint}?key=${apiKey}`, timeoutMs: 22000 },
+        { label: 'gemini-2.5-flash', url: `${flashEndpoint}?key=${apiKey}`, timeoutMs: GEMINI_TIMEOUT_MS }
+      ];
+
+  const bodyStr = JSON.stringify(payload);
+  let lastError = null;
+
+  for (const ep of endpoints) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ep.timeoutMs);
+    try {
+      const res = await fetch(ep.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: bodyStr,
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+
+      if (res && res.ok) {
+        return await res.json();
+      }
+
+      const errBody = res ? await res.text().catch(() => '') : 'No response';
+      lastError = new Error(`${ep.label} HTTP ${res ? res.status : 'NET'}: ${errBody.slice(0, 160)}`);
+      console.warn(`[Finance Gemini Cascade] ${lastError.message} — trying fallback...`);
+    } catch (err) {
+      clearTimeout(timer);
+      lastError = err;
+      console.warn(`[Finance Gemini Cascade] ${ep.label} exception (${err.message}) — trying fallback...`);
+    }
+  }
+
+  throw lastError || new Error('All Gemini endpoints failed in finance module.');
+}
+
+// ====================================================================
+// 0B. ZERO-DEPENDENCY NATIVE PDF VOUCHER GENERATOR (PURE NODE BUFFER)
+// ====================================================================
+
+function sanitizePdfWinAnsiText(input) {
+  return String(input ?? '')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/\u2022/g, '-')
+    .replace(/[^\x20-\x7E]/g, ' ')
+    .replace(/\\/g, '\\\\')
+    .replace(/\(/g, '\\(')
+    .replace(/\)/g, '\\)')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function wrapPlainTextLines(text, maxChars = 46) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return [''];
+  const words = clean.split(' ');
+  const lines = [];
+  let current = '';
+
+  for (const word of words) {
+    if (!current) {
+      current = word;
+    } else if ((current.length + 1 + word.length) <= maxChars) {
+      current += ' ' + word;
+    } else {
+      lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines.slice(0, 4);
+}
+
+function buildSubcontractorVoucherPdfBuffer({
+  docNumber,
+  billId,
+  issueDate,
+  vendorName,
+  workerName,
+  workerPhone,
+  siteOrContext,
+  description,
+  rateBasis,
+  amountCad
+}) {
+  const ops = [];
+  const txt = (x, y, fontKey, size, r, g, b, str) => {
+    ops.push(
+      `BT /${fontKey} ${size} Tf ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg 1 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)} Tm (${sanitizePdfWinAnsiText(str)}) Tj ET`
+    );
+  };
+  const rectFill = (x, y, w, h, r, g, b) => {
+    ops.push(`${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg ${x.toFixed(1)} ${y.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re f`);
+  };
+  const rectStroke = (x, y, w, h, lineW, r, g, b) => {
+    ops.push(`${lineW.toFixed(2)} w ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${x.toFixed(1)} ${y.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re S`);
+  };
+  const hLine = (x1, x2, y, lineW, r, g, b) => {
+    ops.push(`${lineW.toFixed(2)} w ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${x1.toFixed(1)} ${y.toFixed(1)} m ${x2.toFixed(1)} ${y.toFixed(1)} l S`);
+  };
+
+  const formattedAmt = `$${Number(amountCad || 0).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} CAD`;
+  const cleanPhone = workerPhone ? `+${normalizeE164Digits(workerPhone)}` : '';
+
+  rectFill(0, 704, 612, 88, 0.059, 0.090, 0.165);
+  rectFill(0, 700, 612, 4, 0.086, 0.639, 0.290);
+
+  txt(48, 754, 'F2', 18, 1, 1, 1, 'BOUNCE PADEL COURTS LTD.');
+  txt(48, 735, 'F1', 9.5, 0.78, 0.84, 0.92, 'SUBCONTRACTOR SELF-BILLING INVOICE & TAX REMITTANCE VOUCHER');
+  txt(48, 719, 'F1', 8.5, 0.62, 0.70, 0.80, 'Ontario, Canada  |  Accounts Payable & Subcontractor Compliance Ledger');
+
+  txt(430, 754, 'F2', 11, 0.45, 0.92, 0.62, 'APPROVED FOR PAYMENT');
+  txt(430, 737, 'F1', 9, 0.90, 0.94, 0.98, `Voucher #: ${docNumber || billId || 'ISSUED'}`);
+  txt(430, 722, 'F1', 8.5, 0.75, 0.82, 0.90, `Issue Date: ${issueDate}`);
+
+  rectFill(48, 578, 248, 98, 0.969, 0.976, 0.988);
+  rectStroke(48, 578, 248, 98, 0.75, 0.82, 0.86, 0.91);
+
+  txt(60, 658, 'F2', 8.5, 0.35, 0.42, 0.52, 'ISSUED BY (INDEPENDENT CONTRACTOR)');
+  txt(60, 640, 'F2', 12, 0.07, 0.10, 0.17, vendorName || workerName || 'Subcontractor');
+  if (workerName && vendorName && workerName.toLowerCase() !== vendorName.toLowerCase()) {
+    txt(60, 624, 'F1', 9.5, 0.25, 0.30, 0.38, `Operative: ${workerName}`);
+  } else {
+    txt(60, 624, 'F1', 9.5, 0.25, 0.30, 0.38, 'Status: Independent Subcontractor');
+  }
+  if (cleanPhone) {
+    txt(60, 608, 'F1', 9, 0.35, 0.40, 0.48, `WhatsApp / Tel: ${cleanPhone}`);
+  }
+  txt(60, 591, 'F1', 8.5, 0.40, 0.46, 0.54, 'QBO Supplier Profile: Verified');
+
+  rectFill(316, 578, 248, 98, 0.969, 0.976, 0.988);
+  rectStroke(316, 578, 248, 98, 0.75, 0.82, 0.86, 0.91);
+
+  txt(328, 658, 'F2', 8.5, 0.35, 0.42, 0.52, 'BILLED TO (PAYOR)');
+  txt(328, 640, 'F2', 12, 0.07, 0.10, 0.17, 'Bounce Padel Courts Ltd.');
+  txt(328, 624, 'F1', 9.5, 0.25, 0.30, 0.38, `Project / Period: ${String(siteOrContext || 'Field Operations').slice(0, 34)}`);
+  txt(328, 608, 'F1', 9, 0.35, 0.40, 0.48, `QBO Ledger Bill ID: #${billId || 'Recorded'}`);
+  txt(328, 591, 'F1', 8.5, 0.40, 0.46, 0.54, 'Settlement: Interac e-Transfer / Direct');
+
+  rectFill(48, 534, 516, 26, 0.098, 0.145, 0.240);
+  txt(60, 543, 'F2', 9, 1, 1, 1, 'DESCRIPTION OF SERVICES');
+  txt(350, 543, 'F2', 9, 1, 1, 1, 'RATE BASIS');
+  txt(482, 543, 'F2', 9, 1, 1, 1, 'AMOUNT (CAD)');
+
+  const descLines = wrapPlainTextLines(description || 'Subcontractor Court Installation / Field Services', 46);
+  const rowHeight = Math.max(58, 26 + descLines.length * 14);
+  const rowBottomY = 534 - rowHeight;
+
+  rectFill(48, rowBottomY, 516, rowHeight, 1, 1, 1);
+  rectStroke(48, rowBottomY, 516, rowHeight, 0.75, 0.82, 0.86, 0.91);
+
+  descLines.forEach((line, idx) => {
+    txt(60, 514 - idx * 14, idx === 0 ? 'F2' : 'F1', 9.5, 0.10, 0.14, 0.20, line);
+  });
+  txt(350, 514, 'F1', 9.5, 0.20, 0.25, 0.33, String(rateBasis || 'Approved Rate').slice(0, 22));
+  txt(482, 514, 'F2', 10, 0.07, 0.10, 0.17, `$${Number(amountCad || 0).toFixed(2)}`);
+
+  const summaryTopY = rowBottomY - 18;
+  rectFill(316, summaryTopY - 86, 248, 86, 0.955, 0.985, 0.965);
+  rectStroke(316, summaryTopY - 86, 248, 86, 1.0, 0.086, 0.639, 0.290);
+
+  txt(330, summaryTopY - 22, 'F1', 9.5, 0.25, 0.30, 0.38, 'Subtotal (Before Tax):');
+  txt(476, summaryTopY - 22, 'F1', 9.5, 0.15, 0.20, 0.28, `$${Number(amountCad || 0).toFixed(2)}`);
+
+  txt(330, summaryTopY - 40, 'F1', 9, 0.35, 0.40, 0.48, 'GST / HST Included:');
+  txt(476, summaryTopY - 40, 'F1', 9, 0.35, 0.40, 0.48, '$0.00 (Exempt/Self)');
+
+  hLine(328, 552, summaryTopY - 50, 0.6, 0.72, 0.84, 0.76);
+
+  txt(330, summaryTopY - 70, 'F2', 11, 0.06, 0.38, 0.18, 'TOTAL APPROVED:');
+  txt(448, summaryTopY - 70, 'F2', 11.5, 0.06, 0.38, 0.18, formattedAmt);
+
+  const noteBoxY = 128;
+  rectFill(48, noteBoxY, 516, 86, 0.975, 0.978, 0.985);
+  rectStroke(48, noteBoxY, 516, 86, 0.6, 0.84, 0.87, 0.92);
+
+  txt(60, noteBoxY + 66, 'F2', 9, 0.15, 0.20, 0.30, 'INDEPENDENT CONTRACTOR TAX & RECORDKEEPING NOTICE');
+  txt(60, noteBoxY + 49, 'F1', 8.5, 0.30, 0.35, 0.43, '1. Retain this PDF voucher for your annual income tax filing (CRA Form T2125 / Corporate return).');
+  txt(60, noteBoxY + 35, 'F1', 8.5, 0.30, 0.35, 0.43, '2. As an independent subcontractor, you are responsible for remitting applicable income taxes, CPP,');
+  txt(60, noteBoxY + 22, 'F1', 8.5, 0.30, 0.35, 0.43, '   and any applicable GST/HST registration obligations to the Canada Revenue Agency (CRA).');
+  txt(60, noteBoxY + 8, 'F1', 8.5, 0.30, 0.35, 0.43, `3. Synchronized with QuickBooks Online AP (Bill #${docNumber || billId} / Txn ID ${billId}).`);
+
+  hLine(48, 564, 88, 0.5, 0.82, 0.85, 0.90);
+  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS V6.2.2 on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
+  txt(412, 72, 'F1', 8, 0.48, 0.53, 0.60, 'Bounce Padel Courts Ltd. - Confidential');
+
+  const contentStream = ops.join('\n');
+  const streamBytes = Buffer.from(contentStream, 'ascii');
+
+  const pdfObjects = [
+    `1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`,
+    `2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n`,
+    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n`,
+    `4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n`,
+    `5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n`,
+    Buffer.concat([
+      Buffer.from(`6 0 obj\n<< /Length ${streamBytes.length} >>\nstream\n`, 'ascii'),
+      streamBytes,
+      Buffer.from(`\nendstream\nendobj\n`, 'ascii')
+    ])
+  ];
+
+  const headerBuf = Buffer.from(`%PDF-1.4\n%\xE2\xE3\xCF\xD3\n`, 'binary');
+  const bodyChunks = [headerBuf];
+  const offsets = [0];
+  let currentOffset = headerBuf.length;
+
+  for (const obj of pdfObjects) {
+    offsets.push(currentOffset);
+    const buf = Buffer.isBuffer(obj) ? obj : Buffer.from(obj, 'ascii');
+    bodyChunks.push(buf);
+    currentOffset += buf.length;
+  }
+
+  const xrefStart = currentOffset;
+  let xrefStr = `xref\n0 ${pdfObjects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= pdfObjects.length; i++) {
+    xrefStr += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  xrefStr += `trailer\n<< /Size ${pdfObjects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+  bodyChunks.push(Buffer.from(xrefStr, 'ascii'));
+
+  return Buffer.concat(bodyChunks);
+}
+
+// ====================================================================
+// 0C. SUPABASE ARCHIVAL, QBO ATTACHABLE UPLOAD & META WHATSAPP PDF SEND
+// ====================================================================
+
+async function archivePdfToSupabaseVault(config, pdfBuffer, fileName) {
+  if (!config?.supabase?.url || !config?.supabase?.serviceRoleKey || !pdfBuffer) return null;
+  try {
+    const now = new Date();
+    const yyyy = now.getUTCFullYear();
+    const mm = String(now.getUTCMonth() + 1).padStart(2, '0');
+    const safeName = String(fileName || 'voucher.pdf').replace(/[^A-Za-z0-9._-]/g, '_');
+    const objectPath = `${yyyy}/${mm}/vouchers_${crypto.randomUUID().slice(0, 8)}_${safeName}`;
+    const bucket = config.supabase.bucket || 'titan-private-media';
+
+    const upRes = await fetch(`${config.supabase.url}/storage/v1/object/${bucket}/${objectPath}`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${config.supabase.serviceRoleKey}`,
+        'apikey': config.supabase.serviceRoleKey,
+        'Content-Type': 'application/pdf'
+      },
+      body: pdfBuffer
+    });
+    if (!upRes.ok) return null;
+
+    const signRes = await fetch(`${config.supabase.url}/storage/v1/object/sign/${bucket}/${objectPath}`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${config.supabase.serviceRoleKey}`,
+        'apikey': config.supabase.serviceRoleKey,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ expiresIn: 604800 })
+    });
+    if (!signRes.ok) return null;
+
+    const signData = await signRes.json();
+    return signData?.signedURL ? `${config.supabase.url}/storage/v1${signData.signedURL}` : null;
+  } catch (err) {
+    console.warn('[Voucher Supabase Vault] Archival skipped:', err.message);
+    return null;
+  }
+}
+
+async function attachFileToQboEntity(config, entityType, entityId, fileBuffer, fileName, mimeType = 'application/pdf', isRetry = false) {
+  const companyId = String(config?.qbo?.companyId || process.env.QBO_COMPANY_ID || '').trim();
+  if (!companyId || !entityType || !entityId || !fileBuffer) return false;
+
+  if (!config?.qbo?.accessToken || !config?.qbo?.refreshToken) {
+    await syncQboCredentialsFromSupabase(config);
+  }
+
+  const baseUrl = String(config?.qbo?.baseUrl || 'https://quickbooks.api.intuit.com/v3/company')
+    .trim()
+    .replace(/\/+$/, '');
+  const uploadUrl = `${baseUrl}/${companyId}/upload?minorversion=73`;
+
+  const metadataJson = JSON.stringify({
+    AttachableRef: [{
+      EntityRef: {
+        type: entityType,
+        value: String(entityId)
+      }
+    }],
+    FileName: fileName,
+    ContentType: mimeType
+  });
+
+  const { boundary, buffer } = buildMultipartBuffer([
+    {
+      headers: [
+        `Content-Disposition: form-data; name="file_metadata_01"; filename="attachment.json"`,
+        `Content-Type: application/json; charset=UTF-8`
+      ],
+      body: Buffer.from(metadataJson, 'utf8')
+    },
+    {
+      headers: [
+        `Content-Disposition: form-data; name="file_content_01"; filename="${fileName}"`,
+        `Content-Type: ${mimeType}`
+      ],
+      body: fileBuffer
+    }
+  ]);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), QBO_REQUEST_TIMEOUT_MS);
+
+  try {
+    const res = await fetch(uploadUrl, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${String(config?.qbo?.accessToken || '').trim()}`,
+        'Accept': 'application/json',
+        'Content-Type': `multipart/form-data; boundary=${boundary}`
+      },
+      body: buffer,
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+
+    if (res.status === 401 && !isRetry) {
+      await syncQboCredentialsFromSupabase(config);
+      const refreshed = await refreshQboToken(config);
+      if (refreshed) {
+        return await attachFileToQboEntity(config, entityType, entityId, fileBuffer, fileName, mimeType, true);
+      }
+      return false;
+    }
+
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => '');
+      console.warn(`[QBO Upload Warning] Could not attach ${fileName} to ${entityType} #${entityId} (${res.status}): ${errTxt.slice(0, 140)}`);
+      return false;
+    }
+
+    console.log(`[QBO Attachable] Attached ${fileName} to QBO ${entityType} #${entityId}.`);
+    return true;
+  } catch (err) {
+    clearTimeout(timer);
+    console.warn(`[QBO Upload Exception] ${fileName}:`, err.message);
+    return false;
+  }
+}
+
+function buildLocalizedVoucherCaption({ workerLanguage, vendorName, docNumber, description, amountCad }) {
+  const lang = String(workerLanguage || 'English').trim().toLowerCase();
+  const amtStr = `$${Number(amountCad || 0).toFixed(2)} CAD`;
+
+  if (lang.startsWith('span')) {
+    return (
+      `🧾 *COMPROBANTE DE PAGO / FACTURA FISCAL*\n` +
+      `──────────────────────────────\n` +
+      `📄 *Ref:* #${docNumber}\n` +
+      `👤 *Contratista:* ${vendorName}\n` +
+      `🛠️ *Detalle:* ${description}\n` +
+      `💰 *Total Aprobado:* *${amtStr}*\n` +
+      `──────────────────────────────\n` +
+      `_Descarga y guarda este PDF adjunto para tus registros contables e impuestos._`
+    );
+  }
+
+  if (lang.startsWith('swah')) {
+    return (
+      `🧾 *STAKABADHI YA MALIPO NA KODI (PDF)*\n` +
+      `──────────────────────────────\n` +
+      `📄 *Namba:* #${docNumber}\n` +
+      `👤 *Mkandarasi:* ${vendorName}\n` +
+      `🛠️ *Kazi:* ${description}\n` +
+      `💰 *Jumla Iliyoidhinishwa:* *${amtStr}*\n` +
+      `──────────────────────────────\n` +
+      `_Pakua na uhifadhi PDF hii kwa kumbukumbu zako za kodi na uhasibu._`
+    );
+  }
+
+  if (lang.startsWith('punj')) {
+    return (
+      `🧾 *ਪੇਮੈਂਟ ਅਤੇ ਟੈਕਸ ਇਨਵੌਇਸ ਵਾਊਚਰ (PDF)*\n` +
+      `──────────────────────────────\n` +
+      `📄 *ਇਨਵੌਇਸ ਨੰ:* #${docNumber}\n` +
+      `👤 *ਠੇਕੇਦਾਰ:* ${vendorName}\n` +
+      `🛠️ *ਵੇਰਵਾ:* ${description}\n` +
+      `💰 *ਕੁੱਲ ਮਨਜ਼ੂਰ ਰਕਮ:* *${amtStr}*\n` +
+      `──────────────────────────────\n` +
+      `_ਕਿਰਪਾ ਕਰਕੇ ਆਪਣੇ ਟੈਕਸ ਰਿਕਾਰਡ ਲਈ ਇਸ PDF ਨੂੰ ਡਾਊਨਲੋਡ ਕਰਕੇ ਸੰਭਾਲ ਲਵੋ।_`
+    );
+  }
+
+  return (
+    `🧾 *SUBCONTRACTOR INVOICE / TAX VOUCHER*\n` +
+    `──────────────────────────────\n` +
+    `📄 *Invoice Ref:* #${docNumber}\n` +
+    `👤 *Contractor:* ${vendorName}\n` +
+    `🛠️ *Scope:* ${description}\n` +
+    `💰 *Total Approved:* *${amtStr}*\n` +
+    `──────────────────────────────\n` +
+    `_Download and save this attached PDF for your independent contractor tax records._`
+  );
+}
+
+async function uploadAndSendWhatsAppPdfDocument(config, toPhone, pdfBuffer, fileName, captionText, signedBackupUrl = null, sendWhatsAppMessage = null) {
+  const cleanDestination = normalizeE164Digits(toPhone);
+  if (!cleanDestination || !config?.meta?.phoneNumberId || !config?.meta?.accessToken || !pdfBuffer) {
+    return { ok: false, reason: 'Missing WhatsApp credentials or phone' };
+  }
+
+  const graphBase = String(config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
+  const mediaUploadUrl = `${graphBase}/${config.meta.phoneNumberId}/media`;
+  const messagesUrl = `${graphBase}/${config.meta.phoneNumberId}/messages`;
+
+  let mediaId = null;
+
+  try {
+    const { boundary, buffer } = buildMultipartBuffer([
+      {
+        headers: [`Content-Disposition: form-data; name="messaging_product"`],
+        body: 'whatsapp'
+      },
+      {
+        headers: [`Content-Disposition: form-data; name="type"`],
+        body: 'application/pdf'
+      },
+      {
+        headers: [
+          `Content-Disposition: form-data; name="file"; filename="${fileName}"`,
+          `Content-Type: application/pdf`
+        ],
+        body: pdfBuffer
+      }
+    ]);
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    const upRes = await fetch(mediaUploadUrl, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${config.meta.accessToken}`,
+        'Content-Type': `multipart/form-data; boundary=${boundary}`
+      },
+      body: buffer,
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+
+    if (upRes.ok) {
+      const upData = await upRes.json();
+      mediaId = upData?.id || null;
+    } else {
+      const errTxt = await upRes.text().catch(() => '');
+      console.warn(`[WhatsApp PDF Media Upload Warning] HTTP ${upRes.status}: ${errTxt.slice(0, 150)}`);
+    }
+  } catch (upErr) {
+    console.warn('[WhatsApp PDF Media Upload Exception]:', upErr.message);
+  }
+
+  if (mediaId || signedBackupUrl) {
+    const docObject = mediaId
+      ? { id: mediaId, filename: fileName, caption: String(captionText || '').slice(0, 1020) }
+      : { link: signedBackupUrl, filename: fileName, caption: String(captionText || '').slice(0, 1020) };
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 20000);
+      const msgRes = await fetch(messagesUrl, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${config.meta.accessToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to: cleanDestination,
+          type: 'document',
+          document: docObject
+        }),
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+
+      if (msgRes.ok) {
+        return { ok: true, mode: 'pdf_document' };
+      }
+
+      const errTxt = await msgRes.text().catch(() => '');
+      console.warn(`[WhatsApp Document Send Warning] HTTP ${msgRes.status}: ${errTxt.slice(0, 160)}`);
+    } catch (docErr) {
+      console.warn('[WhatsApp Document Send Exception]:', docErr.message);
+    }
+  }
+
+  if (typeof sendWhatsAppMessage === 'function') {
+    const linkSuffix = signedBackupUrl ? `\n\n📥 *Download PDF Voucher:*\n${signedBackupUrl}` : '';
+    const sentFallback = await sendWhatsAppMessage(cleanDestination, `${captionText}${linkSuffix}`);
+    return { ok: Boolean(sentFallback), mode: 'text_link_fallback' };
+  }
+
+  return { ok: false, reason: 'Document and text fallback failed' };
+}
 
 // ====================================================================
 // 1. QBO TRANSPORT, SUPABASE VAULT SYNC & OAUTH2 ROTATION
@@ -336,12 +945,10 @@ async function findOrCreateQboVendor(config, vendorDisplayName, phone = null) {
   const escaped = cleanDisplay.replace(/'/g, "\\'");
 
   try {
-    // 1. Exact DisplayName lookup first
     const exactQuery = `select * from Vendor where DisplayName = '${escaped}' and Active in (true, false) MAXRESULTS 1`;
     const exactRes = await qboApiRequest(config, exactQuery);
     let existing = exactRes?.QueryResponse?.Vendor?.[0] || null;
 
-    // 2. Fuzzy LIKE fallback if exact match not found
     if (!existing) {
       const likeQuery = `select * from Vendor where DisplayName LIKE '%${escaped}%' and Active in (true, false) MAXRESULTS 3`;
       const likeRes = await qboApiRequest(config, likeQuery);
@@ -363,7 +970,6 @@ async function findOrCreateQboVendor(config, vendorDisplayName, phone = null) {
       return ref;
     }
 
-    // 3. Auto-provision Vendor in QBO if missing
     const createPayload = {
       DisplayName: cleanDisplay,
       PrintOnCheckName: cleanDisplay
@@ -588,9 +1194,8 @@ async function handleARLookup(config, dispatchTarget, dM, callerIdentity = null,
     return await dM(dispatchTarget, `⚠️ AR Ledger offline: ${error.message}`);
   }
 }
-
 // ====================================================================
-// 3. MULTIMODAL RECEIPT PROCESSING (PAYEE ID + SMART CATEGORY + TAX)
+// 3. MULTIMODAL RECEIPT PROCESSING (PAYEE ID + CATEGORY + TAX + PHOTO ATTACH)
 // ====================================================================
 
 async function handleReceiptUpload(config, batch, dispatchTarget, sendWhatsAppMessage, callerIdentity = null, airtableWriteWithAutoDrop = null) {
@@ -604,9 +1209,15 @@ async function handleReceiptUpload(config, batch, dispatchTarget, sendWhatsAppMe
 
   const parts = [{ text: prompt }];
   batch.items.forEach(item => {
-    parts.push({
-      inline_data: { mime_type: item.mimeType, data: item.buffer.toString('base64') }
-    });
+    if (item.uri) {
+      parts.push({
+        file_data: { mime_type: item.mimeType || 'image/jpeg', file_uri: item.uri }
+      });
+    } else if (item.buffer) {
+      parts.push({
+        inline_data: { mime_type: item.mimeType || 'image/jpeg', data: item.buffer.toString('base64') }
+      });
+    }
   });
 
   const payload = {
@@ -630,15 +1241,8 @@ async function handleReceiptUpload(config, batch, dispatchTarget, sendWhatsAppMe
   };
 
   try {
-    const res = await fetch(`${config.gemini.endpoint}?key=${config.gemini.apiKey}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-
-    if (!res.ok) throw new Error(`Gemini Vision API rejected payload: ${res.status}`);
-    const data = await res.json();
-    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    const data = await callFinanceGeminiJson(config, payload, true);
+    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
     const extracted = JSON.parse(rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
 
     const vendorName = String(extracted.vendor || 'Unknown Vendor').trim();
@@ -739,7 +1343,31 @@ async function handleReceiptUpload(config, batch, dispatchTarget, sendWhatsAppMe
           purchaseRes = await qboApiRequest(config, '/purchase', 'POST', simplePayload);
         }
 
-        if (!purchaseRes || purchaseRes.__authError) {
+        if (purchaseRes && purchaseRes.Purchase && purchaseRes.Purchase.Id) {
+          const purchaseId = purchaseRes.Purchase.Id;
+          let attachedCount = 0;
+
+          for (let idx = 0; idx < batch.items.length; idx++) {
+            const imgItem = batch.items[idx];
+            if (imgItem?.buffer) {
+              const ext = String(imgItem.mimeType || '').includes('png') ? 'png' : 'jpg';
+              const safeVendorSlug = vendorName.replace(/[^A-Za-z0-9]/g, '_').slice(0, 20) || 'Receipt';
+              const attached = await attachFileToQboEntity(
+                config,
+                'Purchase',
+                purchaseId,
+                imgItem.buffer,
+                `Receipt_${safeVendorSlug}_${expenseRef}_${idx + 1}.${ext}`,
+                imgItem.mimeType || 'image/jpeg'
+              );
+              if (attached) attachedCount++;
+            }
+          }
+
+          qboStatusText = attachedCount > 0
+            ? "Dispatched + Image Attached in QuickBooks"
+            : "Dispatched to QuickBooks";
+        } else if (!purchaseRes || purchaseRes.__authError) {
           qboStatusText = "Dispatched to Ghost Ledger (QBO Pending)";
         }
       } catch (qboErr) {
@@ -769,7 +1397,7 @@ async function handleReceiptUpload(config, batch, dispatchTarget, sendWhatsAppMe
 }
 
 // ====================================================================
-// 3B. SUBCONTRACTOR COURT PAYOUTS & WEEKLY HOURS -> QBO VENDOR BILLS
+// 3B. PAYROLL-PILL SUBCONTRACTOR & WEEKLY HOURS -> QBO BILLS + PDF VOUCHER
 // ====================================================================
 
 function parseNumericCurrency(rawVal) {
@@ -812,6 +1440,29 @@ async function createQboVendorBill(config, {
     const expenseAccount = await resolveQboExpenseAccount(config, 'Subcontractor Installation Labour', description);
     const exemptTaxRef = await resolveQboTaxCode(config, false);
     const effectiveDate = txnDate || new Date().toISOString().slice(0, 10);
+    const cleanDocNum = docNumber ? String(docNumber).slice(0, 21) : null;
+
+    // Idempotency Guard: Check if this exact DocNumber already exists for this Vendor in QBO
+    if (cleanDocNum) {
+      const escapedDoc = cleanDocNum.replace(/'/g, "\\'");
+      const dupCheck = await qboApiRequest(
+        config,
+        `select Id, DocNumber, TotalAmt from Bill where VendorRef = '${vendorRef.value}' and DocNumber = '${escapedDoc}' MAXRESULTS 1`
+      );
+      const existingBill = dupCheck?.QueryResponse?.Bill?.[0];
+      if (existingBill) {
+        console.log(`[QBO Bill Idempotency] Bill #${cleanDocNum} already exists (ID ${existingBill.Id}). Reusing existing record.`);
+        return {
+          ok: true,
+          alreadyExisted: true,
+          billId: existingBill.Id,
+          docNumber: existingBill.DocNumber || existingBill.Id,
+          vendorName: vendorRef.name,
+          amount: parseFloat(existingBill.TotalAmt) || cleanAmount,
+          accountName: expenseAccount.name
+        };
+      }
+    }
 
     const billPayload = {
       VendorRef: {
@@ -832,13 +1483,13 @@ async function createQboVendorBill(config, {
       }]
     };
 
-    if (docNumber) {
-      billPayload.DocNumber = String(docNumber).slice(0, 21);
+    if (cleanDocNum) {
+      billPayload.DocNumber = cleanDocNum;
     }
 
     let res = await qboApiRequest(config, '/bill', 'POST', billPayload);
 
-    // Retry without TaxCodeRef if tenant has non-taxable AP preference disabled on Bills
+    // Retry without TaxCodeRef if QBO tenant has non-taxable AP tax code disabled on Bills
     if (!res || !res.Bill) {
       const fallbackPayload = {
         VendorRef: {
@@ -857,13 +1508,14 @@ async function createQboVendorBill(config, {
           }
         }]
       };
-      if (docNumber) fallbackPayload.DocNumber = String(docNumber).slice(0, 21);
+      if (cleanDocNum) fallbackPayload.DocNumber = cleanDocNum;
       res = await qboApiRequest(config, '/bill', 'POST', fallbackPayload);
     }
 
     if (res && res.Bill) {
       return {
         ok: true,
+        alreadyExisted: false,
         billId: res.Bill.Id,
         docNumber: res.Bill.DocNumber || res.Bill.Id,
         vendorName: vendorRef.name,
@@ -880,8 +1532,83 @@ async function createQboVendorBill(config, {
 }
 
 /**
- * Stages flat-rate court installation (or turf replacement) payouts for Executive WhatsApp approval.
- * Triggered automatically when the Lead/Senior installer closes a court sweep.
+ * Generates the Subcontractor Tax Voucher PDF, attaches it onto the QBO Supplier Bill for
+ * Bounce Padel's bookkeeper, archives a backup in Supabase, and sends the downloadable
+ * PDF document directly into the subcontractor's WhatsApp thread.
+ */
+async function generateAndDispatchWorkerPdfVoucher(config, item, billResult, batchContext, sendWhatsAppMessage) {
+  const issueDate = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+  const rateBasis = item.hours && item.hourlyRate
+    ? `${item.hours} hrs @ $${Number(item.hourlyRate).toFixed(2)}/hr`
+    : (item.payTier ? `Flat Rate (${item.payTier})` : 'Approved Flat Rate');
+
+  const safeVendorSlug = String(billResult.vendorName || item.workerName || 'Contractor')
+    .replace(/[^A-Za-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 26);
+  const safeDocSlug = String(billResult.docNumber || billResult.billId || 'Voucher')
+    .replace(/[^A-Za-z0-9_-]+/g, '');
+  const fileName = `Invoice_${safeVendorSlug}_${safeDocSlug}.pdf`;
+
+  let pdfBuffer = null;
+  let qboAttached = false;
+  let whatsappSent = false;
+
+  try {
+    pdfBuffer = buildSubcontractorVoucherPdfBuffer({
+      docNumber: billResult.docNumber,
+      billId: billResult.billId,
+      issueDate,
+      vendorName: billResult.vendorName,
+      workerName: item.workerName,
+      workerPhone: item.workerPhone,
+      siteOrContext: batchContext?.siteName || 'Bounce Padel Operations',
+      description: item.description,
+      rateBasis,
+      amountCad: billResult.amount
+    });
+  } catch (pdfErr) {
+    console.error('[PDF Voucher Build Error]:', pdfErr.message);
+    return { whatsappSent: false, qboAttached: false };
+  }
+
+  // 1. Archive backup copy in Supabase Vault + Attach PDF directly onto QBO Supplier Bill in parallel
+  const [signedVaultUrl, attachedOk] = await Promise.all([
+    archivePdfToSupabaseVault(config, pdfBuffer, fileName),
+    !billResult.alreadyExisted
+      ? attachFileToQboEntity(config, 'Bill', billResult.billId, pdfBuffer, fileName, 'application/pdf')
+      : Promise.resolve(true)
+  ]);
+  qboAttached = Boolean(attachedOk);
+
+  // 2. Dispatch downloadable PDF document directly to worker's WhatsApp chat
+  if (item.workerPhone) {
+    const captionText = buildLocalizedVoucherCaption({
+      workerLanguage: item.workerLanguage || 'English',
+      vendorName: billResult.vendorName,
+      docNumber: billResult.docNumber,
+      description: item.description,
+      amountCad: billResult.amount
+    });
+
+    const waRes = await uploadAndSendWhatsAppPdfDocument(
+      config,
+      item.workerPhone,
+      pdfBuffer,
+      fileName,
+      captionText,
+      signedVaultUrl,
+      sendWhatsAppMessage
+    );
+    whatsappSent = Boolean(waRes?.ok);
+  }
+
+  return { whatsappSent, qboAttached, signedVaultUrl, fileName };
+}
+
+/**
+ * Stages flat-rate court installation (or turf replacement) payouts and routes approval
+ * EXCLUSIVELY to active Workers carrying the "Payroll" role pill (e.g., Bob only).
  */
 async function stageInstallerCourtPayouts(config, {
   site,
@@ -895,7 +1622,14 @@ async function stageInstallerCourtPayouts(config, {
 }) {
   try {
     pruneExpiredPayoutBatches();
-    if (!site || !executivePhone) return null;
+    if (!site) return null;
+
+    const payrollApprovers = await resolvePayrollApproverPhones(config, allWorkers);
+    const targetApprovers = payrollApprovers.length > 0
+      ? payrollApprovers
+      : (executivePhone ? [normalizeE164Digits(executivePhone)] : []);
+
+    if (targetApprovers.length === 0) return null;
 
     const siteName = String(site.fields?.['Site Name'] || 'Completed Court').trim();
     const assignedWorkerIds = Array.isArray(site.fields?.['Assigned Workers']) ? site.fields['Assigned Workers'] : [];
@@ -906,7 +1640,7 @@ async function stageInstallerCourtPayouts(config, {
 
     for (const w of allWorkers) {
       if (!w || !w.id || !w.fields) continue;
-      if (!w.fields['Active']) continue;
+      if (w.fields['Active'] === false) continue;
 
       const tier = String(w.fields['Pay Tier'] || '').trim();
       if (!tier || tier === 'N/A' || tier === 'Hourly Only') continue;
@@ -931,6 +1665,7 @@ async function stageInstallerCourtPayouts(config, {
       const qboVendorName = String(f['QBO Vendor Name'] || fullName).trim();
       const payTier = String(f['Pay Tier'] || '').trim();
       const workerPhone = String(f['WhatsApp Number'] || '').trim();
+      const workerLanguage = String(f['Language'] || 'English').trim();
 
       if (payTier === 'N/A' || payTier === 'Hourly Only') continue;
 
@@ -963,12 +1698,13 @@ async function stageInstallerCourtPayouts(config, {
           workerName: fullName,
           vendorName: qboVendorName,
           workerPhone,
+          workerLanguage,
           payTier,
           pinDays: distinctPinDays,
           isLeadCloser,
           amount: rate,
           description: `${siteName} — ${scopeLabel} (${fullName})`,
-          docNumber: `${siteName.replace(/[^A-Za-z0-9]/g, '').slice(0, 10)}-${fullName.slice(0, 4).toUpperCase()}-${new Date().toISOString().slice(5, 10).replace('-', '')}`
+          docNumber: `${siteName.replace(/[^A-Za-z0-9]/g, '').slice(0, 10)}-${fullName.replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase()}-${new Date().toISOString().slice(5, 10).replace('-', '')}`
         });
       } else {
         reviewWarnings.push(`• *${fullName}* (${payTier}: $${rate.toFixed(0)}) — ⚠️ Held: ${distinctPinDays}/3 location pin days logged`);
@@ -1001,7 +1737,7 @@ async function stageInstallerCourtPayouts(config, {
       ? `\n──────────────────────────────\n⚠️ *Needs Pin Review (<3 Days):*\n${reviewWarnings.join('\n')}`
       : '';
 
-    const card = `💸 *TITAN OS | SUBCONTRACTOR BILL APPROVAL*\n` +
+    const card = `💸 *TITAN OS | PAYROLL & SUBCONTRACTOR APPROVAL*\n` +
                  `──────────────────────────────\n` +
                  `🏟️ *Site:* ${siteName}\n` +
                  `🛠️ *Scope:* ${isTurfReplacement ? 'Turf Replacement' : 'Turnkey Court Installation'}\n` +
@@ -1009,19 +1745,21 @@ async function stageInstallerCourtPayouts(config, {
                  `${itemLines}${warningBlock}\n` +
                  `──────────────────────────────\n` +
                  `💰 *Total Ready for QBO:* $${totalPayout.toFixed(2)} CAD\n` +
-                 `Tap below to post Vendor Bill(s) directly to QuickBooks Online.`;
+                 `Tap below to post Supplier Bill(s) to QBO & send PDF tax vouchers to the crew.`;
 
-    if (approvedItems.length > 0 && typeof sendWhatsAppButtons === 'function') {
-      const buttons = [
-        { id: `QBO_POST_BILLS_${batchId}`, title: "Post Bills to QBO" },
-        { id: `QBO_SKIP_BILLS_${batchId}`, title: "Hold / Skip" }
-      ];
-      await sendWhatsAppButtons(config, executivePhone, card, buttons);
-    } else if (typeof sendWhatsAppMessage === 'function') {
-      await sendWhatsAppMessage(executivePhone, card);
+    for (const approverPhone of targetApprovers) {
+      if (approvedItems.length > 0 && typeof sendWhatsAppButtons === 'function') {
+        const buttons = [
+          { id: `QBO_POST_BILLS_${batchId}`, title: "Post Bills to QBO" },
+          { id: `QBO_SKIP_BILLS_${batchId}`, title: "Hold / Skip" }
+        ];
+        await sendWhatsAppButtons(config, approverPhone, card, buttons);
+      } else if (typeof sendWhatsAppMessage === 'function') {
+        await sendWhatsAppMessage(approverPhone, card);
+      }
     }
 
-    return { batchId, approvedCount: approvedItems.length, totalPayout };
+    return { batchId, approvedCount: approvedItems.length, totalPayout, routedTo: targetApprovers };
   } catch (err) {
     console.error('[stageInstallerCourtPayouts Error]:', err.message);
     return null;
@@ -1030,7 +1768,7 @@ async function stageInstallerCourtPayouts(config, {
 
 /**
  * Stages a weekly hourly worker submission ("52 this week", "total hours 56", "67 hrs this week")
- * and dispatches a one-tap QBO Bill approval card to Executive WhatsApp.
+ * and routes the one-tap QBO Bill + PDF Voucher approval card EXCLUSIVELY to "Payroll" pill holders.
  */
 async function stageWeeklyHoursPayout(config, {
   worker,
@@ -1051,30 +1789,38 @@ async function stageWeeklyHoursPayout(config, {
     const workerName = String(f['Full Name'] || 'Crew Member').trim();
     const vendorName = String(f['QBO Vendor Name'] || workerName).trim();
     const workerPhone = String(f['WhatsApp Number'] || '').trim();
+    const workerLanguage = String(f['Language'] || 'English').trim();
     const hourlyRate = parseNumericCurrency(f['Hourly Rate']);
 
     // 1. Confirm receipt to worker in a clean, natural Zero-UI reply
     if (workerDispatchTarget && typeof sendWhatsAppMessage === 'function') {
       await sendWhatsAppMessage(
         workerDispatchTarget,
-        `✅ *Hours Logged*\nGot it, ${workerName} — *${hours} hrs* recorded for this week and sent to HQ.`
+        `✅ *Hours Logged*\nGot it, ${workerName} — *${hours} hrs* recorded for this week and sent to Payroll.`
       );
     }
 
-    if (!executivePhone) return null;
+    const payrollApprovers = await resolvePayrollApproverPhones(config);
+    const targetApprovers = payrollApprovers.length > 0
+      ? payrollApprovers
+      : (executivePhone ? [normalizeE164Digits(executivePhone)] : []);
+
+    if (targetApprovers.length === 0) return null;
 
     if (hourlyRate <= 0) {
       if (typeof sendWhatsAppMessage === 'function') {
-        await sendWhatsAppMessage(
-          executivePhone,
-          `⏱️ *WEEKLY HOURS RECEIVED*\n👤 *Worker:* ${workerName}\n🕒 *Reported:* ${hours} hrs\n💬 *Message:* "${rawMessage}"\n⚠️ No \`Hourly Rate\` set in Airtable Workers.`
-        );
+        for (const approverPhone of targetApprovers) {
+          await sendWhatsAppMessage(
+            approverPhone,
+            `⏱️ *WEEKLY HOURS RECEIVED (PAYROLL DESK)*\n👤 *Worker:* ${workerName}\n🕒 *Reported:* ${hours} hrs\n💬 *Message:* "${rawMessage}"\n⚠️ No \`Hourly Rate\` set in Airtable Workers.`
+          );
+        }
       }
       return null;
     }
 
     const totalAmount = Number((hours * hourlyRate).toFixed(2));
-    const weekEnding = new Date().toISOString().slice(0, 10);
+    const weekEnding = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
     const batchId = `HRS_${Date.now().toString(36).toUpperCase()}`;
 
     let deltaBlock = '';
@@ -1090,11 +1836,12 @@ async function stageWeeklyHoursPayout(config, {
       workerName,
       vendorName,
       workerPhone,
+      workerLanguage,
       hours,
       hourlyRate,
       amount: totalAmount,
       description: `Weekly Hours (${weekEnding}): ${hours} hrs @ $${hourlyRate.toFixed(2)}/hr — ${workerName}`,
-      docNumber: `WK-${weekEnding.slice(5).replace('-', '')}-${workerName.slice(0, 5).toUpperCase()}`
+      docNumber: `WK-${weekEnding.slice(5).replace('-', '')}-${workerName.replace(/[^A-Za-z0-9]/g, '').slice(0, 5).toUpperCase()}`
     };
 
     pendingPayoutBatches.set(batchId, {
@@ -1113,19 +1860,21 @@ async function stageWeeklyHoursPayout(config, {
                      `💬 *Raw Note:* "${String(rawMessage).slice(0, 90)}"\n` +
                      `──────────────────────────────\n` +
                      `💰 *Total Bill:* $${totalAmount.toFixed(2)} CAD\n` +
-                     `Tap below to post this Supplier Bill to QuickBooks Online.`;
+                     `Tap below to post Supplier Bill to QBO & send downloadable PDF voucher.`;
 
-    if (typeof sendWhatsAppButtons === 'function') {
-      const buttons = [
-        { id: `QBO_POST_BILLS_${batchId}`, title: "Post Bill to QBO" },
-        { id: `QBO_SKIP_BILLS_${batchId}`, title: "Hold / Skip" }
-      ];
-      await sendWhatsAppButtons(config, executivePhone, execCard, buttons);
-    } else if (typeof sendWhatsAppMessage === 'function') {
-      await sendWhatsAppMessage(executivePhone, execCard);
+    for (const approverPhone of targetApprovers) {
+      if (typeof sendWhatsAppButtons === 'function') {
+        const buttons = [
+          { id: `QBO_POST_BILLS_${batchId}`, title: "Post Bill to QBO" },
+          { id: `QBO_SKIP_BILLS_${batchId}`, title: "Hold / Skip" }
+        ];
+        await sendWhatsAppButtons(config, approverPhone, execCard, buttons);
+      } else if (typeof sendWhatsAppMessage === 'function') {
+        await sendWhatsAppMessage(approverPhone, execCard);
+      }
     }
 
-    return { batchId, totalAmount, hours, hourlyRate };
+    return { batchId, totalAmount, hours, hourlyRate, routedTo: targetApprovers };
   } catch (err) {
     console.error('[stageWeeklyHoursPayout Error]:', err.message);
     return null;
@@ -1133,17 +1882,30 @@ async function stageWeeklyHoursPayout(config, {
 }
 
 /**
- * Executes a staged QBO Vendor Bill batch when Bob taps "Post Bill(s) to QBO" in WhatsApp.
+ * Executes a staged QBO Vendor Bill batch when a "Payroll" pill holder taps "Post Bill(s) to QBO",
+ * attaches the PDF voucher directly onto the QBO Bill, and sends the downloadable PDF file to each worker.
  */
 async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, sendWhatsAppMessage) {
   try {
     pruneExpiredPayoutBatches();
-    const cleanId = String(batchId || '').replace(/^QBO_POST_BILLS_/, '').trim();
-    const skipId = String(batchId || '').replace(/^QBO_SKIP_BILLS_/, '').trim();
 
-    if (String(batchId || '').startsWith('QBO_SKIP_BILLS_')) {
+    // Enforce Payroll-Pill RBAC Lock (blocks general Finance/Admin users without Payroll pill)
+    const authorized = await isAuthorizedPayrollApprover(config, dispatchTarget);
+    if (!authorized) {
+      await sendWhatsAppMessage(
+        dispatchTarget,
+        `🔒 *Payroll Access Restricted*\nApproving crew payouts and Supplier Bills requires the *Payroll* role pill in Airtable.`
+      );
+      return null;
+    }
+
+    const rawId = String(batchId || '').trim();
+    const cleanId = rawId.replace(/^QBO_POST_BILLS_/, '').trim();
+    const skipId = rawId.replace(/^QBO_SKIP_BILLS_/, '').trim();
+
+    if (rawId.startsWith('QBO_SKIP_BILLS_')) {
       pendingPayoutBatches.delete(skipId);
-      await sendWhatsAppMessage(dispatchTarget, `⏸️ Payout batch *#${skipId}* held — no Bills posted to QuickBooks.`);
+      await sendWhatsAppMessage(dispatchTarget, `⏸️ Payout batch *#${skipId}* held — no Bills posted to QuickBooks and no PDF vouchers sent.`);
       return { skipped: true };
     }
 
@@ -1156,10 +1918,16 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
     // Remove immediately to prevent double-tap duplicate bills
     pendingPayoutBatches.delete(cleanId);
 
-    await sendWhatsAppMessage(dispatchTarget, `⏳ Posting ${batch.items.length} Supplier Bill(s) to QuickBooks Online...`);
+    await sendWhatsAppMessage(
+      dispatchTarget,
+      `⏳ Posting ${batch.items.length} Supplier Bill(s) to QuickBooks & generating PDF tax voucher(s)...`
+    );
 
     const successes = [];
     const failures = [];
+    let pdfsDelivered = 0;
+    let qboPdfsAttached = 0;
+    let totalPosted = 0;
 
     for (const item of batch.items) {
       const res = await createQboVendorBill(config, {
@@ -1172,17 +1940,31 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
       });
 
       if (res.ok) {
-        successes.push(`• *${res.vendorName}*: $${res.amount.toFixed(2)} (Bill #${res.docNumber} → _${res.accountName}_)`);
+        totalPosted += res.amount;
+        const voucherOutcome = await generateAndDispatchWorkerPdfVoucher(
+          config,
+          item,
+          res,
+          batch,
+          sendWhatsAppMessage
+        );
+        if (voucherOutcome.whatsappSent) pdfsDelivered++;
+        if (voucherOutcome.qboAttached) qboPdfsAttached++;
+
+        const badges = [
+          voucherOutcome.whatsappSent ? '📄 PDF→Crew' : null,
+          voucherOutcome.qboAttached ? '📎 PDF→QBO' : null
+        ].filter(Boolean).join(', ');
+
+        successes.push(
+          `• *${res.vendorName}*: $${res.amount.toFixed(2)} (Bill #${res.docNumber} → _${res.accountName}_)${badges ? ` [${badges}]` : ''}`
+        );
       } else {
         failures.push(`• *${item.vendorName}* ($${item.amount.toFixed(2)}): ${res.error}`);
       }
     }
 
-    const totalPosted = batch.items
-      .filter((_, idx) => idx < successes.length || failures.length === 0)
-      .reduce((s, i) => s + i.amount, 0);
-
-    let summary = `✅ *TITAN OS | QBO SUPPLIER BILLS POSTED*\n` +
+    let summary = `✅ *TITAN OS | QBO SUPPLIER BILLS & PDF VOUCHERS*\n` +
                   `──────────────────────────────\n` +
                   `📋 *Context:* ${batch.siteName}\n` +
                   (successes.length > 0 ? `${successes.join('\n')}\n` : '');
@@ -1190,11 +1972,15 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
     if (failures.length > 0) {
       summary += `──────────────────────────────\n⚠️ *Failed Items:*\n${failures.join('\n')}\n`;
     } else {
-      summary += `──────────────────────────────\n💰 *Total Posted to QBO AP:* $${totalPosted.toFixed(2)} CAD\nReady to match against your e-transfer(s).`;
+      summary += `──────────────────────────────\n` +
+                 `💰 *Total Posted to QBO AP:* $${totalPosted.toFixed(2)} CAD\n` +
+                 `📄 *PDF Tax Vouchers Sent to Crew:* ${pdfsDelivered}/${successes.length}\n` +
+                 `📎 *PDFs Attached Inside QBO:* ${qboPdfsAttached}/${successes.length}\n` +
+                 `Ready to match against your e-transfer(s).`;
     }
 
     await sendWhatsAppMessage(dispatchTarget, summary);
-    return { successes, failures };
+    return { successes, failures, pdfsDelivered, qboPdfsAttached };
   } catch (err) {
     console.error('[executeApprovedQboPayoutBatch Error]:', err.message);
     await sendWhatsAppMessage(dispatchTarget, `⚠️ Error posting Supplier Bills to QuickBooks: ${err.message}`);
@@ -1250,18 +2036,12 @@ JSON SCHEMA:
   parts.push({ text: prompt });
 
   try {
-    const aiRes = await fetch(`${config.gemini.endpoint}?key=${config.gemini.apiKey}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts }],
-        generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
-      })
-    });
+    const data = await callFinanceGeminiJson(config, {
+      contents: [{ role: 'user', parts }],
+      generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
+    }, false);
 
-    if (!aiRes.ok) throw new Error(`Gemini Estimation rejected: ${aiRes.status}`);
-    const data = await aiRes.json();
-    const rawJSON = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    const rawJSON = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
     const changeOrder = JSON.parse(rawJSON.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
 
     const customerRef = await findOrCreateQboCustomer(config, changeOrder.client_name || siteNameTarget);
@@ -1314,10 +2094,10 @@ JSON SCHEMA:
     if (metrics && metrics.incrementMetric) metrics.incrementMetric('estimates_generated');
 
     const estimateDocNumber = qboRes?.Estimate?.DocNumber || estDocNum;
-    const totalFormatted = changeOrder.total_amount.toFixed(2);
+    const totalFormatted = Number(changeOrder.total_amount || 0).toFixed(2);
     const finalTotal = qboRes?.Estimate?.TotalAmt || totalFormatted;
 
-    const breakdownText = changeOrder.line_items.map(i => `• ${i.description.replace(/\n/g, ' ').slice(0, 32)}.. (x${i.quantity}): $${i.amount.toFixed(2)}`).join('\n');
+    const breakdownText = changeOrder.line_items.map(i => `• ${i.description.replace(/\n/g, ' ').slice(0, 32)}.. (x${i.quantity}): $${Number(i.amount || 0).toFixed(2)}`).join('\n');
 
     const card = `📝 *TITAN OS | CHANGE-ORDER DRAFTED*\n` +
                  `──────────────────────────────\n` +
@@ -1403,7 +2183,7 @@ async function findOrCreateQboCustomer(config, clientName, email = null, phone =
   };
 
   if (email) payload.PrimaryEmailAddr = { Address: email.trim().toLowerCase() };
-  if (phone) payload.PrimaryPhone = { FreeFormNumber: phone.replace(/[^\d+]/g, '') };
+  if (phone) payload.PrimaryPhone = { FreeFormNumber: String(phone).replace(/[^\d+]/g, '') };
   if (billAddrPayload) payload.BillAddr = billAddrPayload;
 
   const createRes = await qboApiRequest(config, '/customer', 'POST', payload);
@@ -1487,21 +2267,13 @@ OUTPUT STRICTLY JSON:
 
   parts.push({ text: prompt });
 
-  const payload = {
-    contents: [{ role: 'user', parts }],
-    generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }
-  };
-
   try {
-    const res = await fetch(`${config.gemini.endpoint}?key=${config.gemini.apiKey}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
+    const data = await callFinanceGeminiJson(config, {
+      contents: [{ role: 'user', parts }],
+      generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }
+    }, false);
 
-    if (!res.ok) throw new Error(`Gemini RAG failed: ${res.status}`);
-    const data = await res.json();
-    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
     const parsed = JSON.parse(rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
 
     if (parsed.line_items && parsed.line_items.length > 0) {
@@ -1610,7 +2382,7 @@ async function handleEstimateCreation(config, nlp, dispatchTarget, oracleFileURI
     const taxAmt = (parseFloat(finalTotal) - computedSubtotal).toFixed(2);
 
     const lineBreakdown = compiled.line_items.map(li =>
-      `• *${li.category}:* $${li.amount.toFixed(2)} ${li.taxable ? '(+HST)' : '(Exempt)'}\n${li.description}`
+      `• *${li.category}:* $${Number(li.amount || 0).toFixed(2)} ${li.taxable ? '(+HST)' : '(Exempt)'}\n${li.description}`
     ).join('\n\n');
 
     const addressStr = customerAddress?.line1 ? `\n📍 *Site:* ${customerAddress.line1}, ${customerAddress.city || ''}` : '';
@@ -1803,9 +2575,13 @@ module.exports = {
   syncQboCredentialsFromSupabase,
   refreshQboToken,
   qboApiRequest,
+  resolvePayrollApproverPhones,
+  isAuthorizedPayrollApprover,
   findOrCreateQboCustomer,
   findOrCreateQboVendor,
   createQboVendorBill,
+  buildSubcontractorVoucherPdfBuffer,
+  attachFileToQboEntity,
   stageInstallerCourtPayouts,
   stageWeeklyHoursPayout,
   executeApprovedQboPayoutBatch,
