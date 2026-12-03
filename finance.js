@@ -1,8 +1,9 @@
 /**
- * TITAN OS V6.2.2 — FINANCE, PAYROLL-PILL RBAC, SUBCONTRACTOR BILLS, PDF VOUCHERS & QBO
+ * TITAN OS V6.2.3 — FINANCE, PAYROLL-PILL RBAC, SUBCONTRACTOR BILLS, HST, PDF VOUCHERS & QBO
  * Module: finance.js
  * Purpose: Intuit OAuth2 & Supabase Vault Sync (28s AbortController Guard for 45s QBO Limit),
  *          "Payroll" Role Pill Exclusive Approver Routing (Hours, Court Installs, Turf),
+ *          CRA HST Number Auto-Detection & 13% Ontario HST Supplier Bill / PDF Voucher Support,
  *          Vendor Provisioning, Smart Receipt Expense + Tax Mapping + Receipt Photo Attachment
  *          to QBO Purchases, Duplicate Bill Idempotency Guard, Zero-Dependency Native 1-Page PDF
  *          Subcontractor Tax Voucher Generator, Direct Meta WhatsApp PDF Dispatch (EN/ES/SW/PA) +
@@ -22,10 +23,11 @@ try {
 const QBO_REQUEST_TIMEOUT_MS = 28000;
 const GEMINI_TIMEOUT_MS = 35000;
 const PAYOUT_BATCH_TTL_MS = 72 * 60 * 60 * 1000; // 72 hours for executive approval
+const ONTARIO_HST_RATE = 0.13;
 const pendingPayoutBatches = new Map();
 
 // ====================================================================
-// 0. SHARED UTILITIES, PAYROLL-PILL RBAC & GEMINI FAILOVER CASCADE
+// 0. SHARED UTILITIES, HST HELPERS, PAYROLL-PILL RBAC & GEMINI CASCADE
 // ====================================================================
 
 function normalizeE164Digits(raw) {
@@ -39,6 +41,22 @@ function normalizeE164Digits(raw) {
   digits = digits.replace(/^(44|33|49|31|32|41|43|46|48|351|353|358)0(\d{7,11})$/, '$1$2');
   if (!hasPlus && !hasDoubleZero && digits.length === 10) digits = '1' + digits;
   return digits;
+}
+
+function normalizeHstNumber(rawVal) {
+  if (!rawVal) return null;
+  const cleaned = String(rawVal).trim().toUpperCase().replace(/\s+/g, '');
+  if (!cleaned || /^(N\/A|NONE|EXEMPT|NO|NULL|-)$/i.test(cleaned)) return null;
+  return cleaned;
+}
+
+function computeSubcontractorTaxBreakdown(subtotalCad, rawHstNumber) {
+  const subtotal = Number(Math.max(0, parseFloat(subtotalCad || 0)).toFixed(2));
+  const hstNumber = normalizeHstNumber(rawHstNumber);
+  const hasHst = Boolean(hstNumber);
+  const hstAmount = hasHst ? Number((subtotal * ONTARIO_HST_RATE).toFixed(2)) : 0;
+  const totalAmount = Number((subtotal + hstAmount).toFixed(2));
+  return { subtotal, hstNumber, hasHst, hstAmount, totalAmount };
 }
 
 function workerHasPayrollPill(workerRecord) {
@@ -204,9 +222,12 @@ function buildSubcontractorVoucherPdfBuffer({
   vendorName,
   workerName,
   workerPhone,
+  hstNumber = null,
   siteOrContext,
   description,
   rateBasis,
+  subtotalCad = null,
+  hstAmountCad = 0,
   amountCad
 }) {
   const ops = [];
@@ -225,7 +246,14 @@ function buildSubcontractorVoucherPdfBuffer({
     ops.push(`${lineW.toFixed(2)} w ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${x1.toFixed(1)} ${y.toFixed(1)} m ${x2.toFixed(1)} ${y.toFixed(1)} l S`);
   };
 
-  const formattedAmt = `$${Number(amountCad || 0).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} CAD`;
+  const cleanHst = normalizeHstNumber(hstNumber);
+  const hstVal = Number(hstAmountCad || 0);
+  const totalVal = Number(amountCad || 0);
+  const subVal = subtotalCad !== null && subtotalCad !== undefined
+    ? Number(subtotalCad)
+    : Number((totalVal - hstVal).toFixed(2));
+
+  const formattedTotal = `$${totalVal.toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} CAD`;
   const cleanPhone = workerPhone ? `+${normalizeE164Digits(workerPhone)}` : '';
 
   rectFill(0, 704, 612, 88, 0.059, 0.090, 0.165);
@@ -252,7 +280,16 @@ function buildSubcontractorVoucherPdfBuffer({
   if (cleanPhone) {
     txt(60, 608, 'F1', 9, 0.35, 0.40, 0.48, `WhatsApp / Tel: ${cleanPhone}`);
   }
-  txt(60, 591, 'F1', 8.5, 0.40, 0.46, 0.54, 'QBO Supplier Profile: Verified');
+  txt(
+    60,
+    591,
+    cleanHst ? 'F2' : 'F1',
+    8.5,
+    cleanHst ? 0.06 : 0.40,
+    cleanHst ? 0.38 : 0.46,
+    cleanHst ? 0.18 : 0.54,
+    cleanHst ? `GST/HST #: ${cleanHst}` : 'GST/HST #: Small Supplier (Exempt)'
+  );
 
   rectFill(316, 578, 248, 98, 0.969, 0.976, 0.988);
   rectStroke(316, 578, 248, 98, 0.75, 0.82, 0.86, 0.91);
@@ -279,22 +316,27 @@ function buildSubcontractorVoucherPdfBuffer({
     txt(60, 514 - idx * 14, idx === 0 ? 'F2' : 'F1', 9.5, 0.10, 0.14, 0.20, line);
   });
   txt(350, 514, 'F1', 9.5, 0.20, 0.25, 0.33, String(rateBasis || 'Approved Rate').slice(0, 22));
-  txt(482, 514, 'F2', 10, 0.07, 0.10, 0.17, `$${Number(amountCad || 0).toFixed(2)}`);
+  txt(482, 514, 'F2', 10, 0.07, 0.10, 0.17, `$${subVal.toFixed(2)}`);
 
   const summaryTopY = rowBottomY - 18;
   rectFill(316, summaryTopY - 86, 248, 86, 0.955, 0.985, 0.965);
   rectStroke(316, summaryTopY - 86, 248, 86, 1.0, 0.086, 0.639, 0.290);
 
   txt(330, summaryTopY - 22, 'F1', 9.5, 0.25, 0.30, 0.38, 'Subtotal (Before Tax):');
-  txt(476, summaryTopY - 22, 'F1', 9.5, 0.15, 0.20, 0.28, `$${Number(amountCad || 0).toFixed(2)}`);
+  txt(476, summaryTopY - 22, 'F1', 9.5, 0.15, 0.20, 0.28, `$${subVal.toFixed(2)}`);
 
-  txt(330, summaryTopY - 40, 'F1', 9, 0.35, 0.40, 0.48, 'GST / HST Included:');
-  txt(476, summaryTopY - 40, 'F1', 9, 0.35, 0.40, 0.48, '$0.00 (Exempt/Self)');
+  if (cleanHst && hstVal > 0) {
+    txt(330, summaryTopY - 40, 'F1', 9, 0.20, 0.28, 0.38, 'Ontario HST (13%):');
+    txt(476, summaryTopY - 40, 'F1', 9, 0.15, 0.20, 0.28, `$${hstVal.toFixed(2)}`);
+  } else {
+    txt(330, summaryTopY - 40, 'F1', 9, 0.35, 0.40, 0.48, 'GST / HST Included:');
+    txt(476, summaryTopY - 40, 'F1', 9, 0.35, 0.40, 0.48, '$0.00 (Exempt/Self)');
+  }
 
   hLine(328, 552, summaryTopY - 50, 0.6, 0.72, 0.84, 0.76);
 
   txt(330, summaryTopY - 70, 'F2', 11, 0.06, 0.38, 0.18, 'TOTAL APPROVED:');
-  txt(448, summaryTopY - 70, 'F2', 11.5, 0.06, 0.38, 0.18, formattedAmt);
+  txt(448, summaryTopY - 70, 'F2', 11.5, 0.06, 0.38, 0.18, formattedTotal);
 
   const noteBoxY = 128;
   rectFill(48, noteBoxY, 516, 86, 0.975, 0.978, 0.985);
@@ -303,11 +345,13 @@ function buildSubcontractorVoucherPdfBuffer({
   txt(60, noteBoxY + 66, 'F2', 9, 0.15, 0.20, 0.30, 'INDEPENDENT CONTRACTOR TAX & RECORDKEEPING NOTICE');
   txt(60, noteBoxY + 49, 'F1', 8.5, 0.30, 0.35, 0.43, '1. Retain this PDF voucher for your annual income tax filing (CRA Form T2125 / Corporate return).');
   txt(60, noteBoxY + 35, 'F1', 8.5, 0.30, 0.35, 0.43, '2. As an independent subcontractor, you are responsible for remitting applicable income taxes, CPP,');
-  txt(60, noteBoxY + 22, 'F1', 8.5, 0.30, 0.35, 0.43, '   and any applicable GST/HST registration obligations to the Canada Revenue Agency (CRA).');
+  txt(60, noteBoxY + 22, 'F1', 8.5, 0.30, 0.35, 0.43, cleanHst
+    ? `   and collected HST under CRA Registration #${cleanHst} to the Canada Revenue Agency (CRA).`
+    : '   and any applicable GST/HST registration obligations to the Canada Revenue Agency (CRA).');
   txt(60, noteBoxY + 8, 'F1', 8.5, 0.30, 0.35, 0.43, `3. Synchronized with QuickBooks Online AP (Bill #${docNumber || billId} / Txn ID ${billId}).`);
 
   hLine(48, 564, 88, 0.5, 0.82, 0.85, 0.90);
-  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS V6.2.2 on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
+  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS V6.2.3 on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
   txt(412, 72, 'F1', 8, 0.48, 0.53, 0.60, 'Bounce Padel Courts Ltd. - Confidential');
 
   const contentStream = ops.join('\n');
@@ -474,9 +518,12 @@ async function attachFileToQboEntity(config, entityType, entityId, fileBuffer, f
   }
 }
 
-function buildLocalizedVoucherCaption({ workerLanguage, vendorName, docNumber, description, amountCad }) {
+function buildLocalizedVoucherCaption({ workerLanguage, vendorName, docNumber, description, amountCad, hstNumber = null, hstAmountCad = 0 }) {
   const lang = String(workerLanguage || 'English').trim().toLowerCase();
   const amtStr = `$${Number(amountCad || 0).toFixed(2)} CAD`;
+  const cleanHst = normalizeHstNumber(hstNumber);
+  const hstVal = Number(hstAmountCad || 0);
+  const hstLine = cleanHst && hstVal > 0 ? `\n🍁 *HST (13% | ${cleanHst}):* $${hstVal.toFixed(2)} CAD` : '';
 
   if (lang.startsWith('span')) {
     return (
@@ -484,7 +531,7 @@ function buildLocalizedVoucherCaption({ workerLanguage, vendorName, docNumber, d
       `──────────────────────────────\n` +
       `📄 *Ref:* #${docNumber}\n` +
       `👤 *Contratista:* ${vendorName}\n` +
-      `🛠️ *Detalle:* ${description}\n` +
+      `🛠️ *Detalle:* ${description}${hstLine}\n` +
       `💰 *Total Aprobado:* *${amtStr}*\n` +
       `──────────────────────────────\n` +
       `_Descarga y guarda este PDF adjunto para tus registros contables e impuestos._`
@@ -497,7 +544,7 @@ function buildLocalizedVoucherCaption({ workerLanguage, vendorName, docNumber, d
       `──────────────────────────────\n` +
       `📄 *Namba:* #${docNumber}\n` +
       `👤 *Mkandarasi:* ${vendorName}\n` +
-      `🛠️ *Kazi:* ${description}\n` +
+      `🛠️ *Kazi:* ${description}${hstLine}\n` +
       `💰 *Jumla Iliyoidhinishwa:* *${amtStr}*\n` +
       `──────────────────────────────\n` +
       `_Pakua na uhifadhi PDF hii kwa kumbukumbu zako za kodi na uhasibu._`
@@ -510,7 +557,7 @@ function buildLocalizedVoucherCaption({ workerLanguage, vendorName, docNumber, d
       `──────────────────────────────\n` +
       `📄 *ਇਨਵੌਇਸ ਨੰ:* #${docNumber}\n` +
       `👤 *ਠੇਕੇਦਾਰ:* ${vendorName}\n` +
-      `🛠️ *ਵੇਰਵਾ:* ${description}\n` +
+      `🛠️ *ਵੇਰਵਾ:* ${description}${hstLine}\n` +
       `💰 *ਕੁੱਲ ਮਨਜ਼ੂਰ ਰਕਮ:* *${amtStr}*\n` +
       `──────────────────────────────\n` +
       `_ਕਿਰਪਾ ਕਰਕੇ ਆਪਣੇ ਟੈਕਸ ਰਿਕਾਰਡ ਲਈ ਇਸ PDF ਨੂੰ ਡਾਊਨਲੋਡ ਕਰਕੇ ਸੰਭਾਲ ਲਵੋ।_`
@@ -522,7 +569,7 @@ function buildLocalizedVoucherCaption({ workerLanguage, vendorName, docNumber, d
     `──────────────────────────────\n` +
     `📄 *Invoice Ref:* #${docNumber}\n` +
     `👤 *Contractor:* ${vendorName}\n` +
-    `🛠️ *Scope:* ${description}\n` +
+    `🛠️ *Scope:* ${description}${hstLine}\n` +
     `💰 *Total Approved:* *${amtStr}*\n` +
     `──────────────────────────────\n` +
     `_Download and save this attached PDF for your independent contractor tax records._`
@@ -628,7 +675,6 @@ async function uploadAndSendWhatsAppPdfDocument(config, toPhone, pdfBuffer, file
 
   return { ok: false, reason: 'Document and text fallback failed' };
 }
-
 // ====================================================================
 // 1. QBO TRANSPORT, SUPABASE VAULT SYNC & OAUTH2 ROTATION
 // ====================================================================
@@ -1194,6 +1240,7 @@ async function handleARLookup(config, dispatchTarget, dM, callerIdentity = null,
     return await dM(dispatchTarget, `⚠️ AR Ledger offline: ${error.message}`);
   }
 }
+
 // ====================================================================
 // 3. MULTIMODAL RECEIPT PROCESSING (PAYEE ID + CATEGORY + TAX + PHOTO ATTACH)
 // ====================================================================
@@ -1395,7 +1442,6 @@ async function handleReceiptUpload(config, batch, dispatchTarget, sendWhatsAppMe
     await sendWhatsAppMessage(dispatchTarget, `⚠️ Failed to extract receipt data: ${e.message}`);
   }
 }
-
 // ====================================================================
 // 3B. PAYROLL-PILL SUBCONTRACTOR & WEEKLY HOURS -> QBO BILLS + PDF VOUCHER
 // ====================================================================
@@ -1421,14 +1467,26 @@ async function createQboVendorBill(config, {
   vendorName,
   workerPhone = null,
   amount,
+  subtotal = null,
+  hstNumber = null,
+  hstAmount = 0,
   description,
   memo = '',
   txnDate = null,
   docNumber = null
 }) {
   try {
-    const cleanAmount = Number(parseFloat(amount || 0).toFixed(2));
-    if (!vendorName || cleanAmount <= 0) {
+    const cleanHst = normalizeHstNumber(hstNumber);
+    const hasHst = Boolean(cleanHst);
+    const cleanSubtotal = subtotal !== null && subtotal !== undefined
+      ? Number(parseFloat(subtotal || 0).toFixed(2))
+      : Number(parseFloat(amount || 0).toFixed(2));
+    const cleanHstAmount = hasHst
+      ? Number((hstAmount > 0 ? parseFloat(hstAmount) : cleanSubtotal * ONTARIO_HST_RATE).toFixed(2))
+      : 0;
+    const expectedTotal = Number((cleanSubtotal + cleanHstAmount).toFixed(2));
+
+    if (!vendorName || cleanSubtotal <= 0) {
       return { ok: false, error: 'Invalid vendor name or zero bill amount' };
     }
 
@@ -1438,9 +1496,13 @@ async function createQboVendorBill(config, {
     }
 
     const expenseAccount = await resolveQboExpenseAccount(config, 'Subcontractor Installation Labour', description);
-    const exemptTaxRef = await resolveQboTaxCode(config, false);
+    const taxCodeRef = await resolveQboTaxCode(config, hasHst);
     const effectiveDate = txnDate || new Date().toISOString().slice(0, 10);
     const cleanDocNum = docNumber ? String(docNumber).slice(0, 21) : null;
+    const hstMemoSuffix = hasHst
+      ? ` | CRA HST #: ${cleanHst} (13% HST: $${cleanHstAmount.toFixed(2)})`
+      : ' | HST: Not Registered (Exempt)';
+    const finalMemo = `${memo || description}${hstMemoSuffix}`;
 
     // Idempotency Guard: Check if this exact DocNumber already exists for this Vendor in QBO
     if (cleanDocNum) {
@@ -1458,7 +1520,10 @@ async function createQboVendorBill(config, {
           billId: existingBill.Id,
           docNumber: existingBill.DocNumber || existingBill.Id,
           vendorName: vendorRef.name,
-          amount: parseFloat(existingBill.TotalAmt) || cleanAmount,
+          subtotal: cleanSubtotal,
+          hstNumber: cleanHst,
+          hstAmount: cleanHstAmount,
+          amount: parseFloat(existingBill.TotalAmt) || expectedTotal,
           accountName: expenseAccount.name
         };
       }
@@ -1470,26 +1535,37 @@ async function createQboVendorBill(config, {
         name: vendorRef.name
       },
       TxnDate: effectiveDate,
-      PrivateNote: memo || description,
+      GlobalTaxCalculation: hasHst ? "TaxExcluded" : "NotApplicable",
+      PrivateNote: finalMemo,
       Line: [{
         Id: "1",
-        Amount: cleanAmount,
+        Amount: cleanSubtotal,
         DetailType: "AccountBasedExpenseLineDetail",
         Description: description,
         AccountBasedExpenseLineDetail: {
           AccountRef: expenseAccount,
-          TaxCodeRef: { value: String(exemptTaxRef.value) }
+          TaxCodeRef: { value: String(taxCodeRef.value) }
         }
       }]
     };
 
+    if (hasHst && cleanHstAmount > 0) {
+      billPayload.TxnTaxDetail = { TotalTax: cleanHstAmount };
+    }
     if (cleanDocNum) {
       billPayload.DocNumber = cleanDocNum;
     }
 
     let res = await qboApiRequest(config, '/bill', 'POST', billPayload);
 
-    // Retry without TaxCodeRef if QBO tenant has non-taxable AP tax code disabled on Bills
+    // Defensive Fallback 1: Retry without explicit TxnTaxDetail if QBO auto-calculates HST from TaxCodeRef
+    if ((!res || !res.Bill) && hasHst) {
+      const autoTaxPayload = { ...billPayload };
+      delete autoTaxPayload.TxnTaxDetail;
+      res = await qboApiRequest(config, '/bill', 'POST', autoTaxPayload);
+    }
+
+    // Defensive Fallback 2: Retry without TaxCodeRef if QBO tenant has AP tax codes disabled on Bills
     if (!res || !res.Bill) {
       const fallbackPayload = {
         VendorRef: {
@@ -1497,12 +1573,12 @@ async function createQboVendorBill(config, {
           name: vendorRef.name
         },
         TxnDate: effectiveDate,
-        PrivateNote: memo || description,
+        PrivateNote: finalMemo,
         Line: [{
           Id: "1",
-          Amount: cleanAmount,
+          Amount: expectedTotal,
           DetailType: "AccountBasedExpenseLineDetail",
-          Description: description,
+          Description: hasHst ? `${description} (Inc. 13% HST #${cleanHst})` : description,
           AccountBasedExpenseLineDetail: {
             AccountRef: expenseAccount
           }
@@ -1513,13 +1589,17 @@ async function createQboVendorBill(config, {
     }
 
     if (res && res.Bill) {
+      const postedTotal = res.Bill.TotalAmt ? Number(parseFloat(res.Bill.TotalAmt).toFixed(2)) : expectedTotal;
       return {
         ok: true,
         alreadyExisted: false,
         billId: res.Bill.Id,
         docNumber: res.Bill.DocNumber || res.Bill.Id,
         vendorName: vendorRef.name,
-        amount: cleanAmount,
+        subtotal: cleanSubtotal,
+        hstNumber: cleanHst,
+        hstAmount: cleanHstAmount,
+        amount: postedTotal,
         accountName: expenseAccount.name
       };
     }
@@ -1550,6 +1630,10 @@ async function generateAndDispatchWorkerPdfVoucher(config, item, billResult, bat
     .replace(/[^A-Za-z0-9_-]+/g, '');
   const fileName = `Invoice_${safeVendorSlug}_${safeDocSlug}.pdf`;
 
+  const effectiveHstNumber = billResult.hstNumber || item.hstNumber || null;
+  const effectiveHstAmount = Number(billResult.hstAmount ?? item.hstAmount ?? 0);
+  const effectiveSubtotal = Number(billResult.subtotal ?? item.subtotal ?? (billResult.amount - effectiveHstAmount));
+
   let pdfBuffer = null;
   let qboAttached = false;
   let whatsappSent = false;
@@ -1562,9 +1646,12 @@ async function generateAndDispatchWorkerPdfVoucher(config, item, billResult, bat
       vendorName: billResult.vendorName,
       workerName: item.workerName,
       workerPhone: item.workerPhone,
+      hstNumber: effectiveHstNumber,
       siteOrContext: batchContext?.siteName || 'Bounce Padel Operations',
       description: item.description,
       rateBasis,
+      subtotalCad: effectiveSubtotal,
+      hstAmountCad: effectiveHstAmount,
       amountCad: billResult.amount
     });
   } catch (pdfErr) {
@@ -1588,7 +1675,9 @@ async function generateAndDispatchWorkerPdfVoucher(config, item, billResult, bat
       vendorName: billResult.vendorName,
       docNumber: billResult.docNumber,
       description: item.description,
-      amountCad: billResult.amount
+      amountCad: billResult.amount,
+      hstNumber: effectiveHstNumber,
+      hstAmountCad: effectiveHstAmount
     });
 
     const waRes = await uploadAndSendWhatsAppPdfDocument(
@@ -1666,6 +1755,7 @@ async function stageInstallerCourtPayouts(config, {
       const payTier = String(f['Pay Tier'] || '').trim();
       const workerPhone = String(f['WhatsApp Number'] || '').trim();
       const workerLanguage = String(f['Language'] || 'English').trim();
+      const rawHst = f['HST Number'] || null;
 
       if (payTier === 'N/A' || payTier === 'Hourly Only') continue;
 
@@ -1683,6 +1773,7 @@ async function stageInstallerCourtPayouts(config, {
 
       if (rate <= 0) continue;
 
+      const tax = computeSubcontractorTaxBreakdown(rate, rawHst);
       const isLeadCloser = leadWorker && leadWorker.id === workerId;
       const rawPins = sitePinDaysByWorkerId[workerId];
       const distinctPinDays = rawPins
@@ -1702,7 +1793,10 @@ async function stageInstallerCourtPayouts(config, {
           payTier,
           pinDays: distinctPinDays,
           isLeadCloser,
-          amount: rate,
+          subtotal: tax.subtotal,
+          hstNumber: tax.hstNumber,
+          hstAmount: tax.hstAmount,
+          amount: tax.totalAmount,
           description: `${siteName} — ${scopeLabel} (${fullName})`,
           docNumber: `${siteName.replace(/[^A-Za-z0-9]/g, '').slice(0, 10)}-${fullName.replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase()}-${new Date().toISOString().slice(5, 10).replace('-', '')}`
         });
@@ -1716,7 +1810,8 @@ async function stageInstallerCourtPayouts(config, {
     }
 
     const batchId = `COURT_${Date.now().toString(36).toUpperCase()}`;
-    const totalPayout = approvedItems.reduce((sum, i) => sum + i.amount, 0);
+    const totalPayout = Number(approvedItems.reduce((sum, i) => sum + i.amount, 0).toFixed(2));
+    const totalHst = Number(approvedItems.reduce((sum, i) => sum + (i.hstAmount || 0), 0).toFixed(2));
 
     pendingPayoutBatches.set(batchId, {
       batchId,
@@ -1729,13 +1824,18 @@ async function stageInstallerCourtPayouts(config, {
     const itemLines = approvedItems.length > 0
       ? approvedItems.map(i => {
           const badge = i.isLeadCloser ? '🏁 Lead Sweep' : `📍 ${i.pinDays}d Pins`;
-          return `• *${i.workerName}* → _${i.vendorName}_: *$${i.amount.toFixed(2)}* (${badge})`;
+          const hstTag = i.hstNumber
+            ? ` + $${i.hstAmount.toFixed(2)} HST (${i.hstNumber})`
+            : ' (No HST)';
+          return `• *${i.workerName}* → _${i.vendorName}_: *$${i.amount.toFixed(2)}*${hstTag} (${badge})`;
         }).join('\n')
       : '• _No auto-verified crew items yet._';
 
     const warningBlock = reviewWarnings.length > 0
       ? `\n──────────────────────────────\n⚠️ *Needs Pin Review (<3 Days):*\n${reviewWarnings.join('\n')}`
       : '';
+
+    const hstSummaryLine = totalHst > 0 ? `\n🍁 *Includes 13% Ontario HST:* $${totalHst.toFixed(2)} CAD` : '';
 
     const card = `💸 *TITAN OS | PAYROLL & SUBCONTRACTOR APPROVAL*\n` +
                  `──────────────────────────────\n` +
@@ -1744,7 +1844,7 @@ async function stageInstallerCourtPayouts(config, {
                  `──────────────────────────────\n` +
                  `${itemLines}${warningBlock}\n` +
                  `──────────────────────────────\n` +
-                 `💰 *Total Ready for QBO:* $${totalPayout.toFixed(2)} CAD\n` +
+                 `💰 *Total Ready for QBO:* $${totalPayout.toFixed(2)} CAD${hstSummaryLine}\n` +
                  `Tap below to post Supplier Bill(s) to QBO & send PDF tax vouchers to the crew.`;
 
     for (const approverPhone of targetApprovers) {
@@ -1759,7 +1859,7 @@ async function stageInstallerCourtPayouts(config, {
       }
     }
 
-    return { batchId, approvedCount: approvedItems.length, totalPayout, routedTo: targetApprovers };
+    return { batchId, approvedCount: approvedItems.length, totalPayout, totalHst, routedTo: targetApprovers };
   } catch (err) {
     console.error('[stageInstallerCourtPayouts Error]:', err.message);
     return null;
@@ -1791,6 +1891,7 @@ async function stageWeeklyHoursPayout(config, {
     const workerPhone = String(f['WhatsApp Number'] || '').trim();
     const workerLanguage = String(f['Language'] || 'English').trim();
     const hourlyRate = parseNumericCurrency(f['Hourly Rate']);
+    const rawHst = f['HST Number'] || null;
 
     // 1. Confirm receipt to worker in a clean, natural Zero-UI reply
     if (workerDispatchTarget && typeof sendWhatsAppMessage === 'function') {
@@ -1819,7 +1920,8 @@ async function stageWeeklyHoursPayout(config, {
       return null;
     }
 
-    const totalAmount = Number((hours * hourlyRate).toFixed(2));
+    const subtotal = Number((hours * hourlyRate).toFixed(2));
+    const tax = computeSubcontractorTaxBreakdown(subtotal, rawHst);
     const weekEnding = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
     const batchId = `HRS_${Date.now().toString(36).toUpperCase()}`;
 
@@ -1839,7 +1941,10 @@ async function stageWeeklyHoursPayout(config, {
       workerLanguage,
       hours,
       hourlyRate,
-      amount: totalAmount,
+      subtotal: tax.subtotal,
+      hstNumber: tax.hstNumber,
+      hstAmount: tax.hstAmount,
+      amount: tax.totalAmount,
       description: `Weekly Hours (${weekEnding}): ${hours} hrs @ $${hourlyRate.toFixed(2)}/hr — ${workerName}`,
       docNumber: `WK-${weekEnding.slice(5).replace('-', '')}-${workerName.replace(/[^A-Za-z0-9]/g, '').slice(0, 5).toUpperCase()}`
     };
@@ -1852,6 +1957,10 @@ async function stageWeeklyHoursPayout(config, {
       createdAt: Date.now()
     });
 
+    const hstCardBlock = tax.hasHst
+      ? `\n🧾 *HST #:* ${tax.hstNumber}\n🍁 *Ontario HST (13%):* $${tax.hstAmount.toFixed(2)} CAD`
+      : `\n🧾 *HST #:* Not Registered ($0.00 Tax)`;
+
     const execCard = `⏱️ *TITAN OS | WEEKLY HOURS → QBO BILL*\n` +
                      `──────────────────────────────\n` +
                      `👤 *Worker:* ${workerName} (_${vendorName}_)\n` +
@@ -1859,7 +1968,8 @@ async function stageWeeklyHoursPayout(config, {
                      `💵 *Hourly Rate:* $${hourlyRate.toFixed(2)}/hr${deltaBlock}\n` +
                      `💬 *Raw Note:* "${String(rawMessage).slice(0, 90)}"\n` +
                      `──────────────────────────────\n` +
-                     `💰 *Total Bill:* $${totalAmount.toFixed(2)} CAD\n` +
+                     `💵 *Subtotal:* $${tax.subtotal.toFixed(2)} CAD${hstCardBlock}\n` +
+                     `💰 *Total Bill:* $${tax.totalAmount.toFixed(2)} CAD\n` +
                      `Tap below to post Supplier Bill to QBO & send downloadable PDF voucher.`;
 
     for (const approverPhone of targetApprovers) {
@@ -1874,7 +1984,7 @@ async function stageWeeklyHoursPayout(config, {
       }
     }
 
-    return { batchId, totalAmount, hours, hourlyRate, routedTo: targetApprovers };
+    return { batchId, totalAmount: tax.totalAmount, subtotal: tax.subtotal, hstAmount: tax.hstAmount, hours, hourlyRate, routedTo: targetApprovers };
   } catch (err) {
     console.error('[stageWeeklyHoursPayout Error]:', err.message);
     return null;
@@ -1934,6 +2044,9 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
         vendorName: item.vendorName,
         workerPhone: item.workerPhone,
         amount: item.amount,
+        subtotal: item.subtotal,
+        hstNumber: item.hstNumber,
+        hstAmount: item.hstAmount,
         description: item.description,
         memo: `Titan OS Approved Payout (${batch.siteName}) — ${item.workerName}`,
         docNumber: item.docNumber
@@ -1951,13 +2064,14 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
         if (voucherOutcome.whatsappSent) pdfsDelivered++;
         if (voucherOutcome.qboAttached) qboPdfsAttached++;
 
+        const hstTag = res.hstNumber ? ` [HST #${res.hstNumber}]` : '';
         const badges = [
           voucherOutcome.whatsappSent ? '📄 PDF→Crew' : null,
           voucherOutcome.qboAttached ? '📎 PDF→QBO' : null
         ].filter(Boolean).join(', ');
 
         successes.push(
-          `• *${res.vendorName}*: $${res.amount.toFixed(2)} (Bill #${res.docNumber} → _${res.accountName}_)${badges ? ` [${badges}]` : ''}`
+          `• *${res.vendorName}*: $${res.amount.toFixed(2)}${hstTag} (Bill #${res.docNumber} → _${res.accountName}_)${badges ? ` [${badges}]` : ''}`
         );
       } else {
         failures.push(`• *${item.vendorName}* ($${item.amount.toFixed(2)}): ${res.error}`);
@@ -2577,6 +2691,8 @@ module.exports = {
   qboApiRequest,
   resolvePayrollApproverPhones,
   isAuthorizedPayrollApprover,
+  normalizeHstNumber,
+  computeSubcontractorTaxBreakdown,
   findOrCreateQboCustomer,
   findOrCreateQboVendor,
   createQboVendorBill,
