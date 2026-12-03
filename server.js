@@ -1,5 +1,5 @@
 /**
- * TITAN OS V6.2.0 — HEADLESS ERP ORCHESTRATOR
+ * TITAN OS V6.2.1 — HEADLESS ERP ORCHESTRATOR
  * Module: server.js
  * Purpose: Single-Threaded Atomic Boot, Loud Module Boot Diagnostics, Native Meta
  *          Webhooks, Credential Sanitization, Rate-Limited Airtable Pacer & Linked-
@@ -89,7 +89,8 @@ const CONFIG = {
     url: cleanEnv(process.env.SUPABASE_URL),
     serviceRoleKey: cleanEnv(process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY),
     bucket: cleanEnv(process.env.STORAGE_BUCKET || process.env.SUPABASE_MEDIA_BUCKET, 'titan-private-media'),
-    tableDarkMatter: 'dark_matter_vault'
+    tableDarkMatter: 'dark_matter_vault',
+    tableWorkerBindings: cleanEnv(process.env.SUPABASE_BINDINGS_TABLE, 'worker_site_bindings')
   },
   gemini: {
     apiKey: cleanEnv(process.env.GEMINI_API_KEY),
@@ -327,6 +328,7 @@ CONFIG.computeSiteGateProgress = computeSiteGateProgress;
 // 2. STATE MACHINES, CIRCUIT BREAKER, AIRTABLE PACER & CACHE-ASIDE
 // ====================================================================
 let oracleFileURIs = [];
+let schemaDriftEventCount = 0;
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const ASSIGNMENTS_CACHE_TTL_MS = 3 * 60 * 1000;
 const UNBOUND_MEDIA_TTL_MS = 10 * 60 * 1000;
@@ -520,7 +522,6 @@ async function airtablePacedFetch(url, options = {}, retries = 3) {
     }
   });
 }
-
 async function discoverAirtableBaseSchema(force = false) {
   if (airtableSchemaCache.discovered && !force) return airtableSchemaCache;
   if (!CONFIG.airtable.apiKey || !CONFIG.airtable.baseId) return airtableSchemaCache;
@@ -814,7 +815,9 @@ async function hydrateQBOCache() {
 }
 
 async function airtableWriteWithAutoDrop(tableName, payload, recordId = null, retries = 2) {
-  if (!payload || Object.keys(payload).length === 0) return { success: false, writtenFields: {}, record: null };
+  if (!payload || Object.keys(payload).length === 0) {
+    return { success: false, writtenFields: {}, droppedFields: [], record: null };
+  }
   let resolvedTable = tableName;
   if (tableName === 'Sites') resolvedTable = airtableSchemaCache.sitesTable;
   else if (tableName === 'Reports 2') resolvedTable = airtableSchemaCache.reportsTable;
@@ -825,19 +828,42 @@ async function airtableWriteWithAutoDrop(tableName, payload, recordId = null, re
     : `${CONFIG.airtable.endpoint}/${CONFIG.airtable.baseId}/${encodeURIComponent(resolvedTable)}`;
   const method = recordId ? 'PATCH' : 'POST';
   let currentPayload = { fields: { ...payload }, typecast: true };
+  const droppedFields = [];
+  const targetLabel = recordId ? `${resolvedTable}:${recordId}` : `${resolvedTable}:NEW`;
 
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      if (Object.keys(currentPayload.fields).length === 0) return { success: false, writtenFields: {}, record: null };
+      if (Object.keys(currentPayload.fields).length === 0) {
+        console.warn(`[Airtable Auto-Healer] [${new Date().toISOString()}] All fields dropped on ${targetLabel}; skipping empty write.`);
+        return { success: false, writtenFields: {}, droppedFields, record: null };
+      }
       const res = await airtablePacedFetch(url, {
         method,
         headers: { 'Authorization': `Bearer ${CONFIG.airtable.apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(currentPayload)
       }, 2);
       if (res && res.ok) {
-        const data = await res.json();
+        let data = await res.json();
+        if (droppedFields.length > 0) {
+          schemaDriftEventCount += droppedFields.length;
+          const driftStamp = `[SCHEMA_DRIFT ${new Date().toISOString()}] Dropped on ${targetLabel}: ${droppedFields.join(', ')}`;
+          console.warn(driftStamp);
+
+          if (recordId && typeof currentPayload.fields['Last Note'] === 'string' && !currentPayload.fields['Last Note'].includes('[SCHEMA_DRIFT')) {
+            const noteWithDrift = `${driftStamp}\n${currentPayload.fields['Last Note']}`;
+            const noteRes = await airtablePacedFetch(url, {
+              method: 'PATCH',
+              headers: { 'Authorization': `Bearer ${CONFIG.airtable.apiKey}`, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ fields: { 'Last Note': noteWithDrift }, typecast: true })
+            }, 1);
+            if (noteRes && noteRes.ok) {
+              data = await noteRes.json();
+              currentPayload.fields['Last Note'] = noteWithDrift;
+            }
+          }
+        }
         if (metrics && metrics.incrementMetric) metrics.incrementMetric('database_mutations');
-        return { success: true, writtenFields: currentPayload.fields, record: data };
+        return { success: true, writtenFields: currentPayload.fields, droppedFields, record: data };
       }
       const errorData = res ? await res.json().catch(() => ({})) : {};
       const errorMsg = errorData?.error?.message || '';
@@ -845,7 +871,8 @@ async function airtableWriteWithAutoDrop(tableName, payload, recordId = null, re
         const match = errorMsg.match(/(?:field\s*name|field)\s*[:]?\s*["'\\]+([^"'\\]+)["'\\]+/i) || errorMsg.match(/["'\\]+([^"'\\]+)["'\\]+\s*does not exist/i);
         if (match && match[1]) {
           const badField = match[1];
-          console.warn(`[Airtable Auto-Healer] Dropping invalid schema field: "${badField}" from ${tableName}`);
+          droppedFields.push(`${badField}(field)`);
+          console.warn(`[Airtable Auto-Healer] [${new Date().toISOString()}] Dropping invalid schema field "${badField}" on ${targetLabel}: ${errorMsg.slice(0, 140)}`);
           delete currentPayload.fields[badField];
           continue;
         }
@@ -854,7 +881,8 @@ async function airtableWriteWithAutoDrop(tableName, payload, recordId = null, re
           const badOption = optMatch[1];
           const offendingKey = Object.keys(currentPayload.fields).find(k => String(currentPayload.fields[k]) === badOption);
           if (offendingKey) {
-            console.warn(`[Airtable Auto-Healer] Dropping invalid select option "${badOption}" on field "${offendingKey}" from ${tableName}`);
+            droppedFields.push(`${offendingKey}="${badOption}"(option)`);
+            console.warn(`[Airtable Auto-Healer] [${new Date().toISOString()}] Dropping invalid select option "${badOption}" on "${offendingKey}" (${targetLabel})`);
             delete currentPayload.fields[offendingKey];
             continue;
           }
@@ -862,11 +890,11 @@ async function airtableWriteWithAutoDrop(tableName, payload, recordId = null, re
       }
       throw new Error(`HTTP ${res ? res.status : 'NET'}: ${errorMsg}`);
     } catch (err) {
-      console.error(`[Airtable Write Error] ${tableName}:`, err.message);
-      if (attempt === retries) return { success: false, writtenFields: {}, record: null };
+      console.error(`[Airtable Write Error] [${new Date().toISOString()}] ${targetLabel}:`, err.message);
+      if (attempt === retries) return { success: false, writtenFields: {}, droppedFields, record: null };
     }
   }
-  return { success: false, writtenFields: {}, record: null };
+  return { success: false, writtenFields: {}, droppedFields, record: null };
 }
 
 // Expose core helpers on CONFIG for whatsapp.js, finance.js, & inventory.js without circular require('./server')
@@ -1110,7 +1138,6 @@ function buildForensicLedgerPayloads({
 }
 
 CONFIG.buildForensicLedgerPayloads = buildForensicLedgerPayloads;
-
 function createForensicAirtableWriter(baseWriteFn, batchContext) {
   return async function forensicAirtableWriter(tableName, payload, recordId = null, retries = 2) {
     if (!payload || typeof payload !== 'object') {
@@ -1425,6 +1452,8 @@ async function completeSiteBindingFlow(selectedSite, worker, callerIdentity, dis
         weatherStr = '';
       } else if (!weatherCheck.safe) {
         weatherStr = `⚠️ *WEATHER HOLD*\n${weatherCheck.warnings.join('\n')}`;
+      } else if (weatherCheck.fallbackUsed) {
+        weatherStr = weatherCheck.warnings.join('\n');
       } else if (weatherCheck.telemetry) {
         weatherStr = `🟢 *Conditions Clear:* Wind (${weatherCheck.telemetry.wind_gusts_10m} mph), Temp (${weatherCheck.telemetry.temperature_2m}°C).`;
       }
@@ -1491,6 +1520,8 @@ async function handleRemoteSiteCheckIn(rawSiteQuery, allSites, lookupMaps, worke
         weatherStr = '';
       } else if (!weatherCheck.safe) {
         weatherStr = `⚠️ *WEATHER HOLD*\n${weatherCheck.warnings.join('\n')}`;
+      } else if (weatherCheck.fallbackUsed) {
+        weatherStr = weatherCheck.warnings.join('\n');
       } else if (weatherCheck.telemetry) {
         weatherStr = `🟢 *Conditions Clear:* Wind (${weatherCheck.telemetry.wind_gusts_10m} mph), Temp (${weatherCheck.telemetry.temperature_2m}°C).`;
       }
@@ -1523,11 +1554,26 @@ async function handleRemoteSiteCheckIn(rawSiteQuery, allSites, lookupMaps, worke
   await replayPendingUnboundMediaBatch(speakerPhone, matchedSite, dispatchTarget);
 }
 
-function recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget) {
+async function recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget) {
   let boundId = whatsapp.getUserBoundSiteId
     ? (whatsapp.getUserBoundSiteId(dispatchTarget) || whatsapp.getUserBoundSiteId(speakerPhone))
     : null;
 
+  // 1. Durable Supabase recovery (survives Render container restarts)
+  if (!boundId && whatsapp && typeof whatsapp.recoverDurableWorkerBinding === 'function') {
+    try {
+      const durableId = await whatsapp.recoverDurableWorkerBinding(CONFIG, speakerPhone || dispatchTarget);
+      if (durableId) {
+        boundId = durableId;
+        hydrateUserSiteMap(speakerPhone, boundId);
+        console.log(`[Session Recovery] Restored durable Supabase binding for ${callerIdentity?.name || speakerPhone} -> ${boundId}`);
+      }
+    } catch (err) {
+      console.warn('[Session Recovery] Durable Supabase binding lookup failed:', err.message);
+    }
+  }
+
+  // 2. Airtable Workers 'Current Site Bound' fallback
   if (!boundId && worker?.fields?.['Current Site Bound']) {
     const persisted = worker.fields['Current Site Bound'];
     const persistedId = Array.isArray(persisted) ? persisted[0] : persisted;
@@ -1537,6 +1583,7 @@ function recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speaker
     }
   }
 
+  // 3. Airtable Sites [SITE BOUND] Last Note fallback
   if (!boundId && Array.isArray(allSites) && callerIdentity?.name) {
     const escapedName = String(callerIdentity.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const checkInRegex = new RegExp(`\\[SITE BOUND\\]\\s*${escapedName}\\s+checked in`, 'i');
@@ -1620,7 +1667,6 @@ function enrichRecordFields(record, lookupMaps) {
   }
   return enriched;
 }
-
 function levenshteinDistance(a, b) {
   const s = String(a || '');
   const t = String(b || '');
@@ -1959,7 +2005,7 @@ async function fetchDadJoke() {
 
 async function evaluateWeatherTripwires(lat, lon, siteRecord = null) {
   if (siteRecord && whatsapp && typeof whatsapp.isIndoorSite === 'function' && whatsapp.isIndoorSite(siteRecord)) {
-    return { safe: true, telemetry: null, warnings: [], indoorBypass: true };
+    return { safe: true, telemetry: null, warnings: [], indoorBypass: true, fallbackUsed: false };
   }
 
   const controller = new AbortController();
@@ -1968,7 +2014,7 @@ async function evaluateWeatherTripwires(lat, lon, siteRecord = null) {
     const meteoUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,dew_point_2m,precipitation,weather_code,wind_gusts_10m&wind_speed_unit=mph`;
     const response = await fetch(meteoUrl, { signal: controller.signal });
     clearTimeout(timeoutId);
-    if (!response.ok) throw new Error('Open-Meteo Offline');
+    if (!response.ok) throw new Error(`Open-Meteo HTTP ${response.status}`);
     const data = await response.json();
     const current = data.current;
     const issues = [];
@@ -1977,10 +2023,17 @@ async function evaluateWeatherTripwires(lat, lon, siteRecord = null) {
     const dewPointDelta = current.temperature_2m - current.dew_point_2m;
     if (dewPointDelta < 3.0 && current.relative_humidity_2m > 85) issues.push(`🔴 CONDENSATION HOLD: Dew point delta is ${dewPointDelta.toFixed(1)}°C (Humidity: ${current.relative_humidity_2m}%). Substrate moisture will ruin turf adhesive bond.`);
     if (current.precipitation > 0 || (current.weather_code >= 51 && current.weather_code <= 99)) issues.push(`🌧️ RAIN HOLD: Active precipitation detected. Silica sand infill and adhesive operations suspended.`);
-    return { safe: issues.length === 0, telemetry: current, warnings: issues, indoorBypass: false };
+    return { safe: issues.length === 0, telemetry: current, warnings: issues, indoorBypass: false, fallbackUsed: false };
   } catch (error) {
     clearTimeout(timeoutId);
-    return { safe: true, warnings: ['⚠️ Meteorological telemetry offline. Proceed with visual caution.'], indoorBypass: false };
+    console.warn(`[Weather Fallback] [${new Date().toISOString()}] Open-Meteo unavailable (${error.message}); surfacing WEATHER_TELEMETRY_FALLBACK.`);
+    return {
+      safe: true,
+      telemetry: null,
+      warnings: ['⚠️ *WEATHER_TELEMETRY_FALLBACK:* Open-Meteo offline. Verify wind, temp, and moisture visually before adhesive/glass work.'],
+      indoorBypass: false,
+      fallbackUsed: true
+    };
   }
 }
 
@@ -2027,8 +2080,13 @@ async function evaluateVirtualSiteReadiness(config, siteNameStr, dispatchTarget)
     weatherStatus = `✅ Indoor Controlled Climate`;
   } else if (coords && coords.lat && coords.lon) {
     const weather = await evaluateWeatherTripwires(coords.lat, coords.lon, site);
-    weatherStatus = weather.safe ? `✅ Weather Clear` : `❌ Active Weather Holds`;
-    if (!weather.safe) confidenceScore -= 20;
+    if (weather.fallbackUsed) {
+      weatherStatus = `⚠️ Weather Telemetry Offline (Visual Check Required)`;
+      confidenceScore -= 10;
+    } else {
+      weatherStatus = weather.safe ? `✅ Weather Clear` : `❌ Active Weather Holds`;
+      if (!weather.safe) confidenceScore -= 20;
+    }
   } else {
     confidenceScore -= 10;
   }
@@ -2136,7 +2194,6 @@ function registerCriticalEmailSession(meta) {
 }
 
 CONFIG.registerCriticalEmailSession = registerCriticalEmailSession;
-
 function applyConversationalCcDirectives(textInput, session, allContacts = []) {
   if (!session || !textInput) return session;
   const raw = String(textInput).trim();
@@ -2820,7 +2877,6 @@ Return STRICTLY JSON:
     console.error('[External Subscriber Handler Error]:', err.message);
   }
 }
-
 function startFridayNewsletterCron() {
   const now = new Date();
   const estDateString = now.toLocaleString("en-US", { timeZone: "America/New_York" });
@@ -3223,7 +3279,6 @@ async function handleReturnablesPickupFlow(triage, rawText, allSites, activeBoun
     return await dM(dispatchTarget, `⚠️ Returnables update error: ${err.message}`);
   }
 }
-
 // Helper: Dispatch Executive Voice/Text Reply Back to External Client
 async function dispatchExecutiveClientReply(session, rawText, audioBuffer, mimeType, speakerPhone, dispatchTarget) {
   try {
@@ -3367,7 +3422,7 @@ app.post('/webhook', async (req, res) => {
       return;
     }
 
-    const sessionSiteId = recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget);
+    const sessionSiteId = await recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget);
     const lookupMaps = buildRecordLookupMaps(allSites, allWorkers, allContacts);
 
     if (sessionSiteId && allSites.length > 0) {
@@ -3769,7 +3824,6 @@ app.post('/webhook', async (req, res) => {
         return;
       }
     }
-
     // ------------------------------------------------------------------
     // ROUTE B: WHATSAPP LOCATION PIN CHECK-IN (SUPPORTS >3 MULTI-COURT VENUES)
     // ------------------------------------------------------------------
@@ -4197,7 +4251,7 @@ app.post('/webhook', async (req, res) => {
       }
 
       const registeredSiteNames = allSites.filter(s => !isExecutiveOrOperationalSite(s)).map(s => getSiteDisplayName(s)).filter(Boolean);
-      const boundSiteId = recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget);
+      const boundSiteId = await recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget);
       const activeBoundSite = boundSiteId ? allSites.find(s => s.id === boundSiteId) : site;
 
       console.log(`[Audio Ingress] Parsing spoken voice memo via Gemini 2.5 Pro->Flash from ${callerIdentity.name} (${speakerPhone}) in ${dispatchTarget}...`);
@@ -4409,7 +4463,6 @@ app.post('/webhook', async (req, res) => {
           }
           return;
         }
-
         if (spokenTriage.intent === 'AR_LOOKUP') {
           if (!hasFinanceAccess) {
             return await dM(dispatchTarget, `⚠️ Access Denied. Financial ledger queries are restricted to Admin or Finance roles.`);
@@ -4891,7 +4944,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
       }
 
       const registeredSiteNames = allSites.filter(s => !isExecutiveOrOperationalSite(s)).map(s => getSiteDisplayName(s)).filter(Boolean);
-      const boundSiteId = recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget);
+      const boundSiteId = await recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget);
       const boundSite = boundSiteId ? allSites.find(s => s.id === boundSiteId) : site;
 
       let triage = null;
@@ -4931,7 +4984,6 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         ) {
           return await handleReturnablesPickupFlow(triage, txt, allSites, boundSite, lookupMaps, callerIdentity, dispatchTarget, dM);
         }
-
         if (triage.intent === 'CREATE_MAINTENANCE_TICKET') {
           return await handleMaintenanceTicketCreation(CONFIG, triage, txt, allSites, boundSite, lookupMaps, callerIdentity, worker, speakerPhone, dispatchTarget, dM);
         }
@@ -5376,13 +5428,15 @@ app.post('/api/sync-oracle', async (req, res) => {
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'healthy',
-    version: '6.2.0',
+    version: '6.2.1',
     oracleDocsLoaded: getActiveOracleURIs().length,
     sitesCached: Array.isArray(memoryCache.sites) ? memoryCache.sites.length : 0,
     workersCached: Array.isArray(memoryCache.workers) ? memoryCache.workers.length : 0,
     sitesTableResolved: airtableSchemaCache.sitesTable,
     sitesPrimaryField: airtableSchemaCache.sitesPrimaryField,
-    reportsTableResolved: airtableSchemaCache.reportsTable
+    reportsTableResolved: airtableSchemaCache.reportsTable,
+    schemaDriftEventsSinceBoot: schemaDriftEventCount,
+    geminiProCircuitOpen: Date.now() < serverProCircuitOpenUntil
   });
 });
 
@@ -5428,7 +5482,7 @@ if (!globalThis.__TITAN_SERVER_INITIALIZED__) {
     : 'MISSING';
 
   console.log(`====================================================================`);
-  console.log(`🚀 TITAN OS V6.2.0 SINGLE-THREADED ORCHESTRATOR RUNNING`);
+  console.log(`🚀 TITAN OS V6.2.1 SINGLE-THREADED ORCHESTRATOR RUNNING`);
   console.log(`🔑 Airtable Auth: ${keyFingerprint} | Base: ${CONFIG.airtable.baseId}`);
   console.log(`====================================================================`);
 
