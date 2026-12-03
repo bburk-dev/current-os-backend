@@ -1,5 +1,5 @@
 /**
- * TITAN OS V6.3.0 — HEADLESS WHATSAPP ERP ORCHESTRATOR
+ * TITAN OS V6.3.1 — HEADLESS WHATSAPP ERP ORCHESTRATOR
  * Module: server.js
  * Purpose: Single-Threaded Atomic Boot (WEB_CONCURRENCY=1), Loud Module Boot Diagnostics,
  *          Native Meta Webhooks (v21.0), Credential Sanitization, Rate-Limited Airtable
@@ -7,6 +7,7 @@
  *          Breaker, Single & Batch WhatsApp Contact Card ('contacts') Subscriber Assignment
  *          to Single/Multi-Court Sites ('Subscribed Phones' + 'Contacts'), One-Tap Payroll
  *          Receipt Triage (100% Out-of-Pocket HST Pass-Through vs. Company Card -> QBO),
+ *          Early / Exception Subcontractor Court Payout Staging (Zero Access-Denied Wall),
  *          Autonomous Gate 2/5/7 BOM Depletion Trigger, Spoken Supply/Consumable Intake,
  *          Role-Scoped V1 Field + Fabrication Reports ('Executive Leadership'), Central
  *          Network & Partner Oversight ('iNOC Manager'), Weekly & Month-End Digests
@@ -1230,7 +1231,6 @@ function createForensicAirtableWriter(baseWriteFn, batchContext) {
             enrichedPayload['Completion %'] = Math.round(enrichedPayload['Completion %'] * 100);
           }
         } else if (gateStr) {
-          // Check if named milestone maps to BOM gate (Steel frame up / Glass installed / Turf installed)
           if (targetSite) {
             const lowerG = gateStr.toLowerCase();
             if (lowerG.includes('turf installed')) fireAutonomousGateBomTriggers(targetSite, 7);
@@ -1710,7 +1710,6 @@ function resolveMultipleSitesForSubscriberAssignment(allSites = [], instructionT
   const lowerRaw = raw.toLowerCase();
   const matchedById = new Map();
 
-  // 1. Direct exact substring check against all customer site display names
   for (const s of allSites) {
     if (isExecutiveOrOperationalSite(s)) continue;
     const sName = getSiteDisplayName(s);
@@ -1719,7 +1718,6 @@ function resolveMultipleSitesForSubscriberAssignment(allSites = [], instructionT
     }
   }
 
-  // 2. Range expansion ("Fairgrounds Yorkdale Court 1 to 6", "Fairgrounds Yorkdale Court 1 through Court 6")
   const rangeRx = /([a-z0-9\s\-_']+?\bcourt)\s*(\d{1,2})\s*(?:to|through|thru|-|–)\s*(?:court\s*)?(\d{1,2})/gi;
   let rm;
   while ((rm = rangeRx.exec(raw)) !== null) {
@@ -1735,7 +1733,6 @@ function resolveMultipleSitesForSubscriberAssignment(allSites = [], instructionT
     }
   }
 
-  // 3. Clause-by-clause fallback (handles "Fairgrounds Yorkdale Court 1, Court 2, Court 3" or "TrounceCorp 1")
   const clauses = raw
     .split(/[\n,;]+|\band\b/i)
     .map(c => c.replace(/\b(please|assign|add|set|these|those|subscribers?|subscriber|as|a|to|the|for|site|sites)\b/gi, ' ').replace(/\s+/g, ' ').trim())
@@ -1850,7 +1847,6 @@ async function handleContactCardSubscriberFlow({
       return { handled: false };
     }
 
-    // Contact card(s) arrived without text/voice instruction yet — hold in RAM for follow-up voice/text note
     if (!cleanInstr) {
       const preview = staged
         .map(c => `• *${c.fullName}*${c.phoneE164 ? ` (+${c.phoneE164})` : ' _(no phone on card)_'}`)
@@ -1870,11 +1866,9 @@ async function handleContactCardSubscriberFlow({
       return { handled: true, cancelled: true };
     }
 
-    // Match one or multiple target sites from the spoken or typed follow-up
     const matchedSites = resolveMultipleSitesForSubscriberAssignment(allSites, cleanInstr, lookupMaps);
     if (matchedSites.length === 0) {
       if (!hasSubscriberIntent && !incomingCards.length) {
-        // Unrelated message while a card happens to be in buffer — let normal router handle it
         return { handled: false };
       }
       await whatsapp.sendWhatsAppMessage(
@@ -1900,7 +1894,6 @@ async function handleContactCardSubscriberFlow({
     const updatedSiteNames = [];
     const matchedSiteIds = matchedSites.map(s => s.id);
 
-    // 1. Update 'Subscribed Phones' on every matched Sites record (preserves existing numbers!)
     for (const targetSite of matchedSites) {
       const sName = getSiteDisplayName(targetSite);
       const existingSubscribed = targetSite.fields?.['Subscribed Phones'] || '';
@@ -1919,7 +1912,6 @@ async function handleContactCardSubscriberFlow({
       }
     }
 
-    // 2. Additive upsert/create into Contacts table via schema-safe airtableWriteWithAutoDrop
     for (const card of validPhoneCards) {
       const contactPayload = {
         'Full Name': card.fullName,
@@ -2111,7 +2103,6 @@ async function handleRoleScopedReportRequest(config, rawQuery, callerIdentity, i
   const isInoc = isExec || roles.some(r => r.includes('inoc') || r.includes('supervisor'));
   const isBookkeeping = isMasterAdmin || roles.some(r => r.includes('bookkeep') || r.includes('payroll') || r.includes('finance'));
 
-  // 1. Bookkeeping Digests (Vanessa / Bob)
   if (/\b(bookkeep|month[-\s]*end\s+inventory|weekly\s+payout\s+digest|vanessa)\b/i.test(q) || q === '/bookkeeping' || q === '/month-end') {
     if (!isBookkeeping) {
       return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, `🔒 Bookkeeping digests require the *Bookkeeping* or *Payroll* role pill.`);
@@ -2126,7 +2117,6 @@ async function handleRoleScopedReportRequest(config, rawQuery, callerIdentity, i
     }
   }
 
-  // 2. iNOC Manager Central Brief (Morris / Bob)
   if (/\b(inoc|noc\s+brief|network\s+brief|central\s+ops)\b/i.test(q) || q === '/inoc') {
     if (!isInoc) {
       return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, `🔒 iNOC network briefs require the *iNOC Manager*, *Supervisor*, or *Executive Leadership* pill.`);
@@ -2135,7 +2125,6 @@ async function handleRoleScopedReportRequest(config, rawQuery, callerIdentity, i
     return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, brief);
   }
 
-  // 3. Executive V1 Reports: Field, Fabrication, or Both (Bob / Rob)
   if (!isExec && !isInoc) {
     return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, `🔒 Executive Field & Fabrication reports require the *Executive Leadership* role pill.`);
   }
@@ -2153,7 +2142,6 @@ async function handleRoleScopedReportRequest(config, rawQuery, callerIdentity, i
     return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, fieldCard);
   }
 
-  // Default "/report" or "executive report": Send V1 Field Report followed immediately by V1 Fabrication & BPC Backlog Report
   const fieldCard = await buildV1FieldOperationsReport(config);
   await whatsapp.sendWhatsAppMessage(config, dispatchTarget, fieldCard);
 
@@ -2357,7 +2345,6 @@ function findMatchingSite(allSites, queryText, fallbackBoundSite = null, lookupM
       }
     }
 
-    // Bonus when court index matches explicitly (e.g., "Fairgrounds Yorkdale Court 3" vs "Court 1")
     const qCourtIdx = qClean.match(/\bcourt\s*(\d{1,2})\b/i) || qClean.match(/\b(\d{1,2})$/);
     const sCourtIdx = primaryDisplayName.match(/\bcourt\s*(\d{1,2})\b/i) || primaryDisplayName.match(/\b(\d{1,2})$/);
     if (qCourtIdx && sCourtIdx) {
@@ -3496,7 +3483,6 @@ function startFridayNewsletterCron() {
 }
 
 function startMonthEndBookkeepingInventoryCron() {
-  // Checks every 6 hours whether today in America/Toronto is the final calendar day of the month after 5:00 PM EST
   setInterval(async () => {
     try {
       const torontoNowStr = new Date().toLocaleString('en-US', { timeZone: 'America/Toronto' });
@@ -3641,7 +3627,7 @@ Only report categories with actual evidence. Be concise. No preamble.`;
 }
 
 // ====================================================================
-// 4A. PRE-WEBHOOK OPERATIONAL HELPERS (WEEKLY HOURS, MAINT, RETURNABLES)
+// 4A. PRE-WEBHOOK OPERATIONAL HELPERS (HOURS, EARLY PAYOUTS, MAINT, RETURNABLES)
 // ====================================================================
 
 const app = express();
@@ -3744,6 +3730,150 @@ async function handleWeeklyHoursSubmission(config, worker, callerIdentity, repor
   } catch (err) {
     console.error('[Weekly Hours Handler Error]:', err.message);
     return await dM(dispatchTarget, `⚠️ Error logging weekly hours: ${err.message}`);
+  }
+}
+
+// V6.3.1: Conversational Early / Exception Court Install Payout Request (Never blocked by Finance RBAC)
+function extractEarlyCourtPayoutRequest(rawText) {
+  const s = String(rawText || '').trim();
+  if (!s) return null;
+
+  const mentionsPayOrPayout = /\b(pay\s+me|early\s+payout|payout|court\s+install|install\s+payout|flat\s+rate|pay\s+for\s+(?:one|two|three|1|2|3)?\s*court)\b/i.test(s);
+  const mentionsCourtOrSite = /\b(court|site|trounce|panoramic|turf|install)\b/i.test(s);
+  if (!mentionsPayOrPayout || !mentionsCourtOrSite) return null;
+
+  const forSiteMatch = s.match(/\b(?:for|on|at)\s+([a-z0-9][a-z0-9\s\-_']{2,45}?)(?:\s*[-–—|,.]|\s+bob\b|\s+early\b|\s+approved\b|$)/i);
+  const courtMatch = s.match(/\b([a-z0-9][a-z0-9\s\-_']*?\bcourt(?:\s+\d{1,2})?)\b/i);
+  const siteHint = (forSiteMatch && forSiteMatch[1] ? forSiteMatch[1].trim() : null) ||
+                   (courtMatch && courtMatch[1] ? courtMatch[1].trim() : null);
+
+  const numMatch = s.match(/\b(one|two|three|four|1|2|3|4)\s+(?:court|courts)\b/i);
+  const wordToNum = { one: 1, two: 2, three: 3, four: 4 };
+  const courtsCount = numMatch
+    ? (wordToNum[numMatch[1].toLowerCase()] || parseInt(numMatch[1], 10) || 1)
+    : 1;
+
+  const isEarlyApproved = /\bearly\b|\bbob\s+approved\b|\bapproved\s+early\b|\bnot\s+finished\b/i.test(s);
+
+  return {
+    siteHint,
+    courtsCount,
+    isEarlyApproved,
+    rawMessage: s
+  };
+}
+
+async function handleEarlyCourtPayoutRequest(config, worker, callerIdentity, payoutReq, allSites, lookupMaps, dispatchTarget, dM, dB) {
+  try {
+    if (!worker || !worker.fields) {
+      return await dM(dispatchTarget, `⚠️ Your phone number is not linked to an active Worker profile in Airtable yet.`);
+    }
+
+    const f = worker.fields;
+    const workerName = String(f['Full Name'] || callerIdentity?.name || 'Installer').trim();
+    const vendorName = String(f['QBO Vendor Name'] || workerName).trim();
+    const payTier = String(f['Pay Tier'] || '').trim();
+    const rawHst = f['HST Number'] || null;
+
+    let flatRate = parseFloat(String(f['Flat Court Rate'] ?? '').replace(/[^0-9.-]/g, ''));
+    if (!Number.isFinite(flatRate) || flatRate <= 0) {
+      if (payTier === 'Senior') flatRate = 2000;
+      else if (payTier === 'Mid') flatRate = 1500;
+      else if (payTier === 'Junior') flatRate = 1200;
+      else flatRate = 0;
+    }
+
+    const matchedSite = payoutReq.siteHint
+      ? findMatchingSite(allSites, payoutReq.siteHint, null, lookupMaps)
+      : null;
+    const siteLabel = matchedSite
+      ? getSiteDisplayName(matchedSite)
+      : (payoutReq.siteHint || 'Requested Court');
+
+    const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+    const courtsQty = Math.max(1, Number(payoutReq.courtsCount || 1));
+    const laborSubtotal = Number((flatRate * courtsQty).toFixed(2));
+    const tax = finance && typeof finance.computeSubcontractorTaxBreakdown === 'function'
+      ? finance.computeSubcontractorTaxBreakdown(laborSubtotal, rawHst, 0)
+      : { subtotal: laborSubtotal, hstNumber: rawHst || null, hasHst: Boolean(rawHst), hstAmount: 0, totalAmount: laborSubtotal };
+
+    // 1. Log audit entry to Daily Assignments so early payout history is visible on the ledger
+    try {
+      const daPayload = {
+        'Date': todayIso,
+        'Assignment Type': 'Service',
+        'Task Category': 'Payroll / Early Payout',
+        'Status': 'Open',
+        'Priority': 'High',
+        'Worker': [worker.id],
+        'Notes': `[EARLY COURT PAYOUT REQUEST] ${workerName} (${vendorName}) requested ${courtsQty}x court install for "${siteLabel}" (Early/Exception: ${payoutReq.isEarlyApproved ? 'Yes' : 'Unspecified'} | Subtotal: $${tax.subtotal.toFixed(2)} | Total w/ HST: $${tax.totalAmount.toFixed(2)}). Raw: "${payoutReq.rawMessage.slice(0, 200)}"`
+      };
+      if (matchedSite?.id) daPayload['Sites'] = [matchedSite.id];
+      await airtableWriteWithAutoDrop('Daily Assignments', daPayload);
+    } catch (daErr) {
+      console.warn('[Early Payout Ledger Log Warning]:', daErr.message);
+    }
+
+    // 2. Acknowledge installer cleanly in WhatsApp
+    await dM(
+      dispatchTarget,
+      `✅ *Early Payout Request Sent to Payroll*\nGot it, ${workerName} — I've logged your request for *${courtsQty} court install* on *${siteLabel}* and sent it to Payroll for approval.`
+    );
+
+    // 3. Route directly to Payroll pill holder(s) (Bob) with one-tap QBO Bill approval
+    const approvers = (finance && typeof finance.resolvePayrollApproverPhones === 'function')
+      ? await finance.resolvePayrollApproverPhones(config)
+      : [config.meta.targetVerifiedPhone];
+
+    if (flatRate <= 0) {
+      for (const phone of approvers) {
+        await dM(
+          phone,
+          `💸 *EARLY COURT PAYOUT REQUEST (PAYROLL)*\n👤 *Worker:* ${workerName} (_${vendorName}_)\n🏟️ *Site:* ${siteLabel} (${courtsQty} court)\n💬 *Message:* "${payoutReq.rawMessage}"\n⚠️ No \`Flat Court Rate\` found on Worker record.`
+        );
+      }
+      return;
+    }
+
+    const effectiveSite = matchedSite || {
+      id: `early_${Date.now()}`,
+      fields: { 'Site Name': siteLabel }
+    };
+
+    const pinMapForSite = {};
+    if (worker?.id) {
+      pinMapForSite[worker.id] = ['early-1', 'early-2', 'early-3'];
+    }
+
+    if (finance && typeof finance.stageInstallerCourtPayouts === 'function') {
+      await finance.stageInstallerCourtPayouts(config, {
+        site: effectiveSite,
+        leadWorker: worker,
+        allWorkers: [worker],
+        sitePinDaysByWorkerId: pinMapForSite,
+        isTurfReplacement: false,
+        executivePhone: config.meta.targetVerifiedPhone,
+        sendWhatsAppMessage: dM,
+        sendWhatsAppButtons: (cfg, target, body, btns) => whatsapp.sendWhatsAppButtons(cfg || config, target, body, btns)
+      });
+    } else {
+      for (const phone of approvers) {
+        await dM(
+          phone,
+          `💸 *EARLY COURT PAYOUT REQUEST (PAYROLL)*\n` +
+          `──────────────────────────────\n` +
+          `👤 *Worker:* ${workerName} (_${vendorName}_)\n` +
+          `🏟️ *Site:* ${siteLabel} (${courtsQty} court install)\n` +
+          `💵 *Subtotal:* $${tax.subtotal.toFixed(2)} CAD\n` +
+          `${tax.hasHst ? `🍁 *HST (13% | ${tax.hstNumber}):* $${tax.hstAmount.toFixed(2)} CAD\n` : ''}` +
+          `💰 *Total:* *$${tax.totalAmount.toFixed(2)} CAD*\n` +
+          `💬 *Raw Note:* "${payoutReq.rawMessage}"`
+        );
+      }
+    }
+  } catch (err) {
+    console.error('[handleEarlyCourtPayoutRequest Error]:', err.message);
+    return await dM(dispatchTarget, `⚠️ Could not stage early payout request: ${err.message}`);
   }
 }
 
@@ -5003,7 +5133,6 @@ app.post('/webhook', async (req, res) => {
         const transcript = spokenTriage.transcript_en || '';
         const transcriptLower = transcript.toLowerCase();
 
-        // V6.3.0 Staged Contact Card Voice Follow-Up ("Please assign Cliff as a subscriber to TrounceCorp 1" / "Fairgrounds Yorkdale Court 1 to 6")
         if (pendingContactCardBatches.has(speakerPhone) && transcript) {
           const contactOutcome = await handleContactCardSubscriberFlow({
             waMessage: null,
@@ -5018,7 +5147,6 @@ app.post('/webhook', async (req, res) => {
           if (contactOutcome?.handled) return;
         }
 
-        // Pending Multi-Court Voice Disambiguation Interceptor ("Court 3", "Number 3")
         if (pendingCourtSelections.has(speakerPhone)) {
           const pendingSel = pendingCourtSelections.get(speakerPhone);
           if (Date.now() - pendingSel.timestamp <= MULTI_COURT_SELECT_TTL_MS && whatsapp.resolveCourtSelection) {
@@ -5053,12 +5181,10 @@ app.post('/webhook', async (req, res) => {
           }
         }
 
-        // V6.3.0 Spoken Executive / iNOC / Bookkeeping V1 Report Requests
         if (/\b(field\s+report|fab(?:rication)?\s+report|backlog\s+report|executive\s+report|v1\s+report|inoc\s+(?:report|brief|status)|bookkeep(?:ing)?\s+(?:digest|summary|report)|month[-\s]*end\s+inventory)\b/i.test(transcriptLower)) {
           return await handleRoleScopedReportRequest(CONFIG, transcript, callerIdentity, isMasterAdmin, dispatchTarget);
         }
 
-        // V6.3.0 Spoken Shop / Field Consumable & Tool Requests ("Need grinding discs and metal tabs", "Low on blades / gas")
         if (
           inventory?.handleSpokenSupplyRequest &&
           /\b(need\s+more|low\s+on|out\s+of|running\s+low|we\s+need)\b/i.test(transcriptLower) &&
@@ -5068,7 +5194,22 @@ app.post('/webhook', async (req, res) => {
           return await inventory.handleSpokenSupplyRequest(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
         }
 
-        // Spoken Weekly Hours -> QBO Supplier Bill Approval ("52 this week", "Total hours 56")
+        // V6.3.1 Early / Exception Court Install Payout Request (Voice) — routes to Payroll (Bob), never blocked
+        const spokenEarlyPayoutReq = extractEarlyCourtPayoutRequest(transcript);
+        if (spokenEarlyPayoutReq && !hasFinanceAccess) {
+          return await handleEarlyCourtPayoutRequest(
+            CONFIG,
+            worker,
+            callerIdentity,
+            spokenEarlyPayoutReq,
+            allSites,
+            lookupMaps,
+            dispatchTarget,
+            dM,
+            dB
+          );
+        }
+
         const extractedSpokenHours = spokenTriage.reported_hours ?? spokenTriage.structured_payload?.reported_hours ?? extractDeterministicWeeklyHours(transcript);
         if (spokenTriage.intent === 'WEEKLY_HOURS_LOG' || (extractedSpokenHours !== null && spokenTriage.intent === 'UNKNOWN')) {
           return await handleWeeklyHoursSubmission(CONFIG, worker, callerIdentity, extractedSpokenHours, transcript, dispatchTarget, dM, dB);
@@ -5420,7 +5561,6 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
 
       console.log(`[Text Engine] Parsing payload: "${txt}" from ${dispatchTarget} (Caller: ${callerIdentity.name}, Roles: [${userRoles.join(', ')}])`);
 
-      // V6.3.0 Staged Contact Card Text Follow-Up ("Please assign Cliff as a subscriber to TrounceCorp 1" / "Fairgrounds Yorkdale Court 1, 2, 3...")
       if (!interactiveButtonId && pendingContactCardBatches.has(speakerPhone)) {
         const contactOutcome = await handleContactCardSubscriberFlow({
           waMessage: null,
@@ -5460,7 +5600,6 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         }
       }
 
-      // Manual text fallback for receipt triage commands if buttons unavailable
       if (/^rcpt_(?:accept|company)_/i.test(txt)) {
         if (!hasPayrollAccess) {
           return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🔒 Receipt triage requires the *Payroll* role pill.`);
@@ -5493,7 +5632,6 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         }
       }
 
-      // Role-Scoped V1 Reports & Digests (/report, /field, /fab, /inoc, /bookkeeping, /month-end, or conversational)
       if (
         /^\/(?:report|reports|field|fab|fabrication|inoc|bookkeeping|month-end)\b/i.test(lTxt) ||
         /\b(field\s+report|fab(?:rication)?\s+report|backlog\s+report|executive\s+report|v1\s+report|inoc\s+(?:report|brief|status)|bookkeep(?:ing)?\s+(?:digest|summary|report)|month[-\s]*end\s+inventory)\b/i.test(lTxt)
@@ -5600,7 +5738,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
       }
 
       if (lTxt === '/help' || lTxt === 'help' || lTxt === '?') {
-        const helpMenu = `🛠️ *TITAN OS V6.3.0 | COMMAND CENTER*\n` +
+        const helpMenu = `🛠️ *TITAN OS V6.3.1 | COMMAND CENTER*\n` +
                          `━━━━━━━━━━━━━━━━━━━━\n` +
                          `*👷 Field, Shop & Weekly Receipts*\n` +
                          `• Drop a 📍 Pin to check in; snap receipt photos for weekly payout.\n` +
@@ -5617,6 +5755,24 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
                          `• \`/inventory\`, \`/equipment\`, \`/returnables\`, \`/docs\`, \`/readiness [Site]\`\n` +
                          `• "What is my 30+ AR?" | "Create an estimate for [Client]..."`;
         return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, helpMenu);
+      }
+
+      // V6.3.1 Early / Exception Court Install Payout Request (Text Fast-Path) — routes to Payroll (Bob), never blocked
+      const textEarlyPayoutReq = extractEarlyCourtPayoutRequest(txt);
+      if (textEarlyPayoutReq && !hasFinanceAccess && !txt.startsWith('/')) {
+        const dM = (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m);
+        const dB = (t, m, b) => whatsapp.sendWhatsAppButtons(CONFIG, t, m, b);
+        return await handleEarlyCourtPayoutRequest(
+          CONFIG,
+          worker,
+          callerIdentity,
+          textEarlyPayoutReq,
+          allSites,
+          lookupMaps,
+          dispatchTarget,
+          dM,
+          dB
+        );
       }
 
       // Deterministic Weekly Hours Fast-Path ("52 this week", "Evening total hours 56")
@@ -6216,7 +6372,7 @@ app.post('/api/sync-oracle', async (req, res) => {
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'healthy',
-    version: '6.3.0',
+    version: '6.3.1',
     oracleDocsLoaded: getActiveOracleURIs().length,
     sitesCached: Array.isArray(memoryCache.sites) ? memoryCache.sites.length : 0,
     workersCached: Array.isArray(memoryCache.workers) ? memoryCache.workers.length : 0,
@@ -6273,7 +6429,7 @@ if (!globalThis.__TITAN_SERVER_INITIALIZED__) {
     : 'MISSING';
 
   console.log(`====================================================================`);
-  console.log(`🚀 TITAN OS V6.3.0 SINGLE-THREADED ORCHESTRATOR RUNNING`);
+  console.log(`🚀 TITAN OS V6.3.1 SINGLE-THREADED ORCHESTRATOR RUNNING`);
   console.log(`🔑 Airtable Auth: ${keyFingerprint} | Base: ${CONFIG.airtable.baseId}`);
   console.log(`====================================================================`);
 
