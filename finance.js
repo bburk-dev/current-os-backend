@@ -1,5 +1,5 @@
 /**
- * TITAN OS V6.3.0 — HEADLESS FINANCE, PAYROLL-PILL RBAC, OUT-OF-POCKET HST RECEIPT
+ * TITAN OS V6.3.1 — HEADLESS FINANCE, PAYROLL-PILL RBAC, OUT-OF-POCKET HST RECEIPT
  * PASS-THROUGH VS. COMPANY CARD QBO ROUTING, BOOKKEEPING DIGEST, QBO INVENTORY SYNC & PDF VOUCHERS
  * Module: finance.js
  * Purpose: Intuit OAuth2 & Supabase Vault Sync (28s AbortController Guard for 45s QBO Limit),
@@ -421,7 +421,7 @@ function buildSubcontractorVoucherPdfBuffer({
   } else {
     hLine(328, 552, summaryTopY - 50, 0.6, 0.72, 0.84, 0.76);
     txt(330, summaryTopY - 70, 'F2', 11, 0.06, 0.38, 0.18, 'TOTAL APPROVED:');
-    txt(448, summaryTopY - 70, 'F2', 11.5, 0.06, 0.38, formattedTotal);
+    txt(448, summaryTopY - 70, 'F2', 11.5, 0.06, 0.38, 0.18, formattedTotal);
   }
 
   const noteBoxY = 124;
@@ -437,7 +437,7 @@ function buildSubcontractorVoucherPdfBuffer({
   txt(60, noteBoxY + 8, 'F1', 8.5, 0.30, 0.35, 0.43, `4. Synchronized with QuickBooks Online AP (Bill #${docNumber || billId} / Txn ID ${billId}).`);
 
   hLine(48, 564, 88, 0.5, 0.82, 0.85, 0.90);
-  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS V6.3.0 on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
+  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS V6.3.1 on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
   txt(412, 72, 'F1', 8, 0.48, 0.53, 0.60, 'Bounce Padel Courts Ltd. - Confidential');
 
   const contentStream = ops.join('\n');
