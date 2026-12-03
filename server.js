@@ -1,39 +1,20 @@
 /**
- * TITAN OS V6.1.9 — HEADLESS ERP ORCHESTRATOR
+ * TITAN OS V6.2.0 — HEADLESS ERP ORCHESTRATOR
  * Module: server.js
- * Purpose: Single-Threaded Atomic Boot, Native Meta Webhooks, Credential
- *          Sanitization, Rate-Limited Airtable Pacer & Linked-Record Resolver,
- *          Adaptive 10-Min Pro->Flash 503/Timeout Circuit Breaker, Thread-Aware
- *          Executive Email Copilot (Multi-Sender Thread Vault, Reply-Sender vs.
- *          Reply-All CC Routing, Contact-Name CC Lookup, RFC-2822 Gmail Thread
- *          Continuity, Zero-Dictation Suggested Draft Dispatch, Screenshot CC
- *          Extraction, & 10-Min Post-Draft Conversational Lock), Multimodal
- *          Two-Way Client Joy Cannon Concierge (Text, Voice Note Transcription
- *          & Photo Inspection + Supabase Archival, Scoped Subscriber Q&A,
- *          Autonomous Idempotent Client Service Request -> Daily Assignments
- *          Ticket Creation, Digital Twin Logging, & One-Tap Executive Relay),
- *          Canonical 9-Gate Named Milestones (with Passive Gate 5 Silicone &
- *          Conditional Gate 6 Lights Y/N Logic), Maintenance Service Mode
- *          Guard, Context-Aware Zero-Swarm Maintenance Ticket Creation
- *          (Idempotent Update + On-Site Auto-Start + Explicit Site Override +
- *          Scheduled Date Resolution), Autonomous Returnables Engine (A-Frames
- *          & Steel Crates Tracker + Pickup), Executive/Supervisor Remote
- *          Check-In Override (/checkin), Multi-Court >3 Venue Disambiguation
- *          (Court X 1-10 & T10 Support), Hardened Audio/Text NLP Try-Catch
- *          Isolation & 20s Audio Download Timeout, Fixed 3-Arg Inventory
- *          Transport + Direct /inventory, /equipment & /returnables Slash
- *          Commands, Model-Type Indoor Weather Guard, Schema-Exact Reports 2
- *          & Sites Sync, Universal Multilingual->English Forensic Pipeline
- *          (Swahili/Punjabi/Hindi/ES), Large Video Gemini File API Ingestion
- *          (>12MB), Retroactive "Be Water" Media Binding Buffer, QBO Finance
- *          Copilot, Atomic Message Deduplication, Voice Estimates, Full-Ledger
- *          Analytics, Court Configuration Inspector, IoT Telemetry, RBAC
- *          Bouncer, Zero-UI Site Provisioning, Virtual Readiness, Delegated
- *          Gmail Diagnostic & 2-Min Poller, and Field & Shop Swarm Dispatch.
+ * Purpose: Single-Threaded Atomic Boot, Loud Module Boot Diagnostics, Native Meta
+ *          Webhooks, Credential Sanitization, Rate-Limited Airtable Pacer & Linked-
+ *          Record Resolver, Adaptive 10-Min Pro->Flash 503/Timeout Circuit Breaker,
+ *          Thread-Aware Executive Email Copilot, Multimodal Two-Way Client Concierge,
+ *          Canonical 9-Gate Named Milestones, Maintenance Service Mode Guard,
+ *          Voice & Text Multi-Court >3 Venue Disambiguation ("Court 3", "T10 Court 3"),
+ *          Subcontractor Flat-Rate & Natural Weekly Hours ("52 this week") -> One-Tap
+ *          QBO Supplier Bill Approval Engine, Autonomous Returnables Engine,
+ *          Retroactive "Be Water" Media Binding Buffer, Large Video Gemini File API
+ *          Ingestion (>12MB), Delegated Gmail Diagnostic & 2-Min Poller, and Swarm Dispatch.
  */
 
 // ====================================================================
-// 0. GLOBAL POLYFILLS & ENVIRONMENT SANITIZATION
+// 0. GLOBAL POLYFILLS, ENVIRONMENT SANITIZATION & LOUD MODULE LOADER
 // ====================================================================
 if (typeof fetch === 'undefined') {
   try {
@@ -43,7 +24,7 @@ if (typeof fetch === 'undefined') {
     global.Request = nodeFetch.Request;
     global.Response = nodeFetch.Response;
   } catch (err) {
-    console.error('[CRITICAL] node-fetch is missing.');
+    console.error('[CRITICAL] node-fetch is missing:', err.message);
   }
 }
 
@@ -68,16 +49,23 @@ const crypto = require('crypto');
 const express = require('express');
 const { createClient } = require('@supabase/supabase-js');
 
-const finance = require('./finance');
-const oracle = require('./oracle');
-const inventory = require('./inventory');
-const whatsapp = require('./whatsapp');
+function loadModuleLoud(modulePath, required = true) {
+  try {
+    return require(modulePath);
+  } catch (err) {
+    const tag = required ? '[CRITICAL MODULE LOAD FAILURE]' : '[OPTIONAL MODULE LOAD WARNING]';
+    console.error(`${tag} Failed loading "${modulePath}": ${err.message}\n${err.stack || ''}`);
+    if (required) throw err;
+    return null;
+  }
+}
 
-let gmail = null;
-try { gmail = require('./gmail'); } catch (e) { gmail = null; }
-
-let metrics = null;
-try { metrics = require('./metrics'); } catch (e) { metrics = null; }
+const finance = loadModuleLoud('./finance', true);
+const oracle = loadModuleLoud('./oracle', true);
+const inventory = loadModuleLoud('./inventory', true);
+const whatsapp = loadModuleLoud('./whatsapp', true);
+const gmail = loadModuleLoud('./gmail', false);
+const metrics = loadModuleLoud('./metrics', false);
 
 // ====================================================================
 // 1. GLOBAL CONFIGURATION & SECRETS
@@ -92,6 +80,7 @@ const CONFIG = {
     appSecret: cleanEnv(process.env.META_APP_SECRET),
     phoneNumberId: cleanEnv(process.env.META_PHONE_NUMBER_ID || process.env.WHATSAPP_PHONE_NUMBER_ID || process.env.PHONE_NUMBER_ID),
     wabaId: cleanEnv(process.env.META_WABA_ID || process.env.WHATSAPP_WABA_ID || process.env.WABA_ID),
+    clientTemplateName: cleanEnv(process.env.WA_CLIENT_TEMPLATE_NAME, 'court_status_update'),
     targetVerifiedPhone: '14379287172',
     botPhoneNumber: '12892217329',
     graphApiUrl: 'https://graph.facebook.com/v21.0'
@@ -220,7 +209,7 @@ function getGateName(gateNumber, lang = 'en') {
 
 function computeSiteGateProgress(siteRecord, highestOrClearedGates) {
   const activeGateNums = getActiveGateNumbersForSite(siteRecord);
-  const totalActiveGates = activeGateNums.length; // 8 if Lights=Yes, 7 if Lights=No (Gate 5 Silicone is passive)
+  const totalActiveGates = activeGateNums.length;
 
   let verifiedActiveCount = 0;
   let passiveSiliconeApplied = false;
@@ -274,7 +263,6 @@ function replaceGateNumbersWithNames(text, lang = 'en', siteRecord = null) {
 
   let out = text;
 
-  // 1. Replace "Gate 3 (3/9 Verified)" or "Gate 3 (3/9 Verificado)"
   out = out.replace(
     /\b(?:Gate|Puerta|Fase)\s*#?\s*(\d{1,2})\s*\((\d+)\s*\/\s*(\d+)\s*(?:Verified|Verificado)?\)/gi,
     (_, gNumStr, doneStr, totalStr) => {
@@ -292,7 +280,6 @@ function replaceGateNumbersWithNames(text, lang = 'en', siteRecord = null) {
     }
   );
 
-  // 2. Replace plural lists like "Gates 1, 2, and 3" or "Gates 1, 2, 3"
   out = out.replace(
     /\b(?:Gates|Puertas|Fases)\s+((?:#?\d{1,2}(?:\s*,\s*|\s+(?:and|y)\s+)?)+)/gi,
     (_, listChunk) => {
@@ -304,7 +291,6 @@ function replaceGateNumbersWithNames(text, lang = 'en', siteRecord = null) {
     }
   );
 
-  // 3. Replace standalone "Gate 3" / "Gate #3"
   out = out.replace(
     /\b(?:Gate|Puerta|Fase)\s*#?\s*(\d{1,2})\b/gi,
     (_, gNumStr) => {
@@ -357,8 +343,8 @@ const processedMessageIds = new Map();
 const processedGmailIds = new Set();
 const DEDUP_TTL_MS = 300 * 1000;
 const draftingSessions = new Map();
-const recentEmailThreadsBySender = new Map(); // Key: sender email -> full thread metadata + suggested draft
-const clientReplySessions = new Map(); // Key: execPhone -> { targetPhone, clientName, siteName, timestamp }
+const recentEmailThreadsBySender = new Map();
+const clientReplySessions = new Map();
 
 const airtableSchemaCache = {
   discovered: false,
@@ -435,7 +421,6 @@ async function fetchWithExponentialBackoff(url, options = {}, retries = 2, timeo
   }
 }
 
-// Server-Wide Adaptive 10-Min Pro -> Flash Circuit Breaker & Failover Cascade
 async function callGeminiResilient(config, bodyObj, preferFlash = false) {
   const proUrl = `${config.gemini.endpoint}?key=${config.gemini.apiKey}`;
   const flashUrl = `${String(config.gemini.endpoint || '').replace('gemini-2.5-pro', 'gemini-2.5-flash')}?key=${config.gemini.apiKey}`;
@@ -497,7 +482,6 @@ async function callGeminiResilient(config, bodyObj, preferFlash = false) {
   return lastRes;
 }
 
-// Strict Airtable Rate-Limit Pacer (Max 4 requests/sec to stay safely below Airtable's 5 req/sec limit)
 let airtableQueueTail = Promise.resolve();
 let lastAirtableRequestTime = 0;
 const AIRTABLE_MIN_SPACING_MS = 260;
@@ -671,7 +655,6 @@ async function getCachedSites(forceRefresh = false) {
         memoryCache.sitesLastFetched = Date.now();
         console.log(`[Cache Engine] Refreshed ${memoryCache.sites.length} Sites from Airtable into RAM`);
 
-        // Autonomous Geocoding Background Check (skips EXECUTIVE / Factory rows)
         setTimeout(async () => {
           for (const s of memoryCache.sites) {
             if (isExecutiveOrOperationalSite(s)) continue;
@@ -886,10 +869,11 @@ async function airtableWriteWithAutoDrop(tableName, payload, recordId = null, re
   return { success: false, writtenFields: {}, record: null };
 }
 
-// Expose core helpers on CONFIG for whatsapp.js & inventory.js without circular require('./server')
+// Expose core helpers on CONFIG for whatsapp.js, finance.js, & inventory.js without circular require('./server')
 CONFIG.getCachedOpenAssignments = getCachedOpenAssignments;
 CONFIG.getCachedContacts = getCachedContacts;
 CONFIG.getCachedSites = getCachedSites;
+CONFIG.getCachedWorkers = getCachedWorkers;
 CONFIG.airtableWriteWithAutoDrop = airtableWriteWithAutoDrop;
 
 // ====================================================================
@@ -945,7 +929,6 @@ async function uploadMediaBufferToGeminiFileApi(config, buffer, mimeType, displa
 
     if (!fileUri) return null;
 
-    // Poll until video processing finishes (state === 'ACTIVE')
     if (fileName && fileObj?.state && fileObj.state !== 'ACTIVE') {
       for (let i = 0; i < 15; i++) {
         await new Promise(r => setTimeout(r, 2000));
@@ -971,7 +954,6 @@ async function uploadMediaBufferToGeminiFileApi(config, buffer, mimeType, displa
 function looksNonEnglish(text) {
   const s = String(text || '').trim();
   if (!s) return false;
-  // Detect Gurmukhi (Punjabi), Devanagari (Hindi), Arabic, CJK, or accented European characters
   if (/[\u0900-\u097F\u0A00-\u0A7F\u0600-\u06FF\u00C0-\u017F]/.test(s)) return true;
   if (/\b(el|la|los|las|está|están|pista|jaula|vidrio|luces|progreso|trabajo|instalación|completado|pendiente|cancha|malla|césped|habari|sawa|kazi|uwanja|vioo|chuma)\b/i.test(s)) {
     return true;
@@ -1136,10 +1118,12 @@ function createForensicAirtableWriter(baseWriteFn, batchContext) {
     }
 
     const enrichedPayload = { ...payload };
-    const targetSite = batchContext?.site || null;
-    const isMaintenance = targetSite?.fields?.['Workflow Mode'] === 'MAINTENANCE';
+    const resolvedCachedSite = recordId && Array.isArray(memoryCache.sites)
+      ? memoryCache.sites.find(s => s.id === recordId)
+      : null;
+    const targetSite = resolvedCachedSite || batchContext?.site || null;
+    const isMaintenance = targetSite?.fields?.['Workflow Mode'] === 'MAINTENANCE' && enrichedPayload['Workflow Mode'] !== 'MAINTENANCE';
 
-    // 1. Enhance Sites updates (preserving Current Gate / Completion % when in Maintenance Mode)
     if (tableName === 'Sites' || tableName === airtableSchemaCache.sitesTable) {
       const gateStr = String(enrichedPayload['Current Gate'] || '');
       const singleGateMatch = gateStr.match(/Gate\s*(\d+)/i);
@@ -1200,6 +1184,12 @@ function createForensicAirtableWriter(baseWriteFn, batchContext) {
 
       if (typeof enrichedPayload['Last Note'] === 'string') {
         let noteText = enrichedPayload['Last Note'];
+        const pinTagMatch = noteText.match(/\s*(\[PIN_LEDGER:[^\]]+\])\s*$/);
+        const preservedPinTag = pinTagMatch ? `\n${pinTagMatch[1]}` : '';
+        if (pinTagMatch) {
+          noteText = noteText.slice(0, pinTagMatch.index);
+        }
+
         if (looksNonEnglish(noteText)) {
           const vaultSplit = noteText.split('\nVault:');
           const mainNote = vaultSplit[0];
@@ -1213,11 +1203,10 @@ function createForensicAirtableWriter(baseWriteFn, batchContext) {
             noteText = `${translatedMain}${vaultSuffix}`;
           }
         }
-        enrichedPayload['Last Note'] = replaceGateNumbersWithNames(noteText, 'en', targetSite);
+        enrichedPayload['Last Note'] = `${replaceGateNumbersWithNames(noteText, 'en', targetSite)}${preservedPinTag}`;
       }
     }
 
-    // 2. Dynamically map Reports 2 fields to exact Airtable schema columns
     if (tableName === 'Reports 2' || tableName === airtableSchemaCache.reportsTable) {
       const rCols = airtableSchemaCache.reportsFields || [];
       const rTypes = airtableSchemaCache.reportsFieldTypes || {};
@@ -1239,7 +1228,7 @@ function createForensicAirtableWriter(baseWriteFn, batchContext) {
 
       const rawNote = enrichedPayload['Last Note'] || enrichedPayload['Joy Cannon Update'] || enrichedPayload['Worker Summary'];
       if (rawNote) {
-        const cleanRawNote = String(rawNote).split('\nVault:')[0];
+        const cleanRawNote = String(rawNote).split('\nVault:')[0].replace(/\[PIN_LEDGER:[^\]]+\]/g, '').trim();
         const translatedNote = await translateTextToEnglish(cleanRawNote);
         const namedEnglishNote = replaceGateNumbersWithNames(translatedNote, 'en', targetSite);
         delete enrichedPayload['Last Note'];
@@ -1294,7 +1283,6 @@ function createForensicAirtableWriter(baseWriteFn, batchContext) {
   };
 }
 
-// Wrap outbound WhatsApp messages so Joy Cannon & punch cards use named milestones
 if (whatsapp && typeof whatsapp.sendWhatsAppMessage === 'function' && !whatsapp.__milestoneNamingWrapped) {
   const originalSendWhatsAppMessage = whatsapp.sendWhatsAppMessage.bind(whatsapp);
   whatsapp.sendWhatsAppMessage = async function wrappedSendWhatsAppMessage(cfg, target, messageText, ...rest) {
@@ -1309,7 +1297,7 @@ if (whatsapp && typeof whatsapp.sendWhatsAppMessage === 'function' && !whatsapp.
           : null;
         const recipientLang = String(recipientWorker?.fields?.['Language'] || 'English').toLowerCase().startsWith('span') ? 'es' : 'en';
 
-        if (messageText.includes('BUILD MILESTONE UPDATE')) {
+        if (messageText.includes('BUILD MILESTONE UPDATE') || messageText.includes('COURT STATUS UPDATE')) {
           const projectMatch = messageText.match(/Project:\*?\s*([^\n]+)/i);
           const projectName = projectMatch ? projectMatch[1].trim() : '';
           const matchedSite = (projectName && Array.isArray(memoryCache.sites))
@@ -1475,7 +1463,7 @@ async function handleRemoteSiteCheckIn(rawSiteQuery, allSites, lookupMaps, worke
     return await whatsapp.sendWhatsAppMessage(
       CONFIG,
       dispatchTarget,
-      `🏟️ Specify the court name to bind remotely—for example: *"Check into Courtside 1"* or \`/checkin Courtside 1\`.`
+      `🏟️ Specify the court name to bind remotely—for example: *"Check into T10 Court 3"* or \`/checkin T10 Court 3\`.`
     );
   }
 
@@ -1549,7 +1537,6 @@ function recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speaker
     }
   }
 
-  // Fallback recovery across Render restarts: match "[SITE BOUND] <WorkerName> checked in" on Sites ledger
   if (!boundId && Array.isArray(allSites) && callerIdentity?.name) {
     const escapedName = String(callerIdentity.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const checkInRegex = new RegExp(`\\[SITE BOUND\\]\\s*${escapedName}\\s+checked in`, 'i');
@@ -1733,7 +1720,7 @@ function findMatchingSite(allSites, queryText, fallbackBoundSite = null, lookupM
       .filter(w => w.length >= 1 && !stopWords.has(w));
 
     for (const qTok of queryTokens) {
-      if (qTok.length < 3 && !/^\d+$/.test(qTok)) continue;
+      if (qTok.length < 2) continue;
 
       if (siteWords.includes(qTok)) {
         score += 50;
@@ -1761,6 +1748,14 @@ function findMatchingSite(allSites, queryText, fallbackBoundSite = null, lookupM
           }
         }
       }
+    }
+
+    // Bonus when court index matches explicitly (e.g., "T10 Court 3" vs "T10 Court 1")
+    const qCourtIdx = qClean.match(/\bcourt\s*(\d{1,2})\b/i);
+    const sCourtIdx = primaryDisplayName.match(/\bcourt\s*(\d{1,2})\b/i);
+    if (qCourtIdx && sCourtIdx) {
+      if (qCourtIdx[1] === sCourtIdx[1]) score += 45;
+      else score -= 40;
     }
 
     if (score > bestScore) {
@@ -1864,7 +1859,6 @@ Instructions:
 }
 
 async function executeLedgerQuery(config, queryText, dispatchTarget) {
-  // Fast deterministic path for A-Frames & Steel Crates ("Where are my A-frames?")
   if (/\b(a[-\s]?frames?|steel\s+crates?|forgotten\s+crates?|where\s+are\s+(?:my|the|our)\s+crates?)\b/i.test(String(queryText || '')) && whatsapp.buildReturnablesTrackerCard) {
     const freshSites = await getCachedSites(true);
     const card = whatsapp.buildReturnablesTrackerCard(freshSites);
@@ -1913,9 +1907,9 @@ The user asked: "${queryText}"
 
 Calculate the exact answer strictly from the live Airtable JSON tables provided below.
 Rules:
-1. Count and list matching records accurately (inspect all fields on every record, including 'Deposit Status', 'Year Installed', 'Total Courts', 'Site Status', 'Workflow Mode', 'Slab Pour Date', 'Install Started', 'Install Completed', 'Current Gate', 'Manufacturer', 'Model Type', 'Steel Color', 'Turf Color', 'Turf Supplier', 'Lights', 'A-Frames On Site', 'Steel Crates On Site', 'A-Frames Retrieved', 'Site location', 'Client Name', 'Partner', 'Parent Venue / Complex', and any date/year strings).
+1. Count and list matching records accurately (inspect all fields on every record, including 'Deposit Status', 'Year Installed', 'Total Courts', 'Site Status', 'Workflow Mode', 'Slab Pour Date', 'Install Started', 'Install Completed', 'Current Gate', 'Manufacturer', 'Model Type', 'Steel Color', 'Turf Color', 'Turf Supplier', 'Lights', 'A-Frames On Site', 'Steel Crates On Site', 'A-Frames Retrieved', 'Site location', 'Client Name', 'Partner', 'Parent Venue / Complex', and Worker 'Pay Tier', 'Flat Court Rate', 'Turf Rate', 'Hourly Rate', 'QBO Vendor Name').
 2. If 'Total Courts' is specified on a site record, report both the site record count and the sum of courts.
-3. Never hallucinate numbers or records. If a specific year (like 2027 or 2024) does not appear on any record, list what deposit statuses or installation years ARE currently documented in the ledger so the user has full clarity.
+3. Never hallucinate numbers or records. If a specific year does not appear on any record, list what deposit statuses or installation years ARE currently documented in the ledger.
 4. Format concisely for WhatsApp with *bold* highlights and bullet points.
 
 AIRTABLE CUSTOMER SITES (${fullSites.length} records):
@@ -1964,7 +1958,6 @@ async function fetchDadJoke() {
 }
 
 async function evaluateWeatherTripwires(lat, lon, siteRecord = null) {
-  // Indoor Site Weather Guard: skip outdoor holds for indoor courts (checks Model Type, Foundation Type, etc.)
   if (siteRecord && whatsapp && typeof whatsapp.isIndoorSite === 'function' && whatsapp.isIndoorSite(siteRecord)) {
     return { safe: true, telemetry: null, warnings: [], indoorBypass: true };
   }
@@ -2123,12 +2116,12 @@ function registerCriticalEmailSession(meta) {
     subject: replySubject,
     targetEmail: senderKey,
     ccList,
-    activeCcList: [], // Safe default: Sender-only unless Reply All is tapped or spoken
+    activeCcList: [],
     threadId: meta.threadId || null,
     messageIdHeader: meta.messageIdHeader || null,
     referencesHeader: meta.referencesHeader || null,
     suggestedDraft: suggestedBody,
-    draftedBody: suggestedBody, // Pre-seeded so "Send suggested" / "Reply all and send" works with zero dictation
+    draftedBody: suggestedBody,
     salesTicketId: null,
     lockedUntil: Date.now() + DRAFT_LOCK_TTL_MS
   };
@@ -2152,19 +2145,16 @@ function applyConversationalCcDirectives(textInput, session, allContacts = []) {
 
   const updatedCc = new Set(Array.isArray(session.activeCcList) ? session.activeCcList : []);
 
-  // 1. "Reply all" / "Send to all" / "Include everyone" -> hydrate original thread CCs
   if (/\b(reply\s+all|send\s+to\s+all|include\s+(?:all|everyone|cc)|keep\s+cc|copy\s+everyone)\b/i.test(lower)) {
     (session.ccList || []).forEach(addr => {
       if (addr && addr !== session.targetEmail && addr !== selfEmail) updatedCc.add(addr);
     });
   }
 
-  // 2. "Only to sender" / "Drop CC" / "No CC" -> clear CCs
   if (/\b(only\s+to\s+sender|just\s+to\s+sender|drop\s+cc|remove\s+cc|without\s+cc|no\s+cc|sender\s+only)\b/i.test(lower)) {
     updatedCc.clear();
   }
 
-  // 3. Explicit "CC name@domain.com" or "CC Rob Wharton" in voice/text
   const ccClauseMatch = raw.match(/\bcc\b\s*:?\s*([^\n.;]+)/i);
   if (ccClauseMatch && ccClauseMatch[1] && !/\b(drop|remove|without|no|include|keep)\s+cc\b/i.test(lower)) {
     const explicitAddrs = extractEmailsClean(ccClauseMatch[1]);
@@ -2297,7 +2287,6 @@ async function sendGmailViaOAuth(config, toEmail, subject, bodyText, emailOption
   }
 }
 
-// Single-Pass Deduplicated Email Router (used by both native Gmail REST Poller & /api/inbound-email)
 async function handleInternalEmailRouting(emailPayload) {
   const fromAddr = String(emailPayload.from || '').trim();
   const subjectLine = String(emailPayload.subject || 'Inbound Commercial Inquiry').trim();
@@ -2322,7 +2311,6 @@ async function handleInternalEmailRouting(emailPayload) {
   }
 }
 
-// Delegated Gmail Poller with Startup Scope Diagnostic (loud 403 / verified logging)
 async function pollUnreadInboundEmails() {
   if (gmail && typeof gmail.pollUnreadInboundEmails === 'function') {
     if (!globalThis.__GMAIL_DIAGNOSTIC_RAN__ && typeof gmail.verifyGmailConnection === 'function') {
@@ -2440,8 +2428,6 @@ ${rawText ? `Raw Text:\n"${rawText}"` : 'Process attached audio dictation.'}`;
     const data = await res.json();
     const draftedText = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
 
-    // If voice dictation included "reply all" or "CC ...", inspect drafted intent quickly on raw audio?
-    // Note: prompt strips meta-instructions from draftedText, while rawText already ran applyConversationalCcDirectives.
     const updatedSession = {
       ...(existingSession || {}),
       active: false,
@@ -2610,7 +2596,6 @@ async function handleExternalSubscriberReply(message, speakerPhone, dispatchTarg
       ''
     ).trim();
 
-    // Multimodal Ingestion: Download client voice notes or photos for transcription/inspection
     let inlineMediaPart = null;
     let clientPhotoVaultUrl = null;
 
@@ -2640,7 +2625,6 @@ async function handleExternalSubscriberReply(message, speakerPhone, dispatchTarg
       const primarySiteName = getSiteDisplayName(primarySite);
       const siteNamesList = matchedSites.map(s => getSiteDisplayName(s)).join(', ');
 
-      // 1. Build strictly scoped public-safe context for ONLY this subscriber's court(s)
       const safeCourtProfiles = matchedSites.map(s => {
         const f = s.fields || {};
         return {
@@ -2656,14 +2640,13 @@ async function handleExternalSubscriberReply(message, speakerPhone, dispatchTarg
         };
       });
 
-      // 2. Single-pass multimodal structured JSON concierge evaluation (Text + Voice + Photo)
       let isServiceRequest = false;
       let serviceScope = null;
       let extractedSummary = rawMsgText;
       let clientReplyText = `🎾 Thanks${clientName ? ` ${clientName}` : ''}! We've logged your note for *${primarySiteName}* and forwarded it directly to Bob and the Bounce Padel team.`;
 
       try {
-        const conciergePrompt = `You are the friendly Bounce Padel Client Concierge replying on WhatsApp to a client who just responded to a court update ("Joy Cannon").
+        const conciergePrompt = `You are the friendly Bounce Padel Client Concierge replying on WhatsApp to a client who just responded to a court update.
 Client Name: ${clientName || 'Valued Client'}
 Message Type: ${msgType}
 Text / Caption: "${rawMsgText}"
@@ -2677,13 +2660,7 @@ Return STRICTLY JSON:
   "is_service_request": boolean (true if the client is requesting court maintenance, sand top-up, turf brushing/grooming, seam work, net tightening, glass/mesh/light attention, or showing/reporting a physical defect on their court; false for praise, thanks, or general status questions),
   "service_scope": "short 3-10 word summary of the requested maintenance work if is_service_request is true, else null",
   "reply_text": "warm, crisp WhatsApp reply under 320 characters"
-}
-
-Reply Guidelines:
-1. If is_service_request is true: warmly confirm we've logged their maintenance request for ${primarySiteName} (mentioning the specific need like sand/brushing/net/glass) and notified Bob so we can get it scheduled.
-2. If they gave praise/thanks/excitement: celebrate their court progress in 1-2 short sentences and note that Bob and the team saw it.
-3. If they asked a question about their court (milestone, turf/steel color, lights, model): answer clearly from Authorized Court Data in 2-3 short sentences.
-4. If they asked something not in Authorized Court Data (scheduling, exact delivery times, billing): warmly confirm you've forwarded their question directly to Bob Burk so he can reply right here.`;
+}`;
 
         const parts = [{ text: conciergePrompt }];
         if (inlineMediaPart) parts.push(inlineMediaPart);
@@ -2712,7 +2689,6 @@ Reply Guidelines:
         console.warn('[Client Concierge] Using warm default reply:', conciergeErr.message);
       }
 
-      // 3. Log client reply (with transcript / photo link) into the court's digital twin
       const existingNote = String(primarySite.fields?.['Last Note'] || '');
       const photoSuffix = clientPhotoVaultUrl ? ` | Photo: ${clientPhotoVaultUrl}` : '';
       const clientStamp = `[CLIENT REPLY] ${displayClient}: "${extractedSummary.slice(0, 300)}"${photoSuffix}`;
@@ -2720,7 +2696,6 @@ Reply Guidelines:
         'Last Note': existingNote ? `${clientStamp}\n${existingNote.slice(0, 800)}` : clientStamp
       }, primarySite.id).catch(() => {});
 
-      // 4. Autonomous Idempotent Daily Assignments Ticket Creation for Client Service Requests
       let ticketBadgeLine = '';
       if (isServiceRequest) {
         try {
@@ -2768,8 +2743,7 @@ Reply Guidelines:
 
       await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, clientReplyText);
 
-      // 5. Instant Executive Relay to Bob with Transcript/Photo + Ticket Status + One-Tap "Reply to Client" Button
-      const relayHeader = isServiceRequest ? '🛠️ *CLIENT SERVICE REQUEST (JOY CANNON)*' : '💬 *CLIENT JOY CANNON REPLY*';
+      const relayHeader = isServiceRequest ? '🛠️ *CLIENT SERVICE REQUEST*' : '💬 *CLIENT STATUS REPLY*';
       const photoRelayLine = clientPhotoVaultUrl ? `\n📸 *Client Photo:* ${clientPhotoVaultUrl}` : '';
       const relayCard =
         `${relayHeader}\n` +
@@ -2797,7 +2771,6 @@ Reply Guidelines:
       return;
     }
 
-    // Unknown external caller not linked to any court — transcribe/describe if multimodal, acknowledge, & relay to HQ
     let leadSummary = rawMsgText;
     if (inlineMediaPart) {
       try {
@@ -2975,6 +2948,91 @@ app.get('/webhook', (req, res) => {
   return res.sendStatus(403);
 });
 
+// Helper: Deterministic Weekly Hours Parser ("52 this week", "Evening total hours 56 Thankyou", "Hello boss...67 hrs this week")
+function extractDeterministicWeeklyHours(rawText) {
+  if (!rawText || typeof rawText !== 'string') return null;
+  const s = rawText.trim();
+  if (s.length > 140) return null;
+
+  // Guard against false positives (court specs, AR aging, gate numbers, estimates)
+  if (/\b(ar|overdue|days\s+late|court\s*\d+|gate\s*\d+|estimate|invoice|\$|cad|usd|panes?|rolls?|bags?|buckets?)\b/i.test(s)) {
+    return null;
+  }
+
+  const patterns = [
+    /\b(?:total\s+hours?|weekly\s+hours?|hours?\s+this\s+week|hrs?\s+this\s+week)\s*[:=-]?\s*(\d{1,3}(?:\.\d{1,2})?)\b/i,
+    /\b(\d{1,3}(?:\.\d{1,2})?)\s*(?:hours?|hrs?)\s*(?:this\s+week|for\s+the\s+week|total|worked)?\b/i,
+    /\b(?:worked|logged|did)\s+(\d{1,3}(?:\.\d{1,2})?)\s*(?:hours?|hrs?)?\s*(?:this\s+week)\b/i,
+    /^(?:hey\s+boss[\s.,!-]*|hello\s+boss[\s.,!-]*|hi\s+boss[\s.,!-]*|good\s+evening[\s.,!-]*)*(\d{1,3}(?:\.\d{1,2})?)\s+this\s+week\b/i
+  ];
+
+  for (const rx of patterns) {
+    const m = s.match(rx);
+    if (m && m[1]) {
+      const hrs = parseFloat(m[1]);
+      if (Number.isFinite(hrs) && hrs > 0 && hrs <= 120) {
+        return hrs;
+      }
+    }
+  }
+  return null;
+}
+
+// Helper: Route Crew Weekly Hours Submission -> Airtable Log + Executive QBO Supplier Bill Approval Card
+async function handleWeeklyHoursSubmission(config, worker, callerIdentity, reportedHours, rawText, dispatchTarget, dM, dB) {
+  try {
+    const hrs = parseFloat(reportedHours);
+    if (!Number.isFinite(hrs) || hrs <= 0 || hrs > 140) {
+      return await dM(dispatchTarget, `⚠️ Could not verify a valid weekly hour count from "${rawText}". Please reply with your total hours (e.g., *"52 hours this week"*).`);
+    }
+
+    if (!worker || !worker.fields) {
+      return await dM(dispatchTarget, `⚠️ Your phone number is not linked to an active Worker profile in Airtable yet.`);
+    }
+
+    const todayIso = new Date().toISOString().split('T')[0];
+    const titanMaintSpan = (whatsapp && typeof whatsapp.getWorkerWeeklyMaintHours === 'function')
+      ? whatsapp.getWorkerWeeklyMaintHours(worker.id)
+      : null;
+
+    // 1. Archive immutable weekly timesheet entry on Daily Assignments
+    try {
+      const tsPayload = {
+        'Assignment Type': 'Service',
+        'Date': todayIso,
+        'Status': 'Complete',
+        'Priority': 'Low',
+        'Worker': [worker.id],
+        'Assignment Duration (hrs)': hrs,
+        'Notes': `[WEEKLY HOURS LOGGED] ${callerIdentity.name} reported ${hrs} hrs on ${todayIso}. Raw message: "${String(rawText || '').slice(0, 200)}"${titanMaintSpan ? ` | Titan Pin-to-Sweep Maint Span: ${titanMaintSpan} hrs` : ''}`
+      };
+      await airtableWriteWithAutoDrop('Daily Assignments', tsPayload);
+    } catch (tsErr) {
+      console.warn('[Weekly Hours Ledger Log Warning]:', tsErr.message);
+    }
+
+    // 2. Stage QBO Supplier Bill & dispatch one-tap approval card to Executive WhatsApp
+    if (finance && typeof finance.stageWeeklyHoursPayout === 'function') {
+      await finance.stageWeeklyHoursPayout(config, {
+        worker,
+        reportedHours: hrs,
+        rawMessage: rawText,
+        titanLoggedMaintHours: titanMaintSpan,
+        executivePhone: config.meta.targetVerifiedPhone,
+        workerDispatchTarget: dispatchTarget,
+        sendWhatsAppMessage: dM,
+        sendWhatsAppButtons: (cfg, target, body, btns) => whatsapp.sendWhatsAppButtons(cfg || config, target, body, btns)
+      });
+      return;
+    }
+
+    return await dM(dispatchTarget, `✅ Got it, ${callerIdentity.name} — logged *${hrs} hrs* for this week.`);
+  } catch (err) {
+    console.error('[Weekly Hours Handler Error]:', err.message);
+    return await dM(dispatchTarget, `⚠️ Error logging weekly hours: ${err.message}`);
+  }
+}
+
 // Helper: Context-Aware Zero-Swarm Maintenance Ticket Creator (Idempotent + On-Site Auto-Start + Explicit Site Override)
 async function handleMaintenanceTicketCreation(config, triage, rawText, allSites, activeBoundSite, lookupMaps, callerIdentity, worker, speakerPhone, dispatchTarget, dM) {
   try {
@@ -2982,7 +3040,6 @@ async function handleMaintenanceTicketCreation(config, triage, rawText, allSites
       ? String(triage.referenced_site_name).trim()
       : null;
 
-    // Explicit site name ALWAYS overrides geospatially bound site
     const resolvedSite = explicitSiteHint
       ? findMatchingSite(allSites, explicitSiteHint, activeBoundSite, lookupMaps)
       : activeBoundSite;
@@ -3006,7 +3063,6 @@ async function handleMaintenanceTicketCreation(config, triage, rawText, allSites
 
     const issueSummary = triage?.structured_payload?.item || triage?.transcript_en || rawText || 'Scheduled Maintenance';
 
-    // Idempotency Check: Reuse existing Open / In Progress maintenance ticket on this site if present
     if (resolvedSite?.id) {
       const openAssignments = await getCachedOpenAssignments(true);
       const existingTicket = openAssignments.find(a => {
@@ -3049,7 +3105,7 @@ async function handleMaintenanceTicketCreation(config, triage, rawText, allSites
           `🔧 *Added Scope:* ${issueSummary}\n` +
           `📋 *Status:* ${statusLabel}\n` +
           `──────────────────────────────\n` +
-          `✅ Appended to existing ticket (no duplicate created).${isOnSiteToday ? ' Send your clean court photo/video when finished to close & fire Joy Cannon.' : ''}`
+          `✅ Appended to existing ticket (no duplicate created).${isOnSiteToday ? ' Send your clean court photo/video when finished to close & notify subscribers.' : ''}`
         );
       }
     }
@@ -3086,7 +3142,7 @@ async function handleMaintenanceTicketCreation(config, triage, rawText, allSites
       ? `In Progress (${callerIdentity.name} — Auto-Started On-Site)`
       : `Open (Unassigned)`;
     const footerLine = isOnSiteToday
-      ? `✅ Shift started on *Daily Assignments*. Send a clean court photo/video when done to close & fire Joy Cannon.`
+      ? `✅ Shift started on *Daily Assignments*. Send a clean court photo/video when done to close & notify subscribers.`
       : `✅ Added to *Daily Assignments* (no swarm sent). Assign crew in Airtable or via voice command.`;
 
     const confirmCard =
@@ -3306,7 +3362,7 @@ app.post('/webhook', async (req, res) => {
     // EXTERNAL SUBSCRIBER / CLIENT CONCIERGE INTERCEPTOR (HARD SECURITY GATE)
     // ------------------------------------------------------------------
     if (callerIdentity.type === 'UNKNOWN' && !isMasterAdmin) {
-      console.log(`[Client Concierge] Intercepted external message from +${speakerPhone}. Routing to Multimodal Two-Way Joy Cannon Concierge.`);
+      console.log(`[Client Concierge] Intercepted external message from +${speakerPhone}. Routing to Multimodal Two-Way Concierge.`);
       await handleExternalSubscriberReply(message, speakerPhone, dispatchTarget, allSites, allContacts);
       return;
     }
@@ -3325,7 +3381,6 @@ app.post('/webhook', async (req, res) => {
       }) || null;
     }
 
-    // Standard 3-argument sender for modules expecting (config, target, msg)
     const send3Arg = (cfg, target, msg) => whatsapp.sendWhatsAppMessage(cfg || CONFIG, target, msg);
 
     // ------------------------------------------------------------------
@@ -3333,6 +3388,22 @@ app.post('/webhook', async (req, res) => {
     // ------------------------------------------------------------------
     const interactiveButtonId = message.interactive?.button_reply?.id || '';
     if (interactiveButtonId) {
+      // V6.2.0 One-Tap Subcontractor & Weekly Hours QBO Supplier Bill Approval
+      if (interactiveButtonId.startsWith('QBO_POST_BILLS_') || interactiveButtonId.startsWith('QBO_SKIP_BILLS_')) {
+        if (!hasFinanceAccess) {
+          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Access Denied. Supplier Bill posting requires Admin or Finance authorization.`);
+        }
+        if (finance && typeof finance.executeApprovedQboPayoutBatch === 'function') {
+          await finance.executeApprovedQboPayoutBatch(
+            CONFIG,
+            interactiveButtonId,
+            dispatchTarget,
+            (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m)
+          );
+        }
+        return;
+      }
+
       if (interactiveButtonId.startsWith('REPLY_CLIENT_')) {
         const targetClientPhone = interactiveButtonId.replace('REPLY_CLIENT_', '').trim();
         const existing = clientReplySessions.get(speakerPhone) || {};
@@ -3412,7 +3483,6 @@ app.post('/webhook', async (req, res) => {
         return;
       }
 
-      // SWARM LOGISTICS PUSH, CLAIM & COMPLETION HANDLER (WITH TWO-WAY REQUESTER ALERTS & TIME-SLICES)
       if (interactiveButtonId.startsWith('CLAIM_LOG_') || interactiveButtonId.startsWith('DONE_LOG_')) {
         const ticketId = interactiveButtonId.split('_').pop();
         const btnTitle = message.interactive?.button_reply?.title || 'Updated Status';
@@ -3740,7 +3810,12 @@ app.post('/webhook', async (req, res) => {
           }
         }
 
-        nearby.sort((a, b) => a.distance - b.distance);
+        // Sort by distance first, then naturally by Site Name so T10 Court 1..4 always print in clean numerical order
+        nearby.sort((a, b) => {
+          const distDiff = Math.round(a.distance) - Math.round(b.distance);
+          if (Math.abs(distDiff) > 5) return distDiff;
+          return getSiteDisplayName(a.site).localeCompare(getSiteDisplayName(b.site), undefined, { numeric: true, sensitivity: 'base' });
+        });
 
         if (nearby.length === 1) {
           console.log(`[Location Triage] Single site found (${getSiteDisplayName(nearby[0].site)}). Binding context.`);
@@ -3768,13 +3843,12 @@ app.post('/webhook', async (req, res) => {
                 title: safeTitle
               };
             });
-            await whatsapp.sendWhatsAppButtons(CONFIG, dispatchTarget, `📍 Multiple courts detected within 800m. Please select your active zone:`, buttons);
+            await whatsapp.sendWhatsAppButtons(CONFIG, dispatchTarget, `📍 Multiple courts detected within 800m. Select or speak your active court:`, buttons);
           } else {
-            // >3 courts at one venue (e.g., Court X 1-10 or T10): Meta caps interactive buttons at 3, so send full numbered list
             console.log(`[Location Triage] ${nearby.length} sites found within 800m (>3 Meta button cap). Dispatching numbered prompt.`);
             const multiPrompt = whatsapp.buildMultiCourtPrompt
               ? whatsapp.buildMultiCourtPrompt(candidateRecords, 800)
-              : `📍 Multiple courts found within 800m. Reply with the court number or exact name:\n` +
+              : `📍 Multiple courts found within 800m. Reply or speak the court number or name:\n` +
                 candidateRecords.map((s, idx) => `${idx + 1}. ${getSiteDisplayName(s)} (${Math.round(s.distanceMeters || 0)}m)`).join('\n');
             await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, multiPrompt);
           }
@@ -3854,7 +3928,6 @@ app.post('/webhook', async (req, res) => {
         return;
       }
 
-      // Large Video Ingestion: Route >12 MB media via Gemini File API (file_uri) to avoid 20 MB inline Base64 cap
       if (mediaBuffer.length > 12 * 1024 * 1024) {
         console.log(`[Media Ingress] Large ${message.type} (${(mediaBuffer.length / (1024 * 1024)).toFixed(1)} MB). Uploading to Gemini File API...`);
         mediaUri = await uploadMediaBufferToGeminiFileApi(CONFIG, mediaBuffer, mimeType, `titan_${mediaId}`);
@@ -3906,7 +3979,7 @@ app.post('/webhook', async (req, res) => {
           if (!hasVideo && currentBatch.items.length > 0) {
             try {
               const firstImg = currentBatch.items[0];
-              const checkPrompt = `Determine if this image is a paper financial receipt/invoice/store bill, a screenshot of an email/text message, OR a construction/padel court scene. Return JSON strictly: {"is_receipt": boolean, "is_message_screenshot": boolean, "sender_name": "sender's name if visible on message screenshot, else null", "sender_email": "sender's email address if visible on message screenshot, else null", "cc_emails": ["any CC or secondary email addresses visible on screenshot"], "subject": "email subject if visible, else null", "ocr_text": "extracted text if message screenshot, else null"}`;
+              const checkPrompt = `Determine if this image is a paper/digital financial receipt/invoice/store bill, a screenshot of an email/text message, OR a construction/padel court scene. Return JSON strictly: {"is_receipt": boolean, "is_message_screenshot": boolean, "sender_name": "sender's name if visible on message screenshot, else null", "sender_email": "sender's email address if visible on message screenshot, else null", "cc_emails": ["any CC or secondary email addresses visible on screenshot"], "subject": "email subject if visible, else null", "ocr_text": "extracted text if message screenshot, else null"}`;
 
               const imgPart = firstImg.uri
                 ? { file_data: { mime_type: firstImg.mimeType, file_uri: firstImg.uri } }
@@ -4036,7 +4109,6 @@ app.post('/webhook', async (req, res) => {
             return;
           }
 
-          // Re-check live session site binding in case worker pinned while debounce timer ran
           const liveBoundId = whatsapp.getUserBoundSiteId
             ? (whatsapp.getUserBoundSiteId(dispatchTarget) || whatsapp.getUserBoundSiteId(speakerPhone))
             : null;
@@ -4045,8 +4117,6 @@ app.post('/webhook', async (req, res) => {
             currentBatch.site = freshSites.find(s => s.id === liveBoundId) || null;
           }
 
-          // "Be Water" Retroactive Buffer: if worker uploaded media before dropping pin,
-          // hold a copy in RAM for 10 minutes so dropping a pin auto-replays the sweep.
           if (!currentBatch.site) {
             const existingPending = pendingUnboundMediaBatches.get(speakerPhone);
             const mergedItems = existingPending && (Date.now() - existingPending.timestamp <= UNBOUND_MEDIA_TTL_MS)
@@ -4072,7 +4142,7 @@ app.post('/webhook', async (req, res) => {
     }
 
     // ------------------------------------------------------------------
-    // ROUTE D: SPOKEN VOICE MEMOS (AUDIO / VOICE — HARDENED TIMEOUT & ISOLATION)
+    // ROUTE D: SPOKEN VOICE MEMOS (AUDIO / VOICE — VOICE COURT BIND & WEEKLY HOURS)
     // ------------------------------------------------------------------
     if (message.type === 'audio' || message.type === 'voice') {
       const mediaObj = message[message.type];
@@ -4113,7 +4183,6 @@ app.post('/webhook', async (req, res) => {
         return;
       }
 
-      // Active One-Tap Client Reply Mode (Voice -> Polished WhatsApp Dispatch to Client)
       if (clientReplySessions.has(speakerPhone)) {
         const cSession = clientReplySessions.get(speakerPhone);
         if (cSession.active && Date.now() - cSession.timestamp <= CLIENT_REPLY_TTL_MS) {
@@ -4154,7 +4223,7 @@ app.post('/webhook', async (req, res) => {
         return;
       }
 
-      console.log(`[Audio Ingress] Spoken Intent: ${spokenTriage?.intent || 'UNKNOWN'} | Site: ${spokenTriage?.referenced_site_name || 'None'} | Date: ${spokenTriage?.scheduled_date || 'None'} | Client: ${spokenTriage?.qbo_customer_name || 'None'}`);
+      console.log(`[Audio Ingress] Spoken Intent: ${spokenTriage?.intent || 'UNKNOWN'} | Site: ${spokenTriage?.referenced_site_name || 'None'} | Hours: ${spokenTriage?.reported_hours ?? 'None'} | Date: ${spokenTriage?.scheduled_date || 'None'}`);
 
       if (spokenTriage) {
         const dM = (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m);
@@ -4162,12 +4231,28 @@ app.post('/webhook', async (req, res) => {
         const transcript = spokenTriage.transcript_en || '';
         const transcriptLower = transcript.toLowerCase();
 
-        // Executive / Supervisor Remote Check-In via Voice ("Check me into Courtside 1")
+        // V6.2.0 Pending Multi-Court Voice Disambiguation Interceptor ("Court 3", "T10 Court 3", "Number 3", "Three")
+        if (pendingCourtSelections.has(speakerPhone)) {
+          const pendingSel = pendingCourtSelections.get(speakerPhone);
+          if (Date.now() - pendingSel.timestamp <= MULTI_COURT_SELECT_TTL_MS && whatsapp.resolveCourtSelection) {
+            const chosenSite = whatsapp.resolveCourtSelection(transcript, pendingSel.candidates);
+            if (chosenSite) {
+              console.log(`[Voice Multi-Court Bind] Matched spoken "${transcript}" -> ${getSiteDisplayName(chosenSite)}`);
+              pendingCourtSelections.delete(speakerPhone);
+              await completeSiteBindingFlow(chosenSite, worker, callerIdentity, dispatchTarget, speakerPhone);
+              return;
+            }
+          } else {
+            pendingCourtSelections.delete(speakerPhone);
+          }
+        }
+
+        // Executive / Supervisor Remote Check-In via Voice ("Check me into T10 Court 3")
         if (/^(?:check\s*(?:me\s*)?in(?:to|\s+to)|bind\s+(?:me\s+)?to|switch\s+(?:me\s+)?to)\s+\S+/i.test(transcript.trim())) {
           return await handleRemoteSiteCheckIn(transcript, allSites, lookupMaps, worker, callerIdentity, dispatchTarget, speakerPhone, canRemoteBind);
         }
 
-        // Post-Draft 10-Min Lock Check for Voice Confirmations (e.g., "Reply all and send", "Send suggested", or "Please send the email")
+        // Post-Draft 10-Min Lock Check for Voice Confirmations
         if (draftingSessions.has(speakerPhone)) {
           const lockedSession = draftingSessions.get(speakerPhone);
           if (lockedSession.lockedUntil && Date.now() < lockedSession.lockedUntil && (lockedSession.draftedBody || lockedSession.suggestedDraft)) {
@@ -4183,7 +4268,13 @@ app.post('/webhook', async (req, res) => {
           }
         }
 
-        // Autonomous Returnables ("Where are my A-frames?" & "Picked up A-frames and crates")
+        // V6.2.0 Spoken Weekly Hours -> QBO Supplier Bill Approval ("52 this week", "Total hours 56")
+        const extractedSpokenHours = spokenTriage.reported_hours ?? spokenTriage.structured_payload?.reported_hours ?? extractDeterministicWeeklyHours(transcript);
+        if (spokenTriage.intent === 'WEEKLY_HOURS_LOG' || (extractedSpokenHours !== null && spokenTriage.intent === 'UNKNOWN')) {
+          return await handleWeeklyHoursSubmission(CONFIG, worker, callerIdentity, extractedSpokenHours, transcript, dispatchTarget, dM, dB);
+        }
+
+        // Autonomous Returnables
         if (spokenTriage.intent === 'RETURNABLES_QUERY' || spokenTriage.structured_payload?.returnables_lookup === true) {
           const freshSites = await getCachedSites(true);
           return await dM(dispatchTarget, whatsapp.buildReturnablesTrackerCard(freshSites));
@@ -4199,7 +4290,6 @@ app.post('/webhook', async (req, res) => {
           return await handleReturnablesPickupFlow(spokenTriage, transcript, allSites, activeBoundSite, lookupMaps, callerIdentity, dispatchTarget, dM);
         }
 
-        // Context-Aware Zero-Swarm Maintenance Ticket Creation (Idempotent + On-Site Auto-Start)
         if (spokenTriage.intent === 'CREATE_MAINTENANCE_TICKET') {
           return await handleMaintenanceTicketCreation(CONFIG, spokenTriage, transcript, allSites, activeBoundSite, lookupMaps, callerIdentity, worker, speakerPhone, dispatchTarget, dM);
         }
@@ -4232,7 +4322,6 @@ app.post('/webhook', async (req, res) => {
           return await finance.handleConversationalChangeOrder(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM, dB, callerIdentity);
         }
 
-        // VOICE NLP SWARM BROADCASTER (Field & Shop Dispatch — Explicit Site Hint Overrides Bound Site)
         if (spokenTriage.intent === 'LOGISTICS_DISPATCH') {
           const requestedItem = spokenTriage.structured_payload?.item || spokenTriage.transcript_en || transcript || 'Logistics Items';
           const explicitSiteHint = spokenTriage.referenced_site_name && !/^(none|null|n\/a|unknown)$/i.test(String(spokenTriage.referenced_site_name).trim())
@@ -4334,7 +4423,6 @@ app.post('/webhook', async (req, res) => {
           return await oracle.handleOracleQuery(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM);
         }
 
-        // Fixed 3-Argument Transport Callback for Inventory & Equipment
         if (spokenTriage.intent === 'INVENTORY_QUERY' && inventory?.handleSpokenInventorySnapshot) {
           if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Inventory queries require Fabrication, Warehouse, or Admin roles.`);
           if (metrics && metrics.incrementMetric) metrics.incrementMetric('inventory_queries');
@@ -4405,7 +4493,6 @@ app.post('/webhook', async (req, res) => {
           return await dM(dispatchTarget, `⚠️ Could not locate coordinates or address for "${targetSiteName || 'that site'}".`);
         }
 
-        // DYNAMIC SITE UPDATE OR QUESTION FOR SPOKEN MEMOS
         const isFleetAnalytical = /\b(how many|count|total|list all|which sites|which courts|2024|2025|2026|2027|deposits?|a[-\s]?frames?)\b/i.test(transcriptLower);
         if (isFleetAnalytical && spokenTriage?.intent !== 'DYNAMIC_SITE_UPDATE') {
           return await executeLedgerQuery(CONFIG, transcript, dispatchTarget);
@@ -4481,7 +4568,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
               }
             }
 
-            if (parsed) {
+            if (parsed && Object.keys(parsed).length > 0) {
               const normalized = whatsapp.normalizeSitePayload ? whatsapp.normalizeSitePayload(parsed, activeTargetSite) : parsed;
               const englishTranscript = await translateTextToEnglish(transcript);
               const payload = { 'Last Note': `[VOICE UPDATE] ${callerIdentity.name}: "${englishTranscript}"`, 'Last Intent': 'DYNAMIC_SITE_UPDATE' };
@@ -4501,9 +4588,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
                   const writtenSummary = writtenKeys.map(k => `${k}: *${writeResult.writtenFields[k]}*`).join('\n• ');
                   return await dM(dispatchTarget, `✅ Logged to the *${getSiteDisplayName(activeTargetSite)}* ledger.\n\n*Successfully Updated:*\n• ${writtenSummary}`);
                 }
-                return await dM(dispatchTarget, `⚠️ Logged to the *${getSiteDisplayName(activeTargetSite)}* ledger, but Airtable rejected the specific column updates (Schema mismatch).`);
               }
-              return await dM(dispatchTarget, `❌ Failed to update the *${getSiteDisplayName(activeTargetSite)}* ledger.`);
             }
           } catch (e) {
             console.error('[Dynamic Extraction Failure]', e.message);
@@ -4535,7 +4620,6 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
 
       console.log(`[Text Engine] Parsing payload: "${txt}" from ${dispatchTarget} (Caller: ${callerIdentity.name}, Roles: [${userRoles.join(', ')}])`);
 
-      // Active One-Tap Client Reply Mode (Text -> Direct WhatsApp Dispatch to Client)
       if (!interactiveButtonId && clientReplySessions.has(speakerPhone)) {
         const cSession = clientReplySessions.get(speakerPhone);
         if (cSession.active && Date.now() - cSession.timestamp <= CLIENT_REPLY_TTL_MS) {
@@ -4547,7 +4631,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         }
       }
 
-      // Pending Multi-Court Disambiguation Reply Interceptor (e.g., "4" or "Court X 4")
+      // Pending Multi-Court Disambiguation Reply Interceptor ("3", "Court 3", "T10 Court 3")
       if (!interactiveButtonId && pendingCourtSelections.has(speakerPhone)) {
         const pendingSel = pendingCourtSelections.get(speakerPhone);
         if (Date.now() - pendingSel.timestamp <= MULTI_COURT_SELECT_TTL_MS && whatsapp.resolveCourtSelection) {
@@ -4562,7 +4646,6 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         }
       }
 
-      // Manual RAM Cache Buster
       if (lTxt === '/refresh') {
         if (!userRoles.some(r => r.includes('admin')) && !isMasterAdmin) {
           return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Restricted to Admin.`);
@@ -4585,12 +4668,10 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         }
       }
 
-      // Executive / Supervisor Remote Check-In Override ("Check into Courtside 1" or "/checkin Courtside 1")
       if (/^(?:\/(?:checkin|bind)\b|(?:check\s*(?:me\s*)?in(?:to|\s+to)|bind\s+to)\s+\S+)/i.test(txt)) {
         return await handleRemoteSiteCheckIn(txt, allSites, lookupMaps, worker, callerIdentity, dispatchTarget, speakerPhone, canRemoteBind);
       }
 
-      // Direct /returnables, /aframes, /crates Slash Commands
       if (lTxt === '/returnables' || lTxt === '/aframes' || lTxt === '/crates') {
         const freshSites = await getCachedSites(true);
         if (whatsapp.buildReturnablesTrackerCard) {
@@ -4598,7 +4679,6 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         }
       }
 
-      // Direct /inventory and /equipment Slash Commands (Avoids /inv collision with QBO invoicing)
       if (lTxt === '/inventory' || lTxt === '/stock' || lTxt.startsWith('/inventory ') || lTxt.startsWith('/stock ')) {
         if (!hasInventoryAccess) {
           return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Access Denied. Inventory queries require Fabrication, Warehouse, or Admin roles.`);
@@ -4622,7 +4702,6 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Equipment module offline.`);
       }
 
-      // Active Executive Drafting Mode + 10-Minute Post-Draft Conversational Lock (Supports CC, Reply All & Zero-Dictation Suggested Send)
       if (draftingSessions.has(speakerPhone) && !interactiveButtonId) {
         const session = draftingSessions.get(speakerPhone);
 
@@ -4633,7 +4712,6 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
             return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🗑️ Drafting mode cancelled.`);
           }
 
-          // Zero-Dictation Fast Path inside active mode: "Send suggested" / "Reply all with suggested"
           if (/^(?:please\s+)?(?:send|dispatch|use|approve)\s+(?:the\s+)?suggested(?:\s+(?:draft|reply))?(?:\s+to\s+all)?[.!]?$/i.test(lTxt) && session.suggestedDraft) {
             applyConversationalCcDirectives(txt, session, allContacts);
             session.active = false;
@@ -4651,7 +4729,6 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
             return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🗑️ Draft cleared.`);
           }
 
-          // Pure CC toggle without sending yet (e.g., "Reply all", "Drop CC", "Only to sender")
           if (/^(?:reply\s+all|include\s+cc|keep\s+cc|drop\s+cc|remove\s+cc|no\s+cc|only\s+to\s+sender|sender\s+only)$/i.test(lTxt)) {
             applyConversationalCcDirectives(txt, session, allContacts);
             draftingSessions.set(speakerPhone, session);
@@ -4692,10 +4769,10 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
       if (lTxt === '/help' || lTxt === 'help' || lTxt === '?') {
         const helpMenu = `🛠️ *TITAN OS | COMMAND CENTER*\n` +
                          `━━━━━━━━━━━━━━━━━━━━\n` +
-                         `*👷 Field Installation & Maintenance*\n` +
-                         `• Drop a 📍 Pin to check in (or \`/checkin [Site]\` for Admin/Supervisor).\n` +
+                         `*👷 Field Installation, Hours & Maintenance*\n` +
+                         `• Drop a 📍 Pin to check in (speak or type court # at multi-court venues).\n` +
                          `• Send photos/videos/receipts to log expenses, build milestones, or maintenance sweeps.\n` +
-                         `• Voice: "Create a maintenance ticket at T10 Court 4 for Wednesday for glass replacement"\n\n` +
+                         `• Hourly crew: text or voice weekly hours (e.g., *"52 this week"*).\n\n` +
                          `*🏟️ Court Specs & Airtable Analytics*\n` +
                          `• "What court configuration does Weiss have?"\n` +
                          `• "Where are my A-frames?" or \`/returnables\`\n` +
@@ -4712,7 +4789,14 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, helpMenu);
       }
 
-      // Direct Navigation / Map Shortcut
+      // V6.2.0 Zero-Latency Deterministic Weekly Hours Fast-Path ("52 this week", "Evening total hours 56 Thankyou", "Hello boss...67 hrs this week")
+      const deterministicHours = extractDeterministicWeeklyHours(txt);
+      if (deterministicHours !== null && !txt.startsWith('/')) {
+        const dM = (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m);
+        const dB = (t, m, b) => whatsapp.sendWhatsAppButtons(CONFIG, t, m, b);
+        return await handleWeeklyHoursSubmission(CONFIG, worker, callerIdentity, deterministicHours, txt, dispatchTarget, dM, dB);
+      }
+
       if (lTxt.startsWith('/map ') || /\b(directions to|direction to|location for|map of|how do i get to)\b/i.test(lTxt)) {
         const targetSiteName = txt
           .replace(/^\/map\s*/i, '')
@@ -4801,13 +4885,11 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         return;
       }
 
-      // Fast deterministic text check for A-Frames & Steel Crates before LLM call
       if (/\b(where\s+are\s+(?:my|our|the)\s+(?:a[-\s]?frames?|crates?)|which\s+(?:courts?|sites?)\s+have\s+(?:a[-\s]?frames?|crates?))\b/i.test(lTxt) && whatsapp.buildReturnablesTrackerCard) {
         const freshSites = await getCachedSites(true);
         return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, whatsapp.buildReturnablesTrackerCard(freshSites));
       }
 
-      // Symmetric Text & Voice NLP Triage (with dedicated try/catch isolation)
       const registeredSiteNames = allSites.filter(s => !isExecutiveOrOperationalSite(s)).map(s => getSiteDisplayName(s)).filter(Boolean);
       const boundSiteId = recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget);
       const boundSite = boundSiteId ? allSites.find(s => s.id === boundSiteId) : site;
@@ -4829,7 +4911,12 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
       const dB = (t, m, b) => whatsapp.sendWhatsAppButtons(CONFIG, t, m, b);
 
       if (triage) {
-        // Autonomous Returnables ("Where are my A-frames?" & "Picked up A-frames and crates")
+        // V6.2.0 NLP Weekly Hours Fallback ("I worked forty eight hours")
+        const nlpHours = triage.reported_hours ?? triage.structured_payload?.reported_hours;
+        if (triage.intent === 'WEEKLY_HOURS_LOG' && nlpHours) {
+          return await handleWeeklyHoursSubmission(CONFIG, worker, callerIdentity, nlpHours, txt, dispatchTarget, dM, dB);
+        }
+
         if (triage.intent === 'RETURNABLES_QUERY' || triage.structured_payload?.returnables_lookup === true) {
           const freshSites = await getCachedSites(true);
           return await dM(dispatchTarget, whatsapp.buildReturnablesTrackerCard(freshSites));
@@ -4845,7 +4932,6 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
           return await handleReturnablesPickupFlow(triage, txt, allSites, boundSite, lookupMaps, callerIdentity, dispatchTarget, dM);
         }
 
-        // Context-Aware Zero-Swarm Maintenance Ticket Creation (Idempotent + On-Site Auto-Start)
         if (triage.intent === 'CREATE_MAINTENANCE_TICKET') {
           return await handleMaintenanceTicketCreation(CONFIG, triage, txt, allSites, boundSite, lookupMaps, callerIdentity, worker, speakerPhone, dispatchTarget, dM);
         }
@@ -4878,7 +4964,6 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
           return await finance.handleConversationalChangeOrder(CONFIG, triage, dispatchTarget, getActiveOracleURIs(), dM, dB, callerIdentity);
         }
 
-        // TEXT NLP SWARM BROADCASTER (Field & Shop Dispatch — Explicit Site Hint Overrides Bound Site)
         if (triage.intent === 'LOGISTICS_DISPATCH') {
           const requestedItem = triage.structured_payload?.item || triage.transcript_en || txt || 'Logistics Items';
           const explicitSiteHint = triage.referenced_site_name && !/^(none|null|n\/a|unknown)$/i.test(String(triage.referenced_site_name).trim())
@@ -4980,7 +5065,6 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
           return await oracle.handleOracleQuery(CONFIG, triage, dispatchTarget, getActiveOracleURIs(), dM);
         }
 
-        // Fixed 3-Argument Transport Callback for Inventory & Equipment
         if (triage.intent === 'INVENTORY_QUERY' && inventory?.handleSpokenInventorySnapshot) {
           if (!hasInventoryAccess) return await dM(dispatchTarget, `⚠️ Access Denied. Inventory queries require Fabrication, Warehouse, or Admin roles.`);
           if (metrics && metrics.incrementMetric) metrics.incrementMetric('inventory_queries');
@@ -5052,7 +5136,6 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
           return await dM(dispatchTarget, `⚠️ Could not locate coordinates or address for "${targetSiteName || 'that site'}".`);
         }
 
-        // Fallback Site Update or Question Triage
         const isFleetAnalytical = /\b(how many|count|total|list all|which sites|which courts|2024|2025|2026|2027|deposits?|a[-\s]?frames?)\b/i.test(lTxt);
         if (isFleetAnalytical && triage?.intent !== 'DYNAMIC_SITE_UPDATE') {
           return await executeLedgerQuery(CONFIG, txt, dispatchTarget);
@@ -5115,7 +5198,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
             }
           }
 
-          if (parsed) {
+          if (parsed && Object.keys(parsed).length > 0) {
             const normalized = whatsapp.normalizeSitePayload ? whatsapp.normalizeSitePayload(parsed, activeTargetSite) : parsed;
             const englishTxt = await translateTextToEnglish(txt);
             const payload = { 'Last Note': `[TEXT UPDATE] ${callerIdentity.name}: "${englishTxt}"`, 'Last Intent': 'DYNAMIC_SITE_UPDATE' };
@@ -5293,9 +5376,10 @@ app.post('/api/sync-oracle', async (req, res) => {
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'healthy',
-    version: '6.1.9',
+    version: '6.2.0',
     oracleDocsLoaded: getActiveOracleURIs().length,
     sitesCached: Array.isArray(memoryCache.sites) ? memoryCache.sites.length : 0,
+    workersCached: Array.isArray(memoryCache.workers) ? memoryCache.workers.length : 0,
     sitesTableResolved: airtableSchemaCache.sitesTable,
     sitesPrimaryField: airtableSchemaCache.sitesPrimaryField,
     reportsTableResolved: airtableSchemaCache.reportsTable
@@ -5344,7 +5428,7 @@ if (!globalThis.__TITAN_SERVER_INITIALIZED__) {
     : 'MISSING';
 
   console.log(`====================================================================`);
-  console.log(`🚀 TITAN OS V6.1.9 SINGLE-THREADED ORCHESTRATOR RUNNING`);
+  console.log(`🚀 TITAN OS V6.2.0 SINGLE-THREADED ORCHESTRATOR RUNNING`);
   console.log(`🔑 Airtable Auth: ${keyFingerprint} | Base: ${CONFIG.airtable.baseId}`);
   console.log(`====================================================================`);
 
