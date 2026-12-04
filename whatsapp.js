@@ -1,5 +1,5 @@
 /**
- * TITAN OS V6.2.1 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
+ * TITAN OS V6.3.2 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
  * Module: whatsapp.js
  * Purpose: Webhooks, Debouncing, NLP Intent Routing (Swarm, Fabrication,
  *          WEEKLY_HOURS_LOG Natural Timesheet Extraction, Zero-Swarm Maintenance
@@ -11,8 +11,8 @@
  *          Durable Supabase + RAM 3-Day Crew Pin Persistence & Pin-to-Sweep
  *          Maintenance Hours Telemetry, Explicit Schema Auto-Drop Logging,
  *          Fallback Outcome Telemetry, Self-Healing Utility->Marketing Template
- *          Cascade (court_status_update -> joy_cannon_update + 24h Native Image
- *          Fallback), Adaptive 10-Min Pro->Flash Circuit Breaker, Model-Type
+ *          Cascade ('en'-first court_status_update -> joy_cannon_update + 24h Native
+ *          Image Fallback), Adaptive 10-Min Pro->Flash Circuit Breaker, Model-Type
  *          Indoor Weather Guard, Supabase Private Vault Storage, BOM Triggers, and
  *          Thread-Aware Inbound Email Gatekeeper.
  */
@@ -664,8 +664,8 @@ async function sendWhatsAppTemplateDetailed(config, toTarget, templateName, vari
 
   const cachedLang = resolvedTemplateLangCache.get(templateName);
   const langCandidates = cachedLang
-    ? [cachedLang, ...['en_US', 'en', 'en_CA', 'en_GB'].filter(l => l !== cachedLang)]
-    : ['en_US', 'en', 'en_CA', 'en_GB'];
+    ? [cachedLang, ...['en', 'en_US', 'en_CA', 'en_GB'].filter(l => l !== cachedLang)]
+    : ['en', 'en_US', 'en_CA', 'en_GB'];
 
   const url = `${config.meta.graphApiUrl}/${config.meta.phoneNumberId}/messages`;
   let lastErrorSummary = 'Template rejected by Meta';
@@ -867,7 +867,6 @@ async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText,
 
   return { deliveredCount, fallbackCount, blockedCount: blockedDiagnostics.length };
 }
-
 // ====================================================================
 // 3. GEOSPATIAL, METEOROLOGICAL & RETURNABLES TELEMETRY
 // ====================================================================
@@ -1457,6 +1456,7 @@ function updateSessionContext(fromPhone, update) {
   if (!getUserBoundSiteId(fromPhone)) return;
   console.log(`[Session State] Updated context for ${fromPhone}:`, update);
 }
+
 // ====================================================================
 // 5. NLP INTENT CLASSIFICATION (GEMINI PRO -> FLASH CASCADE)
 // ====================================================================
@@ -1548,7 +1548,6 @@ Rules:
 
   return JSON.parse(rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
 }
-
 // ====================================================================
 // 6. BLIND VISUAL FORENSICS, PRACTICAL SAND/CLEAN THRESHOLD & PIPELINE
 // ====================================================================
