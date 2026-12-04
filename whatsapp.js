@@ -1,20 +1,21 @@
 /**
- * TITAN OS V6.3.2 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
+ * TITAN OS V6.3.3 — META WHATSAPP TRANSPORT & MULTIMODAL INGRESS
  * Module: whatsapp.js
- * Purpose: Webhooks, Debouncing, NLP Intent Routing (Swarm, Fabrication,
+ * Purpose: Webhooks, Debouncing, Flash-First NLP Intent Routing (Swarm, Fabrication,
  *          WEEKLY_HOURS_LOG Natural Timesheet Extraction, Zero-Swarm Maintenance
  *          Ticket Scheduling, On-Site Maintenance Narration Auto-Start, &
  *          Autonomous Returnables Tracking for A-Frames & Steel Crates),
  *          Voice-Aware Multi-Court Selection ("Court 3", "Number 3", "T10 Court 3"),
  *          Spoken/Caption Wrong-Site Self-Correction on Video Sweeps,
- *          Cold-Pass Zero-UI Receipt Photo Auto-Routing to QBO Expenses,
+ *          Cold-Pass Zero-UI Receipt Photo Auto-Routing with One-Tap Payroll Buttons,
  *          Durable Supabase + RAM 3-Day Crew Pin Persistence & Pin-to-Sweep
  *          Maintenance Hours Telemetry, Explicit Schema Auto-Drop Logging,
  *          Fallback Outcome Telemetry, Self-Healing Utility->Marketing Template
  *          Cascade ('en'-first court_status_update -> joy_cannon_update + 24h Native
- *          Image Fallback), Adaptive 10-Min Pro->Flash Circuit Breaker, Model-Type
- *          Indoor Weather Guard, Supabase Private Vault Storage, BOM Triggers, and
- *          Thread-Aware Inbound Email Gatekeeper.
+ *          Image Fallback), Adaptive 10-Min Pro->Flash Circuit Breaker (Pro-First
+ *          for Multimodal Forensics, Flash-First for Routine Triage/Email/Translation),
+ *          Model-Type Indoor Weather Guard, Supabase Private Vault Storage, BOM
+ *          Triggers, and Thread-Aware Inbound Email Gatekeeper.
  */
 
 const crypto = require('crypto');
@@ -24,7 +25,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 
 // ====================================================================
-// 0. GLOBAL UTILITIES (BACKOFF, ADAPTIVE PRO->FLASH BREAKER & E.164)
+// 0. GLOBAL UTILITIES (BACKOFF, ADAPTIVE PRO/FLASH ROUTER & E.164)
 // ====================================================================
 
 const PRO_CIRCUIT_COOLDOWN_MS = 10 * 60 * 1000; // 10-minute bypass on Pro 503/timeout brownouts
@@ -66,7 +67,7 @@ async function fetchWithExponentialBackoff(url, options = {}, retries = 2, timeo
   }
 }
 
-function buildGeminiCandidateUrls(config, retries, timeoutMs) {
+function buildGeminiCandidateUrls(config, retries, timeoutMs, preferFlash = false) {
   const apiKey = String(config?.gemini?.apiKey || process.env.GEMINI_API_KEY || '').trim();
   const baseEndpoint = String(config?.gemini?.endpoint || 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent').trim();
   const proEndpoint = baseEndpoint;
@@ -75,33 +76,47 @@ function buildGeminiCandidateUrls(config, retries, timeoutMs) {
     : baseEndpoint;
   const modernFlashEndpoint = baseEndpoint.replace(/gemini-[^:]+/, 'gemini-3.8-flash');
 
-  const candidates = [];
-  if (!isProCircuitOpen()) {
-    candidates.push({
-      label: 'gemini-2.5-pro',
-      url: `${proEndpoint}?key=${apiKey}`,
-      retries: 0,
-      timeoutMs: Math.min(timeoutMs, 18000)
-    });
-  }
-  candidates.push({
+  const proCandidate = {
+    label: 'gemini-2.5-pro',
+    url: `${proEndpoint}?key=${apiKey}`,
+    retries: 0,
+    timeoutMs: Math.min(timeoutMs, 18000)
+  };
+  const flashCandidate = {
     label: 'gemini-2.5-flash',
     url: `${flashEndpoint}?key=${apiKey}`,
     retries: Math.max(1, retries),
     timeoutMs
-  });
-  if (modernFlashEndpoint !== flashEndpoint && modernFlashEndpoint !== proEndpoint) {
-    candidates.push({
-      label: 'gemini-3.8-flash',
-      url: `${modernFlashEndpoint}?key=${apiKey}`,
-      retries: 0,
-      timeoutMs
-    });
+  };
+  const modernFlashCandidate = (modernFlashEndpoint !== flashEndpoint && modernFlashEndpoint !== proEndpoint)
+    ? {
+        label: 'gemini-3.8-flash',
+        url: `${modernFlashEndpoint}?key=${apiKey}`,
+        retries: 0,
+        timeoutMs
+      }
+    : null;
+
+  const candidates = [];
+
+  if (preferFlash) {
+    candidates.push(flashCandidate);
+    if (modernFlashCandidate) candidates.push(modernFlashCandidate);
+    if (!isProCircuitOpen()) candidates.push(proCandidate);
+    return candidates;
+  }
+
+  if (!isProCircuitOpen()) {
+    candidates.push(proCandidate);
+  }
+  candidates.push(flashCandidate);
+  if (modernFlashCandidate) {
+    candidates.push(modernFlashCandidate);
   }
   return candidates;
 }
 
-async function callGeminiFastJson(config, payload, retries = 2, timeoutMs = 45000) {
+async function callGeminiFastJson(config, payload, retries = 2, timeoutMs = 45000, preferFlash = true) {
   const cleanPayload = {
     ...payload,
     generationConfig: {
@@ -113,7 +128,7 @@ async function callGeminiFastJson(config, payload, retries = 2, timeoutMs = 4500
   delete cleanPayload.generationConfig.thinkingConfig;
 
   const bodyStr = JSON.stringify(cleanPayload);
-  const candidates = buildGeminiCandidateUrls(config, retries, timeoutMs);
+  const candidates = buildGeminiCandidateUrls(config, retries, timeoutMs, preferFlash);
 
   let lastRes = null;
   let lastErr = null;
@@ -713,7 +728,7 @@ async function sendWhatsAppTemplateDetailed(config, toTarget, templateName, vari
         continue;
       }
 
-      if (errData.includes('132012') || errData.includes('132000')) {
+      if (errData.includes('132012') || errData.includes('132000') || errData.includes('131053') || errData.includes('131009')) {
         const fallbackShapes = [
           { includeHeader: false, params: fourBodyParams, label: 'body-only 4-param' },
           { includeHeader: Boolean(headerImageUrl), params: threeBodyParams, label: 'header + 3-param' },
@@ -1458,7 +1473,7 @@ function updateSessionContext(fromPhone, update) {
 }
 
 // ====================================================================
-// 5. NLP INTENT CLASSIFICATION (GEMINI PRO -> FLASH CASCADE)
+// 5. NLP INTENT CLASSIFICATION (FLASH-FIRST FOR SPEED & COST SCALE)
 // ====================================================================
 
 async function triageSpokenOrTextNLP(config, rawInput, activeSitesList, isAudio = false, audioItems = [], fromPhone, boundSite = null) {
@@ -1535,7 +1550,8 @@ Rules:
     }
   };
 
-  const res = await callGeminiFastJson(config, payload, 2, 35000);
+  // V6.3.3: Flash-first for routine NLP intent classification (faster, lower cost, avoids Pro 503s)
+  const res = await callGeminiFastJson(config, payload, 2, 35000, true);
 
   if (!res || !res.ok) {
     const errorText = res ? await res.text() : 'Network timeout';
@@ -1695,7 +1711,8 @@ async function translateSummaryToEnglishForClient(config, text, workerLang = 'En
     generationConfig: { temperature: 0.0 }
   });
 
-  const candidates = buildGeminiCandidateUrls(config, 1, 20000);
+  // V6.3.3: Flash-first for routine client summary translation
+  const candidates = buildGeminiCandidateUrls(config, 1, 20000, true);
   for (const candidate of candidates) {
     try {
       const res = await fetchWithExponentialBackoff(candidate.url, {
@@ -1896,7 +1913,8 @@ Output strictly JSON: {"is_padel_court": boolean, "is_receipt": boolean, "detect
   };
 
   try {
-    const res = await callGeminiFastJson(config, payload, 1, 25000);
+    // V6.3.3: Flash-first for fast cold visual classification (receipt vs. court vs. macro)
+    const res = await callGeminiFastJson(config, payload, 1, 25000, true);
     if (!res || !res.ok) return { is_padel_court: true, is_receipt: false, detected_scene: 'Bypassed on API error' };
 
     const data = await res.json();
@@ -1972,7 +1990,8 @@ async function evaluateCourtMediaBatch(config, items, cumulativeContext, mainten
     }
   };
 
-  const candidates = buildGeminiCandidateUrls(config, 0, 75000).map((c, idx) => ({
+  // Pro-first for deep 10-Gate multimodal court forensics (with 10m circuit breaker to Flash on brownouts)
+  const candidates = buildGeminiCandidateUrls(config, 0, 75000, false).map((c, idx) => ({
     ...c,
     timeoutMs: idx === 0 && c.label === 'gemini-2.5-pro' ? 75000 : 45000
   }));
@@ -2085,18 +2104,20 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       coldGroundTruth = await inspectBlindVisualGroundTruth(config, firstVisual, combinedCaptions, dispatchTarget, site, site, airtableWriteWithAutoDrop);
 
       if (coldGroundTruth && coldGroundTruth.is_receipt === true) {
-        console.log(`[Zero-UI Receipt Router] Cold pass detected financial receipt from ${workerName}. Routing directly to QBO Expenses.`);
+        console.log(`[Zero-UI Receipt Router] Cold pass detected financial receipt from ${workerName}. Routing to Payroll receipt triage.`);
         try {
           const finance = require('./finance');
           if (finance && typeof finance.handleReceiptUpload === 'function') {
             const wrappedSend = (target, msg) => sendWhatsAppMessage(config, target, msg);
+            const wrappedButtons = (cfg, target, bodyText, btns) => sendWhatsAppButtons(cfg || config, target, bodyText, btns);
             await finance.handleReceiptUpload(
               config,
               currentBatch,
               dispatchTarget,
               wrappedSend,
               { ...(callerIdentity || {}), name: workerName, workerRecord: worker },
-              airtableWriteWithAutoDrop
+              airtableWriteWithAutoDrop,
+              wrappedButtons
             );
             return;
           }
@@ -2783,13 +2804,14 @@ Return STRICTLY JSON:
   "draft_reply": "If is_critical is true, draft a warm, concise reply from Bob Burk (no subject line, sign off simply as 'Best regards, Bob Burk', mention availability via call/text/WhatsApp at 437-928-7172 if external client). Keep under 320 characters. If false, return empty string."
 }`;
 
+    // V6.3.3: Flash-first for routine inbound email triage & noise filtering
     const res = await callGeminiFastJson(config, {
       contents: [{ role: 'user', parts: [{ text: triagePrompt }] }],
       generationConfig: {
         temperature: 0.0,
         responseMimeType: 'application/json'
       }
-    }, 2, 25000);
+    }, 2, 25000, true);
 
     if (!res || !res.ok) {
       console.error('[Email Handler] Gemini triage failed:', res ? await res.text() : 'Network timeout');
