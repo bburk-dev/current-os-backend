@@ -1,17 +1,18 @@
 /**
- * TITAN OS V6.3.1 — HEADLESS WHATSAPP ERP ORCHESTRATOR
+ * TITAN OS V6.3.2 — HEADLESS WHATSAPP ERP ORCHESTRATOR
  * Module: server.js
  * Purpose: Single-Threaded Atomic Boot (WEB_CONCURRENCY=1), Loud Module Boot Diagnostics,
- *          Native Meta Webhooks (v21.0), Credential Sanitization, Rate-Limited Airtable
- *          Pacer & Universal 422 Schema Auto-Healer, Adaptive 10-Min Pro->Flash Circuit
- *          Breaker, Single & Batch WhatsApp Contact Card ('contacts') Subscriber Assignment
- *          to Single/Multi-Court Sites ('Subscribed Phones' + 'Contacts'), One-Tap Payroll
- *          Receipt Triage (100% Out-of-Pocket HST Pass-Through vs. Company Card -> QBO),
- *          Early / Exception Subcontractor Court Payout Staging (Zero Access-Denied Wall),
- *          Autonomous Gate 2/5/7 BOM Depletion Trigger, Spoken Supply/Consumable Intake,
- *          Role-Scoped V1 Field + Fabrication Reports ('Executive Leadership'), Central
- *          Network & Partner Oversight ('iNOC Manager'), Weekly & Month-End Digests
- *          ('Bookkeeping' — Vanessa), Thread-Aware Gmail Copilot, and Two-Way Client Concierge.
+ *          Native Meta Webhooks (v21.0) with Async Delivery Telemetry & /deliveries Ring Buffer,
+ *          Credential Sanitization, Rate-Limited Airtable Pacer & Universal 422 Schema
+ *          Auto-Healer, Adaptive 10-Min Pro->Flash Circuit Breaker, Single & Batch WhatsApp
+ *          Contact Card ('contacts') Subscriber Assignment to Single/Multi-Court Sites
+ *          ('Subscribed Phones' + 'Contacts'), One-Tap Payroll Receipt Triage (100% Out-of-Pocket
+ *          HST Pass-Through vs. Company Card -> QBO), Early / Exception Subcontractor Court
+ *          Payout Staging (Zero Access-Denied Wall), Autonomous Gate 2/5/7 BOM Depletion Trigger,
+ *          Spoken Supply/Consumable Intake, Role-Scoped V1 Field + Fabrication Reports
+ *          ('Executive Leadership'), Central Network & Partner Oversight ('iNOC Manager'),
+ *          Weekly & Month-End Digests ('Bookkeeping' — Vanessa), Thread-Aware Gmail Copilot,
+ *          and Two-Way Client Concierge.
  */
 
 // ====================================================================
@@ -326,7 +327,7 @@ CONFIG.getGateName = getGateName;
 CONFIG.computeSiteGateProgress = computeSiteGateProgress;
 
 // ====================================================================
-// 2. STATE MACHINES, CIRCUIT BREAKER, AIRTABLE PACER & CACHE-ASIDE
+// 2. STATE MACHINES, DELIVERY RING BUFFER, CIRCUIT BREAKER & AIRTABLE PACER
 // ====================================================================
 let oracleFileURIs = [];
 let schemaDriftEventCount = 0;
@@ -338,6 +339,7 @@ const CONTACT_CARD_BUFFER_TTL_MS = 10 * 60 * 1000;
 const DRAFT_LOCK_TTL_MS = 10 * 60 * 1000;
 const CLIENT_REPLY_TTL_MS = 15 * 60 * 1000;
 const PRO_CIRCUIT_COOLDOWN_MS = 10 * 60 * 1000;
+const MAX_DELIVERY_RING_SIZE = 30;
 let serverProCircuitOpenUntil = 0;
 
 const pendingNewSiteRequests = new Map();
@@ -350,6 +352,72 @@ const DEDUP_TTL_MS = 300 * 1000;
 const draftingSessions = new Map();
 const recentEmailThreadsBySender = new Map();
 const clientReplySessions = new Map();
+const recentMetaDeliveries = []; // Ring buffer of Meta outbound status webhooks for /deliveries
+
+function recordMetaDeliveryStatus(statusObj) {
+  try {
+    if (!statusObj) return;
+    const recipient = String(statusObj.recipient_id || 'unknown').replace(/\D/g, '') || 'unknown';
+    const status = String(statusObj.status || 'unknown').toLowerCase();
+    const msgId = String(statusObj.id || '').trim();
+    const errSummary = Array.isArray(statusObj.errors) && statusObj.errors.length > 0
+      ? statusObj.errors.map(e => `${e.code}: ${e.title || e.message || 'Unknown error'}`).join(' | ')
+      : null;
+
+    const existingIdx = msgId ? recentMetaDeliveries.findIndex(d => d.msgId === msgId) : -1;
+    const entry = {
+      msgId,
+      recipient,
+      status,
+      error: errSummary,
+      updatedAt: new Date().toLocaleTimeString('en-CA', { timeZone: 'America/Toronto', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    };
+
+    if (existingIdx >= 0) {
+      recentMetaDeliveries[existingIdx] = entry;
+    } else {
+      recentMetaDeliveries.unshift(entry);
+      if (recentMetaDeliveries.length > MAX_DELIVERY_RING_SIZE) {
+        recentMetaDeliveries.pop();
+      }
+    }
+  } catch (e) {}
+}
+
+function buildMetaDeliveriesCard(workers = [], contacts = []) {
+  if (recentMetaDeliveries.length === 0) {
+    return `📡 *TITAN OS | OUTBOUND DELIVERY LOG*\n──────────────────────────────\nNo Meta delivery receipts recorded since last boot.`;
+  }
+
+  const nameByDigits = new Map();
+  for (const w of workers) {
+    const raw = String(w.fields?.['WhatsApp Number'] || w.fields?.['Phone E164'] || w.fields?.['Phone'] || '').replace(/\D/g, '');
+    if (raw) nameByDigits.set(raw.slice(-10), w.fields?.['Full Name'] || raw);
+  }
+  for (const c of contacts) {
+    const raw = String(c.fields?.['WhatsApp Number'] || c.fields?.['Phone'] || c.fields?.['Mobile'] || '').replace(/\D/g, '');
+    if (raw && !nameByDigits.has(raw.slice(-10))) {
+      nameByDigits.set(raw.slice(-10), c.fields?.['Full Name'] || c.fields?.['Name'] || raw);
+    }
+  }
+
+  const lines = recentMetaDeliveries.slice(0, 15).map(d => {
+    const label = nameByDigits.get(d.recipient.slice(-10)) || `+${d.recipient}`;
+    const icon = d.status === 'failed' ? '❌' : (d.status === 'read' ? '👀' : (d.status === 'delivered' ? '✅' : '📤'));
+    const errPart = d.error ? ` — _${d.error.slice(0, 80)}_` : '';
+    return `${icon} *${label}* (${d.updatedAt}): ${d.status.toUpperCase()}${errPart}`;
+  });
+
+  const failCount = recentMetaDeliveries.filter(d => d.status === 'failed').length;
+  return (
+    `📡 *TITAN OS | META DELIVERY RECEIPTS*\n` +
+    `──────────────────────────────\n` +
+    `Showing latest *${lines.length}* (${failCount} failed since boot):\n\n` +
+    `${lines.join('\n')}\n` +
+    `──────────────────────────────\n` +
+    `_Error 131047 = outside 24h window (requires active Utility template)._`
+  ).slice(0, 4000);
+}
 
 const airtableSchemaCache = {
   discovered: false,
@@ -4123,7 +4191,24 @@ app.post('/webhook', async (req, res) => {
 
     const entry = body.entry?.[0];
     const changes = entry?.changes?.[0]?.value;
-    if (changes?.statuses) return;
+
+    // V6.3.2: Live Meta Async Delivery Receipt Logger & /deliveries Ring Buffer
+    if (Array.isArray(changes?.statuses) && changes.statuses.length > 0) {
+      for (const st of changes.statuses) {
+        recordMetaDeliveryStatus(st);
+        const recipient = st.recipient_id || 'unknown';
+        const status = String(st.status || 'unknown').toLowerCase();
+        if (status === 'failed') {
+          const errSummary = (st.errors || [])
+            .map(e => `${e.code}: ${e.title || e.message || 'Unknown error'}`)
+            .join(' | ');
+          console.error(`[Meta Delivery FAILED] To: ${recipient} | MsgID: ${st.id} | ${errSummary}`);
+        } else if (status === 'delivered' || status === 'sent' || status === 'read') {
+          console.log(`[Meta Delivery] To: ${recipient} | Status: ${status.toUpperCase()} | MsgID: ${st.id}`);
+        }
+      }
+      return;
+    }
 
     const message = changes?.messages?.[0];
     if (!message) return;
@@ -5610,6 +5695,14 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         return;
       }
 
+      // V6.3.2 Zero-UI Meta Delivery Receipts Check (/deliveries)
+      if (lTxt === '/deliveries' || lTxt === '/delivery') {
+        if (!canAssignSubscribers) {
+          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🔒 Outbound delivery logs require Executive Leadership, Supervisor, or iNOC Manager roles.`);
+        }
+        return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, buildMetaDeliveriesCard(allWorkers, allContacts));
+      }
+
       if (lTxt === '/refresh') {
         if (!userRoles.some(r => r.includes('executive')) && !isMasterAdmin) {
           return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Restricted to Executive Leadership.`);
@@ -5738,7 +5831,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
       }
 
       if (lTxt === '/help' || lTxt === 'help' || lTxt === '?') {
-        const helpMenu = `🛠️ *TITAN OS V6.3.1 | COMMAND CENTER*\n` +
+        const helpMenu = `🛠️ *TITAN OS V6.3.2 | COMMAND CENTER*\n` +
                          `━━━━━━━━━━━━━━━━━━━━\n` +
                          `*👷 Field, Shop & Weekly Receipts*\n` +
                          `• Drop a 📍 Pin to check in; snap receipt photos for weekly payout.\n` +
@@ -5747,10 +5840,11 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
                          `• Hourly crew: text or voice weekly hours (*"52 this week"*).\n\n` +
                          `*📇 Zero-UI Subscriber Cards*\n` +
                          `• Forward 1 or multiple WhatsApp Contact Cards + voice/text court(s) (*"Assign Cliff to TrounceCorp 1"* or *"Courts 1 to 6"*).\n\n` +
-                         `*📊 Role-Scoped V1 Reports*\n` +
+                         `*📊 Role-Scoped V1 Reports & Telemetry*\n` +
                          `• \`/report\`, \`/field\`, \`/fab\` — V1 Field & Fabrication/Backlog (Executive)\n` +
                          `• \`/inoc\` — Central Network, Partners & Trailers (iNOC Manager)\n` +
-                         `• \`/bookkeeping\`, \`/month-end\` — Weekly Payouts & EOM Inventory (Bookkeeping)\n\n` +
+                         `• \`/bookkeeping\`, \`/month-end\` — Weekly Payouts & EOM Inventory (Bookkeeping)\n` +
+                         `• \`/deliveries\` — Live Meta Outbound Delivery Receipts\n\n` +
                          `*📦 Resources, Oracle & 💰 Finance*\n` +
                          `• \`/inventory\`, \`/equipment\`, \`/returnables\`, \`/docs\`, \`/readiness [Site]\`\n` +
                          `• "What is my 30+ AR?" | "Create an estimate for [Client]..."`;
@@ -6372,7 +6466,7 @@ app.post('/api/sync-oracle', async (req, res) => {
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'healthy',
-    version: '6.3.1',
+    version: '6.3.2',
     oracleDocsLoaded: getActiveOracleURIs().length,
     sitesCached: Array.isArray(memoryCache.sites) ? memoryCache.sites.length : 0,
     workersCached: Array.isArray(memoryCache.workers) ? memoryCache.workers.length : 0,
@@ -6380,6 +6474,8 @@ app.get('/health', (req, res) => {
     sitesPrimaryField: airtableSchemaCache.sitesPrimaryField,
     reportsTableResolved: airtableSchemaCache.reportsTable,
     schemaDriftEventsSinceBoot: schemaDriftEventCount,
+    recentDeliveryCount: recentMetaDeliveries.length,
+    recentDeliveryFailures: recentMetaDeliveries.filter(d => d.status === 'failed').length,
     geminiProCircuitOpen: Date.now() < serverProCircuitOpenUntil
   });
 });
@@ -6429,7 +6525,7 @@ if (!globalThis.__TITAN_SERVER_INITIALIZED__) {
     : 'MISSING';
 
   console.log(`====================================================================`);
-  console.log(`🚀 TITAN OS V6.3.1 SINGLE-THREADED ORCHESTRATOR RUNNING`);
+  console.log(`🚀 TITAN OS V6.3.2 SINGLE-THREADED ORCHESTRATOR RUNNING`);
   console.log(`🔑 Airtable Auth: ${keyFingerprint} | Base: ${CONFIG.airtable.baseId}`);
   console.log(`====================================================================`);
 
