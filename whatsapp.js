@@ -1,10 +1,11 @@
 /**
- * TITAN OS V6.3.4 — META WHATSAPP TRANSPORT, COLD-WINDOW BRIDGE & MULTIMODAL INGRESS
- * Module: whatsapp.js
+ * TITAN OS V6.3.5 — META WHATSAPP TRANSPORT, COLD-WINDOW BRIDGE & MULTIMODAL INGRESS
+ * Module: whatsapp.js (CHUNK 1 OF 3)
  * Purpose: Webhooks, 3.5s Burst Debouncing, Flash-First NLP Intent Routing,
- *          Live Meta WABA Template Schema Introspection (Auto-Detecting Approved
- *          Template Names, Locales, Header Types & Exact {{N}} Body Parameter Counts)
- *          with 4->3->2->1->0 Parameter Self-Healing Cascade & Cold-Worker Wake Bridge,
+ *          Auto-Discovering Meta WABA Template Schema Introspection (Auto-Detecting WABA ID,
+ *          Approved Template Names, Locales, Header Types & Exact {{N}} Body Parameter Counts)
+ *          with Full Multi-Locale x Multi-Shape (Body-Only & Image-Header, 0..5 Params)
+ *          Self-Healing Cascade & Loud Meta Diagnostics, Cold-Worker Wake Bridge,
  *          Autonomous Spontaneous Maintenance Lifecycle (Sweep #1 Pre-Work Fluff/Debris
  *          Auto-Opens 'In Progress' Ticket Internally -> Sweep #2 Clean Groomed Court
  *          Seals Ticket 'Complete' & Fires Subscriber Joy Cannon), Voice-Aware
@@ -188,13 +189,14 @@ const DEBOUNCE_DELAY_MS = 3500;
 const lastDroppedCoordinates = new Map();
 const userActiveSiteMap = new Map();
 const dailyEasterEggTracker = new Map();
-const resolvedTemplateLangCache = new Map();
+const resolvedTemplateShapeCache = new Map(); // Key: templateName -> { language, includeHeader, hasTextHeader, paramCount }
 const siteCumulativeGatesMap = new Map(); // Key: siteId -> Set<canonicalGateInt>
 
-// V6.3.4 Live Meta WABA Template Introspection Cache (15-minute TTL)
+// V6.3.5 Live Meta WABA Template Introspection Cache (15-minute TTL + Auto WABA ID Discovery)
 const wabaTemplateSchemaCache = {
+  discoveredWabaId: '',
   fetchedAtMs: 0,
-  templates: [] // [{ name, language, status, category, hasImageHeader, bodyParamCount }]
+  templates: [] // [{ name, language, status, category, hasImageHeader, hasTextHeader, textHeaderParamCount, bodyParamCount, namedParams }]
 };
 const WABA_TEMPLATE_CACHE_TTL_MS = 15 * 60 * 1000;
 
@@ -374,63 +376,9 @@ function addWorkerWeeklyMaintHours(workerId, hoursDelta) {
 // 2. OUTBOUND MESSAGING & SELF-DISCOVERING COLD-WINDOW TEMPLATE ENGINE
 // ====================================================================
 
-async function discoverApprovedWabaTemplates(config, force = false) {
-  const now = Date.now();
-  if (!force && wabaTemplateSchemaCache.templates.length > 0 && (now - wabaTemplateSchemaCache.fetchedAtMs < WABA_TEMPLATE_CACHE_TTL_MS)) {
-    return wabaTemplateSchemaCache.templates;
-  }
-
-  const wabaId = cleanWabaId(config);
-  if (!wabaId || !config?.meta?.accessToken) return wabaTemplateSchemaCache.templates;
-
-  try {
-    const url = `${config.meta.graphApiUrl}/${wabaId}/message_templates?limit=50&fields=name,language,status,category,components`;
-    const res = await fetchWithExponentialBackoff(url, {
-      headers: { 'Authorization': `Bearer ${config.meta.accessToken}` }
-    }, 1, 12000);
-
-    if (!res || !res.ok) return wabaTemplateSchemaCache.templates;
-    const data = await res.json();
-    const rawList = Array.isArray(data?.data) ? data.data : [];
-
-    const approved = rawList
-      .filter(t => String(t.status || '').toUpperCase() === 'APPROVED')
-      .map(t => {
-        const comps = Array.isArray(t.components) ? t.components : [];
-        const headerComp = comps.find(c => String(c.type || '').toUpperCase() === 'HEADER');
-        const bodyComp = comps.find(c => String(c.type || '').toUpperCase() === 'BODY');
-        const bodyText = String(bodyComp?.text || '');
-        const paramMatches = [...bodyText.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map(m => parseInt(m[1], 10));
-        const bodyParamCount = paramMatches.length > 0 ? Math.max(...paramMatches) : 0;
-        const hasImageHeader = String(headerComp?.format || '').toUpperCase() === 'IMAGE';
-        const hasDocumentHeader = String(headerComp?.format || '').toUpperCase() === 'DOCUMENT';
-        const hasVideoHeader = String(headerComp?.format || '').toUpperCase() === 'VIDEO';
-
-        return {
-          name: String(t.name || '').trim(),
-          language: String(t.language || 'en').trim(),
-          category: String(t.category || '').toUpperCase(),
-          hasImageHeader,
-          hasUnsupportedMediaHeader: hasDocumentHeader || hasVideoHeader,
-          bodyParamCount
-        };
-      })
-      .filter(t => t.name && !t.hasUnsupportedMediaHeader);
-
-    if (approved.length > 0) {
-      wabaTemplateSchemaCache.templates = approved;
-      wabaTemplateSchemaCache.fetchedAtMs = now;
-      console.log(`[WABA Template Discovery] Cached ${approved.length} APPROVED template(s): ${approved.map(t => `${t.name}[${t.language}|${t.bodyParamCount}p${t.hasImageHeader ? '+img' : ''}]`).join(', ')}`);
-    }
-  } catch (err) {
-    console.warn('[WABA Template Discovery] Lookup skipped:', err.message);
-  }
-
-  return wabaTemplateSchemaCache.templates;
-}
-
 function cleanWabaId(config) {
   return String(
+    wabaTemplateSchemaCache.discoveredWabaId ||
     config?.meta?.wabaId ||
     process.env.META_WABA_ID ||
     process.env.WHATSAPP_WABA_ID ||
@@ -439,22 +387,158 @@ function cleanWabaId(config) {
   ).replace(/\s+/g, '').trim();
 }
 
-function buildDynamicBodyParameters(paramCount, variablesObj) {
-  const sanitizeParam = (val, fallback) =>
-    String(val || fallback)
-      .replace(/[\r\n\t]+/g, ' ')
-      .replace(/\s{3,}/g, ' ')
-      .trim()
-      .slice(0, 900);
+async function resolveWabaIdAutomatically(config) {
+  const existing = cleanWabaId(config);
+  if (existing) return existing;
+  if (!config?.meta?.phoneNumberId || !config?.meta?.accessToken) return '';
 
-  const proj = sanitizeParam(variablesObj?.projectName, 'Bounce Padel Court');
-  const mile = sanitizeParam(variablesObj?.milestoneTitle, 'Court Update');
-  const prog = sanitizeParam(variablesObj?.progressStr, '[██████████] Ready');
-  const summ = sanitizeParam(variablesObj?.summary, 'Court status updated.');
+  const graphBase = String(config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
+
+  // Attempt 1: Inspect Phone Number node / debug_token granular_scopes to auto-discover WABA ID without needing env vars
+  try {
+    const debugUrl = `${graphBase}/debug_token?input_token=${encodeURIComponent(config.meta.accessToken)}&access_token=${encodeURIComponent(config.meta.accessToken)}`;
+    const dbgRes = await fetchWithExponentialBackoff(debugUrl, {}, 0, 8000);
+    if (dbgRes && dbgRes.ok) {
+      const dbgData = await dbgRes.json().catch(() => ({}));
+      const scopes = Array.isArray(dbgData?.data?.granular_scopes) ? dbgData.data.granular_scopes : [];
+      const wabaScope = scopes.find(s =>
+        (s.scope === 'whatsapp_business_management' || s.scope === 'whatsapp_business_messaging') &&
+        Array.isArray(s.target_ids) &&
+        s.target_ids.length > 0
+      );
+      if (wabaScope?.target_ids?.[0]) {
+        wabaTemplateSchemaCache.discoveredWabaId = String(wabaScope.target_ids[0]).trim();
+        console.log(`[WABA Auto-Discovery] Resolved WABA ID ${wabaTemplateSchemaCache.discoveredWabaId} via token granular_scopes.`);
+        return wabaTemplateSchemaCache.discoveredWabaId;
+      }
+    }
+  } catch (err) {
+    console.warn('[WABA Auto-Discovery] debug_token lookup skipped:', err.message);
+  }
+
+  return '';
+}
+
+async function discoverApprovedWabaTemplates(config, force = false) {
+  const now = Date.now();
+  if (!force && wabaTemplateSchemaCache.templates.length > 0 && (now - wabaTemplateSchemaCache.fetchedAtMs < WABA_TEMPLATE_CACHE_TTL_MS)) {
+    return wabaTemplateSchemaCache.templates;
+  }
+
+  const wabaId = await resolveWabaIdAutomatically(config);
+  if (!wabaId || !config?.meta?.accessToken) return wabaTemplateSchemaCache.templates;
+
+  try {
+    const graphBase = String(config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
+    const url = `${graphBase}/${wabaId}/message_templates?limit=50&fields=name,language,status,category,parameter_format,components`;
+    const res = await fetchWithExponentialBackoff(url, {
+      headers: { 'Authorization': `Bearer ${config.meta.accessToken}` }
+    }, 1, 12000);
+
+    if (!res || !res.ok) {
+      const errTxt = res ? await res.text().catch(() => '') : 'Network error';
+      console.warn(`[WABA Template Discovery] HTTP ${res ? res.status : 'NET'} for WABA ${wabaId}: ${errTxt.slice(0, 180)}`);
+      return wabaTemplateSchemaCache.templates;
+    }
+
+    const data = await res.json();
+    const rawList = Array.isArray(data?.data) ? data.data : [];
+
+    const approved = rawList
+      .filter(t => String(t.status || '').toUpperCase().startsWith('APPROVED'))
+      .map(t => {
+        const comps = Array.isArray(t.components) ? t.components : [];
+        const headerComp = comps.find(c => String(c.type || '').toUpperCase() === 'HEADER');
+        const bodyComp = comps.find(c => String(c.type || '').toUpperCase() === 'BODY');
+        const bodyText = String(bodyComp?.text || '');
+        const headerText = String(headerComp?.text || '');
+        const headerFormat = String(headerComp?.format || '').toUpperCase();
+
+        // Support BOTH Positional {{1}}, {{2}} AND Named {{project_name}} Meta Utility templates!
+        const numericMatches = [...bodyText.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map(m => parseInt(m[1], 10));
+        const namedMatches = [...bodyText.matchAll(/\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g)].map(m => m[1]);
+        const uniqueNamed = [...new Set(namedMatches)];
+        const bodyParamCount = numericMatches.length > 0
+          ? Math.max(...numericMatches)
+          : uniqueNamed.length;
+
+        const headerNumMatches = [...headerText.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map(m => parseInt(m[1], 10));
+        const headerNamedMatches = [...headerText.matchAll(/\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g)].map(m => m[1]);
+        const textHeaderParamCount = headerFormat === 'TEXT'
+          ? (headerNumMatches.length > 0 ? Math.max(...headerNumMatches) : [...new Set(headerNamedMatches)].length)
+          : 0;
+
+        const hasImageHeader = headerFormat === 'IMAGE';
+        const hasTextHeader = headerFormat === 'TEXT';
+        const hasUnsupportedMediaHeader = headerFormat === 'DOCUMENT' || headerFormat === 'VIDEO';
+        const parameterFormat = String(t.parameter_format || (uniqueNamed.length > 0 ? 'NAMED' : 'POSITIONAL')).toUpperCase();
+
+        return {
+          name: String(t.name || '').trim(),
+          language: String(t.language || 'en').trim(),
+          category: String(t.category || '').toUpperCase(),
+          parameterFormat,
+          namedParams: uniqueNamed,
+          headerNamedParams: [...new Set(headerNamedMatches)],
+          hasImageHeader,
+          hasTextHeader,
+          textHeaderParamCount,
+          hasUnsupportedMediaHeader,
+          bodyParamCount
+        };
+      })
+      .filter(t => t.name && !t.hasUnsupportedMediaHeader);
+
+    if (approved.length > 0) {
+      wabaTemplateSchemaCache.templates = approved;
+      wabaTemplateSchemaCache.fetchedAtMs = now;
+      console.log(
+        `[WABA Template Discovery] ✅ Cached ${approved.length} APPROVED template(s): ` +
+        approved.map(t => `${t.name}[${t.language}|${t.category}|${t.parameterFormat}|${t.bodyParamCount}p${t.hasImageHeader ? '+imgHdr' : (t.hasTextHeader ? `+txtHdr(${t.textHeaderParamCount})` : '+noHdr')}]`).join(', ')
+      );
+    }
+  } catch (err) {
+    console.warn('[WABA Template Discovery] Lookup skipped:', err.message);
+  }
+
+  return wabaTemplateSchemaCache.templates;
+}
+
+function sanitizeMetaTemplateParamText(val, fallback = 'Bounce Padel') {
+  // Meta strictly rejects newlines (\n, \r), tabs (\t), or >4 consecutive spaces inside template parameters (Error 132018)!
+  const cleaned = String(val || fallback)
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, 900);
+  return cleaned || fallback;
+}
+
+function buildDynamicBodyParameters(paramCount, variablesObj, namedParams = []) {
+  const proj = sanitizeMetaTemplateParamText(variablesObj?.projectName, 'Bounce Padel Court');
+  const mile = sanitizeMetaTemplateParamText(variablesObj?.milestoneTitle, 'Court Update');
+  const prog = sanitizeMetaTemplateParamText(variablesObj?.progressStr, 'Ready for Play');
+  const summ = sanitizeMetaTemplateParamText(variablesObj?.summary, 'Scheduled court maintenance is complete and ready for play.');
+
+  // Support Meta NAMED parameters (e.g., {{project_name}}, {{milestone}}, {{status}}, {{summary}}) if template uses NAMED mode
+  if (Array.isArray(namedParams) && namedParams.length > 0) {
+    return namedParams.map((pName, idx) => {
+      const lower = String(pName || '').toLowerCase();
+      let textVal = summ;
+      if (/project|site|court|club|venue|location|name/.test(lower)) textVal = proj;
+      else if (/milestone|stage|gate|phase|task|status/.test(lower) && idx <= 1) textVal = mile;
+      else if (/progress|readiness|percent|bar/.test(lower)) textVal = prog;
+      else if (/summary|detail|note|update|message|description/.test(lower)) textVal = summ;
+      else if (idx === 0) textVal = proj;
+      else if (idx === 1) textVal = mile;
+      else if (idx === 2) textVal = prog;
+      return { type: 'text', parameter_name: pName, text: textVal };
+    });
+  }
 
   if (paramCount <= 0) return [];
   if (paramCount === 1) {
-    return [{ type: 'text', text: `${proj} — ${mile}: ${summ}`.slice(0, 900) }];
+    return [{ type: 'text', text: `${proj} - ${mile}: ${summ}`.slice(0, 900) }];
   }
   if (paramCount === 2) {
     return [
@@ -465,7 +549,7 @@ function buildDynamicBodyParameters(paramCount, variablesObj) {
   if (paramCount === 3) {
     return [
       { type: 'text', text: proj },
-      { type: 'text', text: `${mile} ${prog}`.trim().slice(0, 900) },
+      { type: 'text', text: `${mile} - ${prog}`.trim().slice(0, 900) },
       { type: 'text', text: summ }
     ];
   }
@@ -488,15 +572,21 @@ function getClientTemplateCascadeOrder(config, discoveredTemplates = [], allowHe
     'court_status_update'
   ).trim();
 
+  // Prioritize UTILITY templates first, then configured names, then any other APPROVED template
+  const utilityDiscovered = discoveredTemplates
+    .filter(dt => dt.category === 'UTILITY' && dt.name !== 'hello_world')
+    .map(dt => dt.name);
+
   const preferredNames = [
     configuredPrimary,
     'court_status_update',
+    ...utilityDiscovered,
+    'court_update',
     'joy_cannon_update',
     'maintenance_update',
     'site_status_update'
   ].filter(Boolean);
 
-  // Add any other custom APPROVED templates discovered on the WABA (excluding auth/OTP or hello_world unless requested)
   for (const dt of discoveredTemplates) {
     if (dt.name === 'hello_world') continue;
     if (dt.category === 'AUTHENTICATION') continue;
@@ -527,6 +617,249 @@ async function isInternalWorkerPhone(config, cleanDigits) {
   }
 }
 
+async function sendWhatsAppTemplateDetailed(config, toTarget, templateName, variablesObj, headerImageUrl = null, discoveredSchemas = []) {
+  if (!toTarget || !config?.meta?.phoneNumberId) {
+    return { ok: false, reason: 'Missing Meta phoneNumberId or target' };
+  }
+
+  const cleanDestination = normalizeE164Phone(toTarget);
+  if (!cleanDestination) return { ok: false, reason: 'Invalid E.164 phone' };
+
+  const buildComponents = ({
+    includeImageHeader = false,
+    textHeaderParamCount = 0,
+    headerNamedParams = [],
+    paramCount = 0,
+    namedParams = []
+  }) => {
+    const comps = [];
+    if (includeImageHeader && headerImageUrl) {
+      comps.push({
+        type: 'header',
+        parameters: [{ type: 'image', image: { link: headerImageUrl } }]
+      });
+    } else if (textHeaderParamCount > 0) {
+      const hdrProj = sanitizeMetaTemplateParamText(variablesObj?.projectName, 'Bounce Padel Court');
+      const hdrParams = [];
+      for (let i = 0; i < textHeaderParamCount; i++) {
+        const pObj = { type: 'text', text: hdrProj };
+        if (Array.isArray(headerNamedParams) && headerNamedParams[i]) {
+          pObj.parameter_name = headerNamedParams[i];
+        }
+        hdrParams.push(pObj);
+      }
+      comps.push({ type: 'header', parameters: hdrParams });
+    }
+
+    if (paramCount > 0 || (Array.isArray(namedParams) && namedParams.length > 0)) {
+      comps.push({
+        type: 'body',
+        parameters: buildDynamicBodyParameters(paramCount, variablesObj, namedParams)
+      });
+    }
+    return comps;
+  };
+
+  const graphBase = String(config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
+  const url = `${graphBase}/${config.meta.phoneNumberId}/messages`;
+  let lastErrorSummary = 'Template rejected by Meta';
+
+  // 0. CACHED WINNER FAST-PATH: If we already succeeded with this exact template in RAM, try the proven shape first!
+  const cachedShape = resolvedTemplateShapeCache.get(templateName);
+  if (cachedShape) {
+    const cachedComps = buildComponents({
+      includeImageHeader: cachedShape.includeImageHeader && Boolean(headerImageUrl),
+      textHeaderParamCount: cachedShape.textHeaderParamCount || 0,
+      paramCount: cachedShape.paramCount
+    });
+    try {
+      const cachedRes = await fetchWithExponentialBackoff(url, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${config.meta.accessToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to: cleanDestination,
+          type: 'template',
+          template: {
+            name: templateName,
+            language: { code: cachedShape.language },
+            ...(cachedComps.length > 0 ? { components: cachedComps } : {})
+          }
+        })
+      }, 1, 15000);
+
+      if (cachedRes && cachedRes.ok) {
+        console.log(`[Joy Cannon] ✅ Fired cached winning template shape (${templateName} [${cachedShape.language} | ${cachedShape.paramCount}p]) to ${cleanDestination}.`);
+        return { ok: true, reason: null };
+      }
+    } catch (e) {}
+  }
+
+  // 1. INTROSPECTED EXACT SCHEMA FAST-PATH (when WABA discovery succeeded)
+  if (Array.isArray(discoveredSchemas) && discoveredSchemas.length > 0) {
+    for (const schema of discoveredSchemas) {
+      const comps = buildComponents({
+        includeImageHeader: schema.hasImageHeader && Boolean(headerImageUrl),
+        textHeaderParamCount: schema.textHeaderParamCount || 0,
+        headerNamedParams: schema.headerNamedParams || [],
+        paramCount: schema.bodyParamCount,
+        namedParams: schema.parameterFormat === 'NAMED' ? (schema.namedParams || []) : []
+      });
+
+      const exactPayload = {
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: cleanDestination,
+        type: 'template',
+        template: {
+          name: templateName,
+          language: { code: schema.language },
+          ...(comps.length > 0 ? { components: comps } : {})
+        }
+      };
+
+      try {
+        const exactRes = await fetchWithExponentialBackoff(url, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${config.meta.accessToken}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(exactPayload)
+        }, 1, 20000);
+
+        if (exactRes && exactRes.ok) {
+          resolvedTemplateShapeCache.set(templateName, {
+            language: schema.language,
+            includeImageHeader: schema.hasImageHeader,
+            textHeaderParamCount: schema.textHeaderParamCount || 0,
+            paramCount: schema.bodyParamCount
+          });
+          console.log(`[Joy Cannon] ✅ Fired WABA-introspected template (${templateName} [${schema.language} | ${schema.bodyParamCount}p]) to ${cleanDestination}.`);
+          return { ok: true, reason: null };
+        }
+
+        const exactErrTxt = exactRes ? await exactRes.text().catch(() => '') : 'Network error';
+        console.warn(`[Joy Cannon] Introspected send warning for ${templateName}[${schema.language}]: ${exactErrTxt.slice(0, 220)}`);
+      } catch (e) {
+        console.warn(`[Joy Cannon] Introspected exception for ${templateName}:`, e.message);
+      }
+    }
+  }
+
+  // 2. BULLETPROOF MULTI-LOCALE x MULTI-SHAPE SELF-HEALING CASCADE
+  //    CRITICAL FIX: Never abort the locale loop early if a shape fails, and test BOTH body-only
+  //    (standard Meta Utility templates!) and image-header shapes across 'en', 'en_US', 'en_CA', 'en_GB'!
+  const isHelloWorld = templateName === 'hello_world';
+  const langCandidates = isHelloWorld ? ['en_US', 'en'] : ['en', 'en_US', 'en_CA', 'en_GB'];
+
+  // Utility templates in Meta ("English" -> 'en' or 'en_US') most commonly have NO image header or 3-4 body params.
+  const candidateShapes = isHelloWorld
+    ? [{ includeImageHeader: false, textHeaderParamCount: 0, paramCount: 0, label: 'hello_world static' }]
+    : [
+        { includeImageHeader: false, textHeaderParamCount: 0, paramCount: 4, label: 'body-only 4p' },
+        { includeImageHeader: Boolean(headerImageUrl), textHeaderParamCount: 0, paramCount: 4, label: 'img-hdr + 4p' },
+        { includeImageHeader: false, textHeaderParamCount: 0, paramCount: 3, label: 'body-only 3p' },
+        { includeImageHeader: Boolean(headerImageUrl), textHeaderParamCount: 0, paramCount: 3, label: 'img-hdr + 3p' },
+        { includeImageHeader: false, textHeaderParamCount: 0, paramCount: 2, label: 'body-only 2p' },
+        { includeImageHeader: Boolean(headerImageUrl), textHeaderParamCount: 0, paramCount: 2, label: 'img-hdr + 2p' },
+        { includeImageHeader: false, textHeaderParamCount: 1, paramCount: 3, label: 'txt-hdr(1) + 3p' },
+        { includeImageHeader: false, textHeaderParamCount: 1, paramCount: 4, label: 'txt-hdr(1) + 4p' },
+        { includeImageHeader: false, textHeaderParamCount: 0, paramCount: 1, label: 'body-only 1p' },
+        { includeImageHeader: false, textHeaderParamCount: 0, paramCount: 5, label: 'body-only 5p' },
+        { includeImageHeader: false, textHeaderParamCount: 0, paramCount: 0, label: 'body-only 0p' }
+      ];
+
+  for (const langCode of langCandidates) {
+    let localeMissing = false;
+
+    for (const shape of candidateShapes) {
+      if (shape.includeImageHeader && !headerImageUrl) continue;
+
+      const comps = buildComponents(shape);
+      const payload = {
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: cleanDestination,
+        type: 'template',
+        template: {
+          name: templateName,
+          language: { code: langCode },
+          ...(comps.length > 0 ? { components: comps } : {})
+        }
+      };
+
+      try {
+        const res = await fetchWithExponentialBackoff(url, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${config.meta.accessToken}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(payload)
+        }, 0, 15000);
+
+        if (res && res.ok) {
+          resolvedTemplateShapeCache.set(templateName, {
+            language: langCode,
+            includeImageHeader: shape.includeImageHeader,
+            textHeaderParamCount: shape.textHeaderParamCount || 0,
+            paramCount: shape.paramCount
+          });
+          console.log(`[Joy Cannon] ✅ Successfully fired Meta template "${templateName}" [${langCode} | ${shape.label}] to ${cleanDestination}!`);
+          return { ok: true, reason: null };
+        }
+
+        const errData = res ? await res.text().catch(() => '') : 'Network failure';
+        let errCode = 0;
+        try {
+          const parsedErr = JSON.parse(errData);
+          const mErr = parsedErr?.error;
+          errCode = Number(mErr?.code || 0);
+          lastErrorSummary = mErr
+            ? `Code ${mErr.code}: ${mErr.error_data?.details || mErr.error_user_msg || mErr.message}`
+            : errData.slice(0, 180);
+        } catch (e) {
+          lastErrorSummary = errData.slice(0, 180);
+        }
+
+        console.warn(`[Joy Cannon Probe] "${templateName}" [${langCode} | ${shape.label}] -> ${lastErrorSummary}`);
+
+        // 132001 = Template name does not exist in this translation/locale -> jump straight to next locale ('en' -> 'en_US')!
+        if (errCode === 132001 || errData.includes('132001')) {
+          localeMissing = true;
+          break;
+        }
+
+        // 132015 / 132016 = Template is Paused or Disabled in Meta Quality Guard -> stop probing shapes on this template
+        if (errCode === 132015 || errCode === 132016 || errData.includes('132015') || errData.includes('132016')) {
+          return { ok: false, reason: lastErrorSummary };
+        }
+
+        // Recipient-level / Auth errors (e.g., 190 invalid token, 131030 recipient not in allowed list, 131026 undeliverable)
+        if (errCode === 190 || errCode === 131030) {
+          return { ok: false, reason: lastErrorSummary };
+        }
+        // For parameter/header/format mismatches (132000, 132012, 131008, 131009, 132018, 131053, etc.), continue trying the next shape!
+      } catch (err) {
+        lastErrorSummary = err.message;
+        console.warn(`[Joy Cannon Probe Exception] "${templateName}" [${langCode} | ${shape.label}]:`, err.message);
+      }
+    }
+
+    if (localeMissing) {
+      continue;
+    }
+  }
+
+  console.error(`[Joy Cannon] ❌ All locales & shapes exhausted for "${templateName}" to ${cleanDestination}. Last error: ${lastErrorSummary}`);
+  return { ok: false, reason: lastErrorSummary };
+}
+
 async function dispatchPriorityTemplateCascade(config, toTarget, variablesObj, headerImageUrl = null, allowHelloWorldWake = false) {
   const discovered = await discoverApprovedWabaTemplates(config);
   const candidates = getClientTemplateCascadeOrder(config, discovered, allowHelloWorldWake);
@@ -544,7 +877,6 @@ async function dispatchPriorityTemplateCascade(config, toTarget, variablesObj, h
 
   return lastResult;
 }
-
 async function sendWhatsAppReaction(config, toTarget, messageId, emoji = '⚡') {
   if (!toTarget || !messageId || !config?.meta?.phoneNumberId) return false;
   const cleanDestination = normalizeE164Phone(toTarget);
@@ -559,7 +891,8 @@ async function sendWhatsAppReaction(config, toTarget, messageId, emoji = '⚡') 
   };
 
   try {
-    const res = await fetchWithExponentialBackoff(`${config.meta.graphApiUrl}/${config.meta.phoneNumberId}/messages`, {
+    const graphBase = String(config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
+    const res = await fetchWithExponentialBackoff(`${graphBase}/${config.meta.phoneNumberId}/messages`, {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${config.meta.accessToken}`,
@@ -590,7 +923,8 @@ async function sendWhatsAppMessage(config, toTarget, messageBody, retries = 2, a
     text: { body: messageBody }
   };
 
-  const url = `${config.meta.graphApiUrl}/${config.meta.phoneNumberId}/messages`;
+  const graphBase = String(config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
+  const url = `${graphBase}/${config.meta.phoneNumberId}/messages`;
 
   try {
     const res = await fetchWithExponentialBackoff(url, {
@@ -608,19 +942,19 @@ async function sendWhatsAppMessage(config, toTarget, messageBody, retries = 2, a
       // 24-Hour Customer Service Window Fallback (Meta Error 131047 / 131026)
       if (allowTemplateFallback && (errData.includes('131047') || errData.includes('131026'))) {
         const isTeammate = await isInternalWorkerPhone(config, cleanDestination);
-        console.warn(`[Meta 24h Guard] Window closed for ${cleanDestination} (Worker=${isTeammate}). Cascading through approved templates...`);
-        const flatSummary = String(messageBody || '').replace(/\n+/g, ' | ').slice(0, 900);
+        console.warn(`[Meta 24h Guard] Window closed for ${cleanDestination} (Worker=${isTeammate}). Cascading through approved Utility/Marketing templates...`);
+        const flatSummary = String(messageBody || '').replace(/[\r\n\t]+/g, ' | ').replace(/\s{2,}/g, ' ').slice(0, 900);
         const tplRes = await dispatchPriorityTemplateCascade(
           config,
           cleanDestination,
           {
-            projectName: 'Titan OS Alert',
-            milestoneTitle: 'Priority Notification',
-            progressStr: '[██████████] Active',
+            projectName: 'Bounce Padel',
+            milestoneTitle: 'Priority Update',
+            progressStr: 'Action / Update',
             summary: flatSummary
           },
           'https://images.unsplash.com/photo-1698246479704-aebc2fdfbc02?q=80&w=600&auto=format&fit=crop',
-          isTeammate // Internal teammates (like Rob) can fall back to hello_world to wake their 24h thread!
+          isTeammate
         );
 
         if (!tplRes.ok && isTeammate) {
@@ -664,7 +998,7 @@ async function notifyAdminOfColdTeammate(config, coldWorkerDigits, contextSummar
   } catch (e) {}
 }
 
-async function sendWhatsAppImageDetailed(config, toTarget, imageUrl, captionText = '', retries = 2) {
+async function sendWhatsAppImageDetailed(config, toTarget, imageUrl, captionText = '', retries = 2, allowTextFallback = true) {
   if (!toTarget || !imageUrl || !config?.meta?.phoneNumberId) {
     return { ok: false, windowClosed: false, error: 'Missing target or URL' };
   }
@@ -683,7 +1017,8 @@ async function sendWhatsAppImageDetailed(config, toTarget, imageUrl, captionText
     }
   };
 
-  const url = `${config.meta.graphApiUrl}/${config.meta.phoneNumberId}/messages`;
+  const graphBase = String(config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
+  const url = `${graphBase}/${config.meta.phoneNumberId}/messages`;
 
   try {
     const res = await fetchWithExponentialBackoff(url, {
@@ -703,8 +1038,8 @@ async function sendWhatsAppImageDetailed(config, toTarget, imageUrl, captionText
     const isWindowClosed = errData.includes('131047') || errData.includes('131026');
     console.error(`WhatsApp Media dispatch failed to ${cleanDestination}: ${errData}`);
 
-    if (isWindowClosed) {
-      return { ok: false, windowClosed: true, error: errData };
+    if (isWindowClosed || !allowTextFallback) {
+      return { ok: false, windowClosed: isWindowClosed, error: errData };
     }
 
     const fallbackText = `${captionText}\n\n📸 *Asset Link:*\n${imageUrl}`;
@@ -717,7 +1052,7 @@ async function sendWhatsAppImageDetailed(config, toTarget, imageUrl, captionText
 }
 
 async function sendWhatsAppImage(config, toTarget, imageUrl, captionText = '', retries = 2) {
-  const result = await sendWhatsAppImageDetailed(config, toTarget, imageUrl, captionText, retries);
+  const result = await sendWhatsAppImageDetailed(config, toTarget, imageUrl, captionText, retries, true);
   return result.ok;
 }
 
@@ -755,7 +1090,9 @@ async function sendWhatsAppButtons(config, toTarget, textBody, buttons = []) {
     }
   };
 
-  const url = `${config.meta.graphApiUrl}/${config.meta.phoneNumberId}/messages`;
+  const graphBase = String(config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
+  const url = `${graphBase}/${config.meta.phoneNumberId}/messages`;
+
   try {
     const res = await fetchWithExponentialBackoff(url, {
       method: 'POST',
@@ -769,18 +1106,21 @@ async function sendWhatsAppButtons(config, toTarget, textBody, buttons = []) {
     if (!res || !res.ok) {
       const errTxt = res ? await res.text() : 'Network failure';
 
-      // 24-Hour Customer Service Window Fallback (Meta Error 131047 / 131026 — e.g. Cold Rob on Broadcast!)
+      // 24-Hour Customer Service Window Fallback (Meta Error 131047 / 131026 — e.g. Cold Rob/Thomas on Broadcast!)
       if (errTxt.includes('131047') || errTxt.includes('131026')) {
         const isTeammate = await isInternalWorkerPhone(config, cleanDestination);
-        console.warn(`[Meta 24h Guard] Interactive button window closed for ${cleanDestination} (Worker=${isTeammate}). Cascading through templates...`);
-        const flatSummary = `${safeBodyText} (Reply "Hi" to reopen interactive buttons)`.replace(/\n+/g, ' | ').slice(0, 900);
+        console.warn(`[Meta 24h Guard] Interactive button window closed for ${cleanDestination} (Worker=${isTeammate}). Cascading through Utility templates...`);
+        const flatSummary = `${safeBodyText} (Reply "Hi" to reopen interactive buttons)`
+          .replace(/[\r\n\t]+/g, ' | ')
+          .replace(/\s{2,}/g, ' ')
+          .slice(0, 900);
         const tplRes = await dispatchPriorityTemplateCascade(
           config,
           cleanDestination,
           {
-            projectName: 'Titan OS Action Required',
+            projectName: 'Bounce Padel Ops',
             milestoneTitle: 'Claimable Assignment',
-            progressStr: '[██████████] Open',
+            progressStr: 'Open',
             summary: flatSummary
           },
           'https://images.unsplash.com/photo-1698246479704-aebc2fdfbc02?q=80&w=600&auto=format&fit=crop',
@@ -802,175 +1142,6 @@ async function sendWhatsAppButtons(config, toTarget, textBody, buttons = []) {
     const fallbackText = `${safeBodyText}\n\n` + buttons.map(b => `• ${b.title}`).join('\n');
     return await sendWhatsAppMessage(config, cleanDestination, fallbackText);
   }
-}
-
-async function sendWhatsAppTemplateDetailed(config, toTarget, templateName, variablesObj, headerImageUrl = null, discoveredSchemas = []) {
-  if (!toTarget || !config?.meta?.phoneNumberId) {
-    return { ok: false, reason: 'Missing Meta phoneNumberId or target' };
-  }
-
-  const cleanDestination = normalizeE164Phone(toTarget);
-  if (!cleanDestination) return { ok: false, reason: 'Invalid E.164 phone' };
-
-  const buildComponents = (includeHeader, paramCount) => {
-    const comps = [];
-    if (includeHeader && headerImageUrl) {
-      comps.push({
-        type: 'header',
-        parameters: [{ type: 'image', image: { link: headerImageUrl } }]
-      });
-    }
-    if (paramCount > 0) {
-      comps.push({
-        type: 'body',
-        parameters: buildDynamicBodyParameters(paramCount, variablesObj)
-      });
-    }
-    return comps;
-  };
-
-  const url = `${config.meta.graphApiUrl}/${config.meta.phoneNumberId}/messages`;
-  let lastErrorSummary = 'Template rejected by Meta';
-
-  // FAST PATH: If WABA introspection discovered the exact approved schema(s) for this template, fire exact match first!
-  if (Array.isArray(discoveredSchemas) && discoveredSchemas.length > 0) {
-    for (const schema of discoveredSchemas) {
-      const comps = buildComponents(schema.hasImageHeader && Boolean(headerImageUrl), schema.bodyParamCount);
-      const exactPayload = {
-        messaging_product: 'whatsapp',
-        recipient_type: 'individual',
-        to: cleanDestination,
-        type: 'template',
-        template: {
-          name: templateName,
-          language: { code: schema.language },
-          ...(comps.length > 0 ? { components: comps } : {})
-        }
-      };
-
-      try {
-        const exactRes = await fetchWithExponentialBackoff(url, {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${config.meta.accessToken}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify(exactPayload)
-        }, 1, 20000);
-
-        if (exactRes && exactRes.ok) {
-          resolvedTemplateLangCache.set(templateName, schema.language);
-          console.log(`[Joy Cannon] ✅ Fired WABA-introspected template (${templateName} [${schema.language} | ${schema.bodyParamCount}p]) to ${cleanDestination}.`);
-          return { ok: true, reason: null };
-        }
-      } catch (e) {}
-    }
-  }
-
-  // SELF-HEALING BLIND CASCADE (when WABA ID isn't set or token lacks template-read scope)
-  const isHelloWorld = templateName === 'hello_world';
-  const cachedLang = resolvedTemplateLangCache.get(templateName);
-  const defaultLocales = isHelloWorld ? ['en_US', 'en'] : ['en', 'en_US', 'en_CA', 'en_GB'];
-  const langCandidates = cachedLang
-    ? [cachedLang, ...defaultLocales.filter(l => l !== cachedLang)]
-    : defaultLocales;
-
-  const initialParamCount = isHelloWorld ? 0 : 4;
-  const initialHeader = isHelloWorld ? false : Boolean(headerImageUrl);
-
-  for (const langCode of langCandidates) {
-    const initialComps = buildComponents(initialHeader, initialParamCount);
-    const payload = {
-      messaging_product: 'whatsapp',
-      recipient_type: 'individual',
-      to: cleanDestination,
-      type: 'template',
-      template: {
-        name: templateName,
-        language: { code: langCode },
-        ...(initialComps.length > 0 ? { components: initialComps } : {})
-      }
-    };
-
-    try {
-      const res = await fetchWithExponentialBackoff(url, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${config.meta.accessToken}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(payload)
-      }, 1, 20000);
-
-      if (res && res.ok) {
-        resolvedTemplateLangCache.set(templateName, langCode);
-        console.log(`[Joy Cannon] Successfully fired Meta template (${templateName} [${langCode}]) to ${cleanDestination}.`);
-        return { ok: true, reason: null };
-      }
-
-      const errData = res ? await res.text() : 'Network failure';
-      try {
-        const parsedErr = JSON.parse(errData);
-        const mErr = parsedErr?.error;
-        lastErrorSummary = mErr ? `Code ${mErr.code}: ${mErr.error_data?.details || mErr.message}` : errData.slice(0, 160);
-      } catch (e) {
-        lastErrorSummary = errData.slice(0, 160);
-      }
-
-      if (errData.includes('132001')) {
-        console.warn(`[Joy Cannon] Template "${templateName}" not found/approved in "${langCode}". Trying next locale...`);
-        continue;
-      }
-
-      if (!isHelloWorld && (errData.includes('132012') || errData.includes('132000') || errData.includes('131053') || errData.includes('131009'))) {
-        const fallbackShapes = [
-          { includeHeader: false, paramCount: 4, label: 'body-only 4-param' },
-          { includeHeader: Boolean(headerImageUrl), paramCount: 3, label: 'header + 3-param' },
-          { includeHeader: false, paramCount: 3, label: 'body-only 3-param' },
-          { includeHeader: Boolean(headerImageUrl), paramCount: 2, label: 'header + 2-param' },
-          { includeHeader: false, paramCount: 2, label: 'body-only 2-param' },
-          { includeHeader: false, paramCount: 1, label: 'body-only 1-param' },
-          { includeHeader: false, paramCount: 0, label: 'zero-param static' }
-        ];
-
-        for (const shape of fallbackShapes) {
-          console.warn(`[Joy Cannon] Retrying "${templateName}" (${langCode}) with ${shape.label}...`);
-          const retryComps = buildComponents(shape.includeHeader, shape.paramCount);
-          const retryPayload = {
-            ...payload,
-            template: {
-              name: templateName,
-              language: { code: langCode },
-              ...(retryComps.length > 0 ? { components: retryComps } : {})
-            }
-          };
-          const retryRes = await fetchWithExponentialBackoff(url, {
-            method: 'POST',
-            headers: {
-              'Authorization': `Bearer ${config.meta.accessToken}`,
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(retryPayload)
-          }, 0, 15000);
-
-          if (retryRes && retryRes.ok) {
-            resolvedTemplateLangCache.set(templateName, langCode);
-            console.log(`[Joy Cannon] Successfully fired Meta template (${templateName} [${langCode}] via ${shape.label}) to ${cleanDestination}.`);
-            return { ok: true, reason: null };
-          }
-        }
-      }
-
-      console.error(`[Joy Cannon] Template dispatch failed to ${cleanDestination} (${langCode}): ${lastErrorSummary}`);
-      return { ok: false, reason: lastErrorSummary };
-    } catch (err) {
-      lastErrorSummary = err.message;
-      console.error(`[Joy Cannon] Template exception to ${cleanDestination} (${langCode}):`, err.message);
-      return { ok: false, reason: lastErrorSummary };
-    }
-  }
-
-  return { ok: false, reason: lastErrorSummary };
 }
 
 async function sendWhatsAppTemplate(config, toTarget, templateName, variablesObj, headerImageUrl = null) {
@@ -1025,16 +1196,46 @@ async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText,
     try {
       const isTeammate = await isInternalWorkerPhone(config, target);
 
-      // 1. Try Approved Utility / Marketing Template Cascade first (works for BOTH cold & warm numbers!)
-      //    Note: Never send 'hello_world' to external clients—only allow hello_world wake for internal Workers (like Rob)!
+      // 1. For HQ / Active Warm Threads (or if we also want rich image when window is open):
+      //    If target IS adminPhone (Bob), send rich native image card directly so HQ always sees the spliced court photo cleanly!
+      if (target === adminPhone) {
+        const hqCaption =
+          `🎾 *BOUNCE PADEL | COURT STATUS UPDATE*\n` +
+          `━━━━━━━━━━━━━━━━━━━━\n` +
+          `🏟️ *Project:* ${variablesObjOrText.projectName || 'Active Court'}\n` +
+          `🏁 *Milestone:* ${variablesObjOrText.milestoneTitle || 'Milestone Reached'}\n` +
+          `📊 *Progress:* ${variablesObjOrText.progressStr || '[██████████] Ready'}\n` +
+          `━━━━━━━━━━━━━━━━━━━━\n` +
+          `${variablesObjOrText.summary || 'Court maintenance & inspection complete.'}`;
+        const hqImgRes = await sendWhatsAppImageDetailed(config, target, headerMedia, hqCaption, 1, true);
+        if (hqImgRes.ok) {
+          deliveredCount++;
+          continue;
+        }
+      }
+
+      // 2. Approved Utility / Marketing Template Cascade FIRST for External Clients & Teammates (pierces cold >24h windows!)
       const tplResult = await dispatchPriorityTemplateCascade(config, target, variablesObjOrText, headerMedia, false);
       if (tplResult.ok) {
         deliveredCount++;
+        // Bonus: If the winning Utility template was text-only (no image header) AND the subscriber happens to have an open 24h window,
+        // quietly attempt sending the court still image without triggering fallback noise if cold.
+        const usedShape = tplResult.templateUsed ? resolvedTemplateShapeCache.get(tplResult.templateUsed) : null;
+        if (usedShape && !usedShape.includeImageHeader && isSafeImageUrl) {
+          sendWhatsAppImageDetailed(
+            config,
+            target,
+            headerMedia,
+            `📸 *${variablesObjOrText.projectName || 'Court'} — Latest Photo*`,
+            0,
+            false
+          ).catch(() => {});
+        }
         continue;
       }
 
-      // 2. Try Native 24h Rich Image + Milestone Card (works immediately if 24h customer window is open!)
-      console.warn(`[Joy Cannon] Custom templates rejected for ${target} (${tplResult.reason}). Trying native 24h image + milestone card...`);
+      // 3. Native 24h Rich Image + Milestone Card (if template failed/unavailable, works if recipient messaged within 24h)
+      console.warn(`[Joy Cannon] Custom templates unavailable for ${target} (${tplResult.reason}). Trying native 24h image card...`);
       const fallbackCaption =
         `🎾 *BOUNCE PADEL | COURT STATUS UPDATE*\n` +
         `━━━━━━━━━━━━━━━━━━━━\n` +
@@ -1044,14 +1245,14 @@ async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText,
         `━━━━━━━━━━━━━━━━━━━━\n` +
         `${variablesObjOrText.summary || 'Court maintenance & inspection complete.'}`;
 
-      const imgResult = await sendWhatsAppImageDetailed(config, target, headerMedia, fallbackCaption);
+      const imgResult = await sendWhatsAppImageDetailed(config, target, headerMedia, fallbackCaption, 1, false);
       if (imgResult.ok) {
         fallbackCount++;
         console.log(`[Joy Cannon] ✅ Delivered native image + milestone card fallback to ${target}.`);
         continue;
       }
 
-      // 3. If target is a cold internal teammate (like Rob), wake their thread with Meta's pre-approved hello_world!
+      // 4. Cold internal teammate wake ping (hello_world ONLY for internal Workers, NEVER external clients)
       if (isTeammate && imgResult.windowClosed) {
         const wakeRes = await sendWhatsAppTemplateDetailed(config, target, 'hello_world', variablesObjOrText, null, []);
         if (wakeRes.ok) {
@@ -1075,7 +1276,7 @@ async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText,
   if (blockedDiagnostics.length > 0) {
     const wakeLink = `https://wa.me/${botPhone}?text=${encodeURIComponent('Hi Titan')}`;
     const lines = blockedDiagnostics.map(d =>
-      `• *${d.phone}*${d.isTeammate ? ' _(Team)_' : ' _(Client)_'}: ${d.windowClosed ? '24h window cold' : 'Media rejected'} | Template: _${d.templateReason}_`
+      `• *${d.phone}*${d.isTeammate ? ' _(Team)_' : ' _(Client)_'}: ${d.windowClosed ? '24h window cold' : 'Media rejected'} | Template Error: _${d.templateReason}_`
     );
     const diagMsg =
       `⚠️ *JOY CANNON COLD-WINDOW DIAGNOSTIC (${variablesObjOrText.projectName || 'Court'})*\n` +
@@ -1083,7 +1284,7 @@ async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText,
       `${lines.join('\n')}\n` +
       `──────────────────────────────\n` +
       `🔗 *1-Tap Wake Link (Forward to open their 24h window):*\n${wakeLink}\n\n` +
-      `_Or verify \`court_status_update\` is Approved in Meta WhatsApp Manager for zero-touch cold sends._`;
+      `_Exact Meta template rejection reason is shown above so we can see why \`court_status_update\` didn't clear._`;
 
     if (adminPhone) {
       await sendWhatsAppMessage(config, adminPhone, diagMsg, 1, false);
@@ -1091,7 +1292,7 @@ async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText,
 
     if (siteRecord?.id && typeof airtableWriteWithAutoDrop === 'function') {
       const prevNote = String(siteRecord.fields?.['Last Note'] || '').slice(0, 500);
-      const fbBreadcrumb = `[JOY_CANNON_FALLBACK ${new Date().toISOString()}] ${blockedDiagnostics.map(d => `${d.phone}:${d.windowClosed ? '24h_closed' : 'rejected'}`).join(', ')}`;
+      const fbBreadcrumb = `[JOY_CANNON_FALLBACK ${new Date().toISOString()}] ${blockedDiagnostics.map(d => `${d.phone}:${d.templateReason}`).join(', ')}`;
       airtableWriteWithAutoDrop('Sites', {
         'Last Intent': 'JOY_CANNON_FALLBACK',
         'Last Note': prevNote ? `${fbBreadcrumb}\n${prevNote}` : fbBreadcrumb
@@ -1101,6 +1302,7 @@ async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText,
 
   return { deliveredCount, fallbackCount, blockedCount: blockedDiagnostics.length };
 }
+
 // ====================================================================
 // 3. GEOSPATIAL, METEOROLOGICAL & RETURNABLES TELEMETRY
 // ====================================================================
@@ -1823,7 +2025,7 @@ const MAINTENANCE_TRIAGE_PROMPT = `You are the Lead Maintenance Inspector for Bo
 Inspect the attached court photos/videos and spoken narration for active maintenance work, ball fluff/debris cleanup, silica sand top-up/re-distribution, auto-broom turf grooming, seam conditioning, glass/mesh/net/lighting attention, or court readiness.
 
 CRITICAL RULES:
-1. SPEOKEN/CAPTIONS SITE & PRE-WORK INTENT: If the speaker in a video explicitly states the court/site name they are working on (e.g., "Fairgrounds Leaside Indoor" or "T10 Court 3"), extract that exact spoken court name into "spoken_site_name". If the speaker states they are ABOUT to clean/sand/brush/maintain or if loose ball fluff/debris/equipment is visible before finishing, set "cleanliness_passed": false ("Maintenance in Progress").
+1. SPOKEN/CAPTIONS SITE & PRE-WORK INTENT: If the speaker in a video explicitly states the court/site name they are working on (e.g., "Fairgrounds Leaside Indoor" or "T10 Court 3"), extract that exact spoken court name into "spoken_site_name". If the speaker states they are ABOUT to clean/sand/brush/maintain or if loose ball fluff/debris/equipment is visible before finishing, set "cleanliness_passed": false ("Maintenance in Progress").
 2. NOMENCLATURE: Always use "maintenance" (never use the word "repair") in your summary and observations.
 3. PRACTICAL MAINTENANCE COMPLETION: Once the turf is cleared of ball fluff/debris, sanded/brushed cleanly, and the playing surface is clear and ready for play—even if minor fresh sand swirls are still settling into the turf—set "cleanliness_passed": true ("Maintenance Complete").
 4. CLIENT HERO KEYFRAME SELECTION: Identify "best_frame_timestamp_sec" (integer seconds) representing the clearest, widest, most level view of the groomed court.
@@ -2636,9 +2838,6 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 
     await airtableWriteWithAutoDrop('Sites', sitePatch, site.id);
 
-    // V6.3.4 Spontaneous + Scheduled Maintenance Ticket Lifecycle:
-    // - If Sweep #1 is pre-work (not clean yet) and no ticket exists: auto-create 'In Progress' ticket & keep Joy Cannon silent.
-    // - If Sweep #2 is clean (practicalCleanPassed): close existing ticket (or create + close one cleanly) & set maintenanceTransition = 'COMPLETED' so Joy Cannon fires!
     let maintenanceTransition = null;
     let matchedMaintenanceTicket = null;
     let computedMaintSpanHrs = null;
@@ -2674,7 +2873,6 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
         }
 
         if (matchedMaintenanceTicket) {
-          const currentTicketStatus = String(matchedMaintenanceTicket.fields?.['Status'] || 'Open').trim();
           const existingNotes = String(matchedMaintenanceTicket.fields?.['Notes'] || '');
           const ticketPatch = {
             'Notes': existingNotes ? `${existingNotes}\n\n${auditNote}` : auditNote
@@ -2709,7 +2907,6 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 
           await airtableWriteWithAutoDrop('Daily Assignments', ticketPatch, matchedMaintenanceTicket.id);
         } else if (typeof airtableWriteWithAutoDrop === 'function') {
-          // No open maintenance ticket existed yet — auto-stage one from the field sweep
           const autoTicketPayload = {
             'Assignment Type': 'Service',
             'Task Category': 'Maintenance',
@@ -2771,13 +2968,17 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       try {
         const finance = require('./finance');
         const execPhone = normalizeE164Phone(config?.meta?.targetVerifiedPhone || '');
-        const allWorkers = typeof config.getCachedWorkers === 'function' ? (await config.getCachedWorkers()) : [];
+        // Force fresh Airtable Workers read so newly added HST Number / rate edits are never missed!
+        const allWorkers = typeof config.getCachedWorkers === 'function' ? (await config.getCachedWorkers(true)) : [];
+        const freshLeadWorker = (worker?.id && Array.isArray(allWorkers))
+          ? (allWorkers.find(w => w.id === worker.id) || worker)
+          : worker;
 
         if (finance && typeof finance.stageInstallerCourtPayouts === 'function' && execPhone) {
           const wrappedSendMsg = (target, msg) => sendWhatsAppMessage(config, target, msg);
           await finance.stageInstallerCourtPayouts(config, {
             site,
-            leadWorker: worker,
+            leadWorker: freshLeadWorker,
             allWorkers,
             sitePinDaysByWorkerId: getSitePinDaysPlainObject(site),
             isTurfReplacement: isTurfReplacementCompleted && !isInstallationComplete,
@@ -2863,7 +3064,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       }
     }
 
-    // Fire Joy Cannon on MAINTENANCE when completed (or explicitly requested / ready for play)
+    // Fire Joy Cannon on MAINTENANCE when completed
     if (workflowMode === 'MAINTENANCE' && maintenanceTransition === 'COMPLETED') {
       const baseSubscribers =
         site.fields['Maintenance Subscribers'] ||
@@ -2875,6 +3076,13 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       const targetList = Array.isArray(baseSubscribers)
         ? [...baseSubscribers]
         : String(baseSubscribers).split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
+
+      if (matchedMaintenanceTicket) {
+        const ticketReqPhone = await resolveTicketRequesterPhone(config, matchedMaintenanceTicket);
+        if (ticketReqPhone && !targetList.some(p => normalizeE164Phone(p) === ticketReqPhone)) {
+          targetList.push(ticketReqPhone);
+        }
+      }
 
       if (targetList.length > 0) {
         const englishJoySummary = await translateSummaryToEnglishForClient(
@@ -3033,8 +3241,8 @@ Categories:
 - COMMERCIAL_LEAD: New padel court inquiry, pricing request, RFP, club build, or turf/canopy quote.
 - MAINTENANCE_REQUEST: Court maintenance, glass replacement, turf grooming, lighting issue, or warranty service.
 - PARTNER_INTRO: Warm introduction, general contractor, architect, or strategic partner outreach.
-- ACTIVE_PROJECT: Direct client, team, vendor COD/freight invoice, landlord, or site logistics coordination on an active padel court build or scheduled pickup/visit.
-- NOISE_SPAM_RECEIPT: Newsletters, automated SaaS billing receipts (Google Workspace, Intuit auto-replies, Render, Booking.com promos), cold marketing/SEO spam, general legal/immigration/HR admin unrelated to a court build, or routine automated notifications.
+- ACTIVE_PROJECT: Direct client, team, vendor COD/freight/customs shipment invoice, landlord, or site logistics coordination on an active padel court build or scheduled pickup/visit.
+- NOISE_SPAM_RECEIPT: Newsletters, automated SaaS billing receipts (Google Workspace, Intuit auto-replies, Render, Booking.com/Airbnb promos), cold marketing/SEO spam, unrelated construction RFPs (masonry, police/inmate renovations), or routine automated notifications.
 
 Return STRICTLY JSON:
 {
@@ -3068,7 +3276,8 @@ Return STRICTLY JSON:
       return;
     }
 
-    if (!triage.is_critical || triage.category === 'NOISE_SPAM_RECEIPT') {
+    const actionableCategories = new Set(['COMMERCIAL_LEAD', 'MAINTENANCE_REQUEST', 'PARTNER_INTRO', 'ACTIVE_PROJECT']);
+    if (triage.category === 'NOISE_SPAM_RECEIPT' || (!triage.is_critical && !actionableCategories.has(triage.category))) {
       console.log(`[Email Gatekeeper] 🛡️ Filtered non-critical email (${triage.category}): "${subjectLine}" — ${triage.reason}`);
       return;
     }
@@ -3119,7 +3328,7 @@ Return STRICTLY JSON:
       `${contextBlock}\n` +
       `━━━━━━━━━━━━━━━━━━━━\n` +
       `*Suggested Draft:*\n\n` +
-      `${draftText}`;
+      `${draftText || '(Tap below to dictate a custom reply)'}`;
 
     let buttons;
     if (ccRecipients.length > 0) {
@@ -3251,6 +3460,9 @@ module.exports = {
   getWorkerWeeklyMaintHours,
   getUserBoundSiteId,
   updateSessionContext,
+  discoverApprovedWabaTemplates,
+  sendWhatsAppTemplateDetailed,
+  dispatchPriorityTemplateCascade,
   sendWhatsAppReaction,
   sendWhatsAppMessage,
   sendWhatsAppImage,
