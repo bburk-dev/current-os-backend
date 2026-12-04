@@ -1,8 +1,11 @@
 /**
- * TITAN OS V6.3.1 — HEADLESS FINANCE, PAYROLL-PILL RBAC, OUT-OF-POCKET HST RECEIPT
- * PASS-THROUGH VS. COMPANY CARD QBO ROUTING, BOOKKEEPING DIGEST, QBO INVENTORY SYNC & PDF VOUCHERS
- * Module: finance.js
+ * TITAN OS V6.3.5 — HEADLESS FINANCE, LIVE WORKER HST REFRESH, PAYROLL-PILL RBAC,
+ * RETROACTIVE QBO BILL HST AMENDER, OUT-OF-POCKET HST RECEIPT PASS-THROUGH VS. COMPANY CARD,
+ * BOOKKEEPING DIGEST, QBO INVENTORY SYNC & NATIVE PDF TAX VOUCHERS
+ * Module: finance.js (CHUNK 1 OF 3)
  * Purpose: Intuit OAuth2 & Supabase Vault Sync (28s AbortController Guard for 45s QBO Limit),
+ *          Live Airtable Workers Refresh on Payout Staging & Approval (Zero Stale HST Misses),
+ *          Zero-UI Retroactive QBO Bill HST Amender + Revised PDF Voucher Dispatch (/amend-hst),
  *          "Payroll" Role Pill Exclusive Approver Routing (Bob Only), "Bookkeeping" Role Pill
  *          Digest Routing (Vanessa), Hold-Until-Payout Out-of-Pocket Receipt Reimbursements
  *          (100% Gross Receipt Total incl. HST Pass-Through) vs. Reject/Company-Card/Home Depot
@@ -32,7 +35,7 @@ const pendingReceiptsById = new Map(); // receiptId -> staged receipt object
 const settledWeeklyEvents = []; // rolling in-memory ledger for Bookkeeping weekly digest (Vanessa)
 
 // ====================================================================
-// 0. SHARED UTILITIES, HST HELPERS, PAYROLL & BOOKKEEPING PILL RBAC
+// 0. SHARED UTILITIES, LIVE WORKER HYDRATION, HST HELPERS & RBAC PILLS
 // ====================================================================
 
 function normalizeE164Digits(raw) {
@@ -53,6 +56,59 @@ function normalizeHstNumber(rawVal) {
   const cleaned = String(rawVal).trim().toUpperCase().replace(/\s+/g, '');
   if (!cleaned || /^(N\/A|NONE|EXEMPT|NO|NULL|-)$/i.test(cleaned)) return null;
   return cleaned;
+}
+
+/**
+ * Force-refreshes Airtable Workers right before payout staging or QBO Bill posting so
+ * newly entered HST Numbers, Hourly Rates, Flat Court Rates, or QBO Vendor Names are
+ * never missed due to stale-while-revalidate RAM cache windows.
+ */
+async function fetchLiveWorkersPool(config, fallbackWorkers = null) {
+  if (typeof config?.getCachedWorkers === 'function') {
+    try {
+      const fresh = await config.getCachedWorkers(true);
+      if (Array.isArray(fresh) && fresh.length > 0) {
+        return fresh;
+      }
+    } catch (err) {
+      console.warn('[Finance Live Workers] Force refresh warning, falling back to cached list:', err.message);
+    }
+  }
+  return Array.isArray(fallbackWorkers) ? fallbackWorkers : [];
+}
+
+function resolveFreshWorkerRecord(liveWorkers = [], workerRecord = null, workerId = null, workerName = '', vendorName = '', workerPhone = '') {
+  if (!Array.isArray(liveWorkers) || liveWorkers.length === 0) return workerRecord || null;
+
+  const targetId = workerId || workerRecord?.id || null;
+  if (targetId) {
+    const byId = liveWorkers.find(w => w && w.id === targetId);
+    if (byId) return byId;
+  }
+
+  const cleanPhone = normalizeE164Digits(workerPhone || workerRecord?.fields?.['WhatsApp Number'] || '');
+  if (cleanPhone && cleanPhone.length >= 10) {
+    const byPhone = liveWorkers.find(w => {
+      const wPhone = normalizeE164Digits(w?.fields?.['WhatsApp Number'] || w?.fields?.['Phone E164'] || w?.fields?.['Phone'] || '');
+      return wPhone && (wPhone === cleanPhone || wPhone.slice(-10) === cleanPhone.slice(-10));
+    });
+    if (byPhone) return byPhone;
+  }
+
+  const targetNameLower = String(workerName || workerRecord?.fields?.['Full Name'] || '').trim().toLowerCase();
+  const targetVendorLower = String(vendorName || workerRecord?.fields?.['QBO Vendor Name'] || '').trim().toLowerCase();
+
+  if (targetVendorLower) {
+    const byVendor = liveWorkers.find(w => String(w?.fields?.['QBO Vendor Name'] || '').trim().toLowerCase() === targetVendorLower);
+    if (byVendor) return byVendor;
+  }
+
+  if (targetNameLower) {
+    const byName = liveWorkers.find(w => String(w?.fields?.['Full Name'] || '').trim().toLowerCase() === targetNameLower);
+    if (byName) return byName;
+  }
+
+  return workerRecord || null;
 }
 
 /**
@@ -136,7 +192,7 @@ async function resolveBookkeepingPhones(config, preloadedWorkers = null) {
 
   if (!workers && typeof config?.getCachedWorkers === 'function') {
     try {
-      workers = await config.getCachedWorkers();
+      workers = await config.getCachedWorkers(true);
     } catch (err) {
       console.warn('[Bookkeeping RBAC] Worker cache lookup warning:', err.message);
     }
@@ -247,7 +303,7 @@ function recordSettledBookkeepingEvent(entry) {
 function sanitizePdfWinAnsiText(input) {
   return String(input ?? '')
     .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u201C\u201D]/g, '"")
     .replace(/[\u2013\u2014]/g, '-')
     .replace(/\u2022/g, '-')
     .replace(/[^\x20-\x7E]/g, ' ')
@@ -352,7 +408,7 @@ function buildSubcontractorVoucherPdfBuffer({
     591,
     cleanHst ? 'F2' : 'F1',
     8.5,
-    cleanHst ? 0.06 : 0.40,
+    cleanHst ? 0.06 : 0.38,
     cleanHst ? 0.38 : 0.46,
     cleanHst ? 0.18 : 0.54,
     cleanHst ? `GST/HST #: ${cleanHst}` : 'GST/HST #: Small Supplier (Exempt)'
@@ -421,7 +477,7 @@ function buildSubcontractorVoucherPdfBuffer({
   } else {
     hLine(328, 552, summaryTopY - 50, 0.6, 0.72, 0.84, 0.76);
     txt(330, summaryTopY - 70, 'F2', 11, 0.06, 0.38, 0.18, 'TOTAL APPROVED:');
-    txt(448, summaryTopY - 70, 'F2', 11.5, 0.06, 0.38, 0.18, formattedTotal);
+    txt(448, summaryTopY - 70, 'F2', 11.5, 0.06, 0.38, formattedTotal);
   }
 
   const noteBoxY = 124;
@@ -437,7 +493,7 @@ function buildSubcontractorVoucherPdfBuffer({
   txt(60, noteBoxY + 8, 'F1', 8.5, 0.30, 0.35, 0.43, `4. Synchronized with QuickBooks Online AP (Bill #${docNumber || billId} / Txn ID ${billId}).`);
 
   hLine(48, 564, 88, 0.5, 0.82, 0.85, 0.90);
-  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS V6.3.1 on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
+  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS V6.3.5 on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
   txt(412, 72, 'F1', 8, 0.48, 0.53, 0.60, 'Bounce Padel Courts Ltd. - Confidential');
 
   const contentStream = ops.join('\n');
@@ -2185,7 +2241,7 @@ async function generateAndDispatchWorkerPdfVoucher(config, item, billResult, bat
 
   const [signedVaultUrl, attachedOk] = await Promise.all([
     archivePdfToSupabaseVault(config, pdfBuffer, fileName),
-    !billResult.alreadyExisted
+    (!billResult.alreadyExisted || billResult.forceReattachPdf)
       ? attachFileToQboEntity(config, 'Bill', billResult.billId, pdfBuffer, fileName, 'application/pdf')
       : Promise.resolve(true)
   ]);
@@ -2255,7 +2311,11 @@ async function stageInstallerCourtPayouts(config, {
     pruneExpiredPendingReceipts();
     if (!site) return null;
 
-    const payrollApprovers = await resolvePayrollApproverPhones(config, allWorkers);
+    // Force-pull live Airtable Workers so last-second HST Number / rate edits are never missed!
+    const liveWorkers = await fetchLiveWorkersPool(config, allWorkers);
+    const freshLeadWorker = resolveFreshWorkerRecord(liveWorkers, leadWorker, leadWorker?.id);
+
+    const payrollApprovers = await resolvePayrollApproverPhones(config, liveWorkers);
     const targetApprovers = payrollApprovers.length > 0
       ? payrollApprovers
       : (executivePhone ? [normalizeE164Digits(executivePhone)] : []);
@@ -2267,9 +2327,9 @@ async function stageInstallerCourtPayouts(config, {
     const assignedCrewName = String(site.fields?.['Assigned Crew'] || '').trim().toLowerCase();
 
     const candidateMap = new Map();
-    if (leadWorker?.id) candidateMap.set(leadWorker.id, leadWorker);
+    if (freshLeadWorker?.id) candidateMap.set(freshLeadWorker.id, freshLeadWorker);
 
-    for (const w of allWorkers) {
+    for (const w of liveWorkers) {
       if (!w || !w.id || !w.fields) continue;
       if (w.fields['Active'] === false) continue;
 
@@ -2315,7 +2375,7 @@ async function stageInstallerCourtPayouts(config, {
 
       if (rate <= 0) continue;
 
-      const isLeadCloser = leadWorker && leadWorker.id === workerId;
+      const isLeadCloser = freshLeadWorker && freshLeadWorker.id === workerId;
       const rawPins = sitePinDaysByWorkerId[workerId];
       const distinctPinDays = rawPins
         ? (Array.isArray(rawPins) ? new Set(rawPins).size : (rawPins.size || 0))
@@ -2440,7 +2500,11 @@ async function stageWeeklyHoursPayout(config, {
     const hours = Number(parseFloat(reportedHours || 0).toFixed(2));
     if (!worker || !worker.fields || hours <= 0 || hours > 140) return null;
 
-    const f = worker.fields;
+    // Force-pull live Airtable Workers so newly added HST Number / Hourly Rate / QBO Vendor Name are 100% live!
+    const liveWorkers = await fetchLiveWorkersPool(config, [worker]);
+    const freshWorker = resolveFreshWorkerRecord(liveWorkers, worker, worker.id) || worker;
+
+    const f = freshWorker.fields || {};
     const workerName = String(f['Full Name'] || 'Crew Member').trim();
     const vendorName = String(f['QBO Vendor Name'] || workerName).trim();
     const workerPhone = String(f['WhatsApp Number'] || '').trim();
@@ -2448,7 +2512,7 @@ async function stageWeeklyHoursPayout(config, {
     const hourlyRate = parseNumericCurrency(f['Hourly Rate']);
     const rawHst = f['HST Number'] || null;
 
-    const workerReceipts = getStagedReimbursableReceiptsForWorker(worker, workerName, workerPhone);
+    const workerReceipts = getStagedReimbursableReceiptsForWorker(freshWorker, workerName, workerPhone);
     const reimbTotal = Number(workerReceipts.reduce((s, r) => s + (Number(r.totalAmount) || 0), 0).toFixed(2));
     const reimbSummary = workerReceipts.length > 0
       ? `Receipts (${workerReceipts.map(r => `${r.vendorName} $${r.totalAmount.toFixed(2)}`).join(', ')})`
@@ -2464,7 +2528,7 @@ async function stageWeeklyHoursPayout(config, {
       );
     }
 
-    const payrollApprovers = await resolvePayrollApproverPhones(config);
+    const payrollApprovers = await resolvePayrollApproverPhones(config, liveWorkers);
     const targetApprovers = payrollApprovers.length > 0
       ? payrollApprovers
       : (executivePhone ? [normalizeE164Digits(executivePhone)] : []);
@@ -2497,7 +2561,7 @@ async function stageWeeklyHoursPayout(config, {
     }
 
     const billItem = {
-      workerId: worker.id,
+      workerId: freshWorker.id,
       workerName,
       vendorName,
       workerPhone,
@@ -2602,6 +2666,10 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
 
     pendingPayoutBatches.delete(cleanId);
 
+    // Double-lock: Re-pull live Airtable Workers right on button click too!
+    // Even if you added an HST Number AFTER the card appeared in WhatsApp and BEFORE tapping "Post Bill to QBO", Titan catches it!
+    const liveWorkers = await fetchLiveWorkersPool(config, null);
+
     await sendWhatsAppMessage(
       dispatchTarget,
       `⏳ Posting ${batch.items.length} Supplier Bill(s) to QuickBooks & generating PDF tax voucher(s)...`
@@ -2615,6 +2683,15 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
     let totalPosted = 0;
 
     for (const item of batch.items) {
+      const freshW = resolveFreshWorkerRecord(liveWorkers, null, item.workerId, item.workerName, item.vendorName, item.workerPhone);
+      if (freshW?.fields) {
+        const liveHst = normalizeHstNumber(freshW.fields['HST Number']);
+        if (liveHst) item.hstNumber = liveHst;
+        if (freshW.fields['QBO Vendor Name']) item.vendorName = String(freshW.fields['QBO Vendor Name']).trim();
+        if (freshW.fields['WhatsApp Number']) item.workerPhone = String(freshW.fields['WhatsApp Number']).trim();
+        if (freshW.fields['Language']) item.workerLanguage = String(freshW.fields['Language']).trim();
+      }
+
       const activeReceipts = Array.isArray(item.bundledReceipts)
         ? item.bundledReceipts.filter(r => pendingReceiptsById.has(r.receiptId) && r.status !== 'COMPANY_CARD')
         : [];
@@ -2625,6 +2702,8 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
       const recomputedTax = computeSubcontractorTaxBreakdown(item.subtotal, item.hstNumber, finalReimb);
 
       item.bundledReceipts = activeReceipts;
+      item.hstNumber = recomputedTax.hstNumber;
+      item.hstAmount = recomputedTax.hstAmount;
       item.reimbursement = recomputedTax.reimbursement;
       item.reimbursementDescription = finalReimbDesc;
       item.amount = recomputedTax.totalAmount;
@@ -2682,7 +2761,7 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
           context: batch.siteName
         });
 
-        const hstTag = res.hstNumber ? ` [HST #${res.hstNumber}]` : '';
+        const hstTag = res.hstNumber ? ` [HST #${res.hstNumber}: $${res.hstAmount.toFixed(2)}]` : '';
         const reimbTag = res.reimbursement > 0 ? ` [+$${res.reimbursement.toFixed(2)} Receipts]` : '';
         const badges = [
           voucherOutcome.whatsappSent ? '📄 PDF→Crew' : null,
@@ -2718,6 +2797,239 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
   } catch (err) {
     console.error('[executeApprovedQboPayoutBatch Error]:', err.message);
     await sendWhatsAppMessage(dispatchTarget, `⚠️ Error posting Supplier Bills to QuickBooks: ${err.message}`);
+    return null;
+  }
+}
+
+/**
+ * Zero-UI Retroactive HST Amender (/amend-hst WK-1204-OLI or /amend-hst 14878 or /amend-hst Oli)
+ * Updates an already-posted QBO Supplier Bill with the worker's live Airtable HST Number (13% Ontario HST),
+ * attaches the revised PDF tax voucher inside QBO, and sends the updated PDF voucher to the contractor on WhatsApp.
+ */
+async function amendSubcontractorBillHst(config, rawQueryText, dispatchTarget, sendWhatsAppMessage) {
+  try {
+    const authorized = await isAuthorizedPayrollApprover(config, dispatchTarget);
+    if (!authorized) {
+      await sendWhatsAppMessage(dispatchTarget, `🔒 *Payroll Access Restricted*\nAmending QBO Supplier Bills requires the *Payroll* role pill.`);
+      return null;
+    }
+
+    const cleanArg = String(rawQueryText || '')
+      .replace(/^\/?(?:amend-hst|fix-hst|add-hst)\s*/i, '')
+      .trim();
+
+    if (!cleanArg) {
+      await sendWhatsAppMessage(
+        dispatchTarget,
+        `🧾 Specify the Voucher #, QBO Bill ID, or Worker name—for example:\n\`/amend-hst WK-1204-OLI\` or \`/amend-hst 14878\` or \`/amend-hst Oli\``
+      );
+      return null;
+    }
+
+    await sendWhatsAppMessage(dispatchTarget, `⏳ Refreshing live Airtable Workers & looking up QBO Bill for *"${cleanArg}"*...`);
+
+    const liveWorkers = await fetchLiveWorkersPool(config, null);
+    const argLower = cleanArg.toLowerCase();
+
+    let matchedWorker = liveWorkers.find(w => {
+      const full = String(w?.fields?.['Full Name'] || '').trim().toLowerCase();
+      const vend = String(w?.fields?.['QBO Vendor Name'] || '').trim().toLowerCase();
+      return (full && (argLower === full || argLower.includes(full))) ||
+             (vend && (argLower === vend || argLower.includes(vend)));
+    }) || null;
+
+    let existingBill = null;
+
+    if (/^\d+$/.test(cleanArg)) {
+      const byIdRes = await qboApiRequest(config, `select * from Bill where Id = '${cleanArg}' MAXRESULTS 1`);
+      existingBill = byIdRes?.QueryResponse?.Bill?.[0] || null;
+    }
+
+    if (!existingBill) {
+      const escapedDoc = cleanArg.replace(/'/g, "\\'");
+      const byDocRes = await qboApiRequest(config, `select * from Bill where DocNumber = '${escapedDoc}' MAXRESULTS 1`);
+      existingBill = byDocRes?.QueryResponse?.Bill?.[0] || null;
+    }
+
+    if (!existingBill && matchedWorker) {
+      const vName = String(matchedWorker.fields?.['QBO Vendor Name'] || matchedWorker.fields?.['Full Name'] || '').trim();
+      const vendorRef = await findOrCreateQboVendor(config, vName);
+      if (vendorRef?.value) {
+        const recentRes = await qboApiRequest(
+          config,
+          `select * from Bill where VendorRef = '${vendorRef.value}' ORDERBY Metadata.CreateTime DESC MAXRESULTS 1`
+        );
+        existingBill = recentRes?.QueryResponse?.Bill?.[0] || null;
+      }
+    }
+
+    if (!existingBill) {
+      await sendWhatsAppMessage(dispatchTarget, `⚠️ Could not locate a QBO Supplier Bill matching *"${cleanArg}"*.`);
+      return null;
+    }
+
+    if (!matchedWorker) {
+      const billVendorName = String(existingBill.VendorRef?.name || '').trim();
+      matchedWorker = resolveFreshWorkerRecord(liveWorkers, null, null, billVendorName, billVendorName, '');
+    }
+
+    const rawHst = matchedWorker?.fields?.['HST Number'] || null;
+    const cleanHst = normalizeHstNumber(rawHst);
+    if (!cleanHst) {
+      await sendWhatsAppMessage(
+        dispatchTarget,
+        `⚠️ Found QBO Bill *#${existingBill.DocNumber || existingBill.Id}* (${existingBill.VendorRef?.name || 'Vendor'}), ` +
+        `but \`HST Number\` is still blank on Airtable \`Workers\`. Add the HST Number in Airtable and run \`/amend-hst ${existingBill.DocNumber || existingBill.Id}\` again.`
+      );
+      return null;
+    }
+
+    const lines = Array.isArray(existingBill.Line)
+      ? existingBill.Line.filter(l => l.DetailType === 'AccountBasedExpenseLineDetail')
+      : [];
+
+    let laborSubtotal = 0;
+    let reimbSubtotal = 0;
+    let primaryDesc = '';
+    let reimbDesc = '';
+
+    for (const ln of lines) {
+      const desc = String(ln.Description || '');
+      const amt = Number(parseFloat(ln.Amount || 0).toFixed(2));
+      if (/reimburs|receipt|pass-through/i.test(desc)) {
+        reimbSubtotal = Number((reimbSubtotal + amt).toFixed(2));
+        if (!reimbDesc) reimbDesc = desc;
+      } else {
+        laborSubtotal = Number((laborSubtotal + amt).toFixed(2));
+        if (!primaryDesc) primaryDesc = desc;
+      }
+    }
+
+    if (laborSubtotal <= 0) {
+      laborSubtotal = Number(parseFloat(existingBill.TotalAmt || 0).toFixed(2));
+    }
+
+    const tax = computeSubcontractorTaxBreakdown(laborSubtotal, cleanHst, reimbSubtotal);
+    const prevTotal = Number(parseFloat(existingBill.TotalAmt || 0).toFixed(2));
+    const hstDeltaToTransfer = Number((tax.totalAmount - prevTotal).toFixed(2));
+
+    const hstTaxCodeRef = await resolveQboTaxCode(config, true);
+    const exemptTaxCodeRef = await resolveQboTaxCode(config, false);
+
+    const updatedLines = lines.map((ln, idx) => {
+      const desc = String(ln.Description || '');
+      const isReimb = /reimburs|receipt|pass-through/i.test(desc);
+      return {
+        Id: ln.Id || String(idx + 1),
+        Amount: Number(parseFloat(ln.Amount || 0).toFixed(2)),
+        DetailType: 'AccountBasedExpenseLineDetail',
+        Description: desc,
+        AccountBasedExpenseLineDetail: {
+          ...(ln.AccountBasedExpenseLineDetail || {}),
+          TaxCodeRef: { value: String(isReimb ? exemptTaxCodeRef.value : hstTaxCodeRef.value) }
+        }
+      };
+    });
+
+    const baseMemo = String(existingBill.PrivateNote || primaryDesc || 'Titan OS Amended Payout')
+      .replace(/\s*\|\s*HST:\s*Not Registered\s*\(Exempt\)/gi, '')
+      .trim();
+    const updatedMemo = `${baseMemo} | Amended w/ CRA HST #: ${cleanHst} (13% HST: $${tax.hstAmount.toFixed(2)})`;
+
+    const updatePayload = {
+      Id: String(existingBill.Id),
+      SyncToken: String(existingBill.SyncToken || '0'),
+      VendorRef: existingBill.VendorRef,
+      TxnDate: existingBill.TxnDate,
+      DocNumber: existingBill.DocNumber,
+      GlobalTaxCalculation: 'TaxExcluded',
+      TxnTaxDetail: { TotalTax: tax.hstAmount },
+      PrivateNote: updatedMemo,
+      Line: updatedLines
+    };
+
+    let updatedRes = await qboApiRequest(config, '/bill', 'POST', updatePayload);
+    if (!updatedRes?.Bill) {
+      const autoTaxPayload = { ...updatePayload };
+      delete autoTaxPayload.TxnTaxDetail;
+      updatedRes = await qboApiRequest(config, '/bill', 'POST', autoTaxPayload);
+    }
+
+    if (!updatedRes?.Bill) {
+      await sendWhatsAppMessage(dispatchTarget, `⚠️ QuickBooks rejected updating Bill #${existingBill.DocNumber || existingBill.Id}.`);
+      return null;
+    }
+
+    const finalBill = updatedRes.Bill;
+    const finalTotal = finalBill.TotalAmt ? Number(parseFloat(finalBill.TotalAmt).toFixed(2)) : tax.totalAmount;
+
+    const workerName = String(matchedWorker?.fields?.['Full Name'] || finalBill.VendorRef?.name || 'Contractor').trim();
+    const workerPhone = String(matchedWorker?.fields?.['WhatsApp Number'] || '').trim();
+    const workerLanguage = String(matchedWorker?.fields?.['Language'] || 'English').trim();
+    const hrsMatch = primaryDesc.match(/(\d+(?:\.\d+)?)\s*hrs\s*@\s*\$?(\d+(?:\.\d+)?)/i);
+
+    const voucherItem = {
+      workerId: matchedWorker?.id || null,
+      workerName,
+      vendorName: String(finalBill.VendorRef?.name || workerName).trim(),
+      workerPhone,
+      workerLanguage,
+      hours: hrsMatch ? parseFloat(hrsMatch[1]) : null,
+      hourlyRate: hrsMatch ? parseFloat(hrsMatch[2]) : null,
+      subtotal: tax.subtotal,
+      reimbursement: tax.reimbursement,
+      reimbursementDescription: reimbDesc,
+      hstNumber: cleanHst,
+      hstAmount: tax.hstAmount,
+      amount: finalTotal,
+      description: primaryDesc || `Subcontractor Services — ${workerName}`
+    };
+
+    const billResultObj = {
+      ok: true,
+      alreadyExisted: false,
+      forceReattachPdf: true,
+      billId: finalBill.Id,
+      docNumber: finalBill.DocNumber || finalBill.Id,
+      vendorName: voucherItem.vendorName,
+      subtotal: tax.subtotal,
+      reimbursement: tax.reimbursement,
+      hstNumber: cleanHst,
+      hstAmount: tax.hstAmount,
+      amount: finalTotal
+    };
+
+    const voucherOutcome = await generateAndDispatchWorkerPdfVoucher(
+      config,
+      voucherItem,
+      billResultObj,
+      { siteName: `Week Ending ${finalBill.TxnDate || new Date().toISOString().slice(0, 10)}` },
+      sendWhatsAppMessage
+    );
+
+    const deltaLine = hstDeltaToTransfer > 0
+      ? `\n💸 *Remaining HST Top-Up to e-Transfer:* *$${hstDeltaToTransfer.toFixed(2)} CAD*`
+      : '';
+
+    await sendWhatsAppMessage(
+      dispatchTarget,
+      `✅ *TITAN OS | QBO BILL & PDF VOUCHER AMENDED WITH HST*\n` +
+      `──────────────────────────────\n` +
+      `👤 *Contractor:* ${voucherItem.vendorName} (${workerName})\n` +
+      `📄 *Voucher / QBO Bill:* #${billResultObj.docNumber} (ID #${finalBill.Id})\n` +
+      `🧾 *CRA HST #:* ${cleanHst}\n` +
+      `💵 *Services Subtotal:* $${tax.subtotal.toFixed(2)} CAD\n` +
+      `🍁 *13% Ontario HST Added:* *$${tax.hstAmount.toFixed(2)} CAD*\n` +
+      `💰 *Updated Bill Total:* *$${finalTotal.toFixed(2)} CAD* _(was $${prevTotal.toFixed(2)})_${deltaLine}\n` +
+      `──────────────────────────────\n` +
+      `📎 *Revised PDF Attached to QBO:* ${voucherOutcome.qboAttached ? 'Yes' : 'No'}\n` +
+      `📲 *Revised PDF Sent to ${workerName}:* ${voucherOutcome.whatsappSent ? 'Delivered on WhatsApp' : 'Skipped/Pending'}`
+    );
+
+    return { ok: true, billId: finalBill.Id, hstAmount: tax.hstAmount, finalTotal, hstDeltaToTransfer };
+  } catch (err) {
+    console.error('[amendSubcontractorBillHst Error]:', err.message);
+    await sendWhatsAppMessage(dispatchTarget, `⚠️ Error amending QBO Bill with HST: ${err.message}`);
     return null;
   }
 }
@@ -2864,7 +3176,7 @@ JSON SCHEMA:
       const itemRef = await resolveCategoryItemRef(config, item.category, item.description);
       qboLines.push({
         Amount: item.amount,
-        DetailType: 'SalesItemLineDetail',
+        DetailType: 'AccountBasedExpenseLineDetail' === item.category ? 'AccountBasedExpenseLineDetail' : 'SalesItemLineDetail',
         Description: item.description,
         SalesItemLineDetail: {
           Qty: item.quantity,
@@ -3379,6 +3691,8 @@ module.exports = {
   refreshQboToken,
   qboApiRequest,
   syncInventoryQtyToQbo,
+  fetchLiveWorkersPool,
+  resolveFreshWorkerRecord,
   resolvePayrollApproverPhones,
   resolveBookkeepingPhones,
   isAuthorizedPayrollApprover,
@@ -3392,6 +3706,7 @@ module.exports = {
   stageInstallerCourtPayouts,
   stageWeeklyHoursPayout,
   executeApprovedQboPayoutBatch,
+  amendSubcontractorBillHst,
   handleReceiptUpload,
   handleReceiptDecision,
   getStagedReimbursableReceiptsForWorker,
