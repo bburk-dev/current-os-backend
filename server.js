@@ -1,17 +1,15 @@
 /**
- * TITAN OS V6.3.3 — HEADLESS WHATSAPP ERP ORCHESTRATOR
+ * TITAN OS V6.3.4 — HEADLESS WHATSAPP ERP ORCHESTRATOR
  * Module: server.js
  * Purpose: Single-Threaded Atomic Boot (WEB_CONCURRENCY=1), Loud Module Boot Diagnostics,
  *          Native Meta Webhooks (v21.0) with Async Delivery Telemetry & /deliveries Ring Buffer,
  *          Credential Sanitization, Rate-Limited Airtable Pacer & Universal 422 Schema
- *          Auto-Healer, Adaptive 10-Min Pro->Flash Circuit Breaker, Single & Batch WhatsApp
- *          Contact Card ('contacts') Subscriber Assignment to Single/Multi-Court Sites
- *          ('Subscribed Phones' + 'Contacts'), One-Tap Payroll Receipt Triage (100% Out-of-Pocket
- *          HST Pass-Through vs. Company Card -> QBO), Early / Exception Subcontractor Court
- *          Payout Staging (Zero Access-Denied Wall), Autonomous Gate 2/5/7 BOM Depletion Trigger,
- *          Spoken Supply/Consumable Intake, Role-Scoped V1 Field + Fabrication Reports
- *          ('Executive Leadership'), Central Network & Partner Oversight ('iNOC Manager'),
- *          Weekly & Month-End Digests ('Bookkeeping' — Vanessa), Thread-Aware Gmail Copilot,
+ *          Auto-Healer, Primary-Key Write-Lock & Zero-UI Ledger Self-Healer (/fix-avalon),
+ *          Adaptive 10-Min Pro->Flash Circuit Breaker, Single/Batch & Conversational
+ *          Contact-Name Subscriber Assignment with Plural Venue Expansion ('Subscribed Phones' +
+ *          Deduplicated 'Contacts'), Additive Field Substrate/Blocker Hold Capture -> 'Supervisor'
+ *          Broadcast, One-Tap Payroll Receipt Triage & Early Court Payout Staging, Autonomous
+ *          Gate 2/5/7 BOM Depletion Trigger, Role-Scoped V1 Reports, Thread-Aware Gmail Copilot,
  *          and Two-Way Client Concierge with 'Sales' & 'Supervisor' Broadcast-and-Claim Ownership.
  */
 
@@ -336,6 +334,7 @@ const ASSIGNMENTS_CACHE_TTL_MS = 3 * 60 * 1000;
 const UNBOUND_MEDIA_TTL_MS = 10 * 60 * 1000;
 const MULTI_COURT_SELECT_TTL_MS = 10 * 60 * 1000;
 const CONTACT_CARD_BUFFER_TTL_MS = 10 * 60 * 1000;
+const RECENT_SUBSCRIBER_MEMORY_TTL_MS = 60 * 60 * 1000;
 const DRAFT_LOCK_TTL_MS = 10 * 60 * 1000;
 const CLIENT_REPLY_TTL_MS = 15 * 60 * 1000;
 const BROADCAST_TRACKER_TTL_MS = 48 * 60 * 60 * 1000;
@@ -347,6 +346,7 @@ const pendingNewSiteRequests = new Map();
 const pendingUnboundMediaBatches = new Map();
 const pendingCourtSelections = new Map(); // Key: speakerPhone -> { candidates: [], timestamp: number }
 const pendingContactCardBatches = new Map(); // Key: speakerPhone -> { contacts: [], updatedAtMs: number }
+const recentAssignedSubscriberCards = new Map(); // Key: speakerPhone -> { contacts: [], updatedAtMs: number }
 const processedMessageIds = new Map();
 const processedGmailIds = new Set();
 const DEDUP_TTL_MS = 300 * 1000;
@@ -1722,7 +1722,7 @@ async function recoverPersistedSiteForWorker(allSites, worker, callerIdentity, s
   return boundId;
 }
 // ====================================================================
-// 2C. SINGLE & BATCH CONTACT CARD SUBSCRIBER ENGINE ("BE THE WATER")
+// 2C. SINGLE, BATCH & CONVERSATIONAL SUBSCRIBER ENGINE + LEDGER HEALER
 // ====================================================================
 
 function normalizeContactCardPhoneDigits(rawPhone) {
@@ -1770,58 +1770,131 @@ function extractInboundWhatsAppContactCards(waMessage) {
   }
 }
 
-function resolveMultipleSitesForSubscriberAssignment(allSites = [], instructionText = '', lookupMaps = null) {
+function normalizeVenueStemTokens(str) {
+  const stop = new Set([
+    'please', 'can', 'you', 'could', 'him', 'her', 'them', 'add', 'assign', 'set', 'link', 'put',
+    'these', 'those', 'this', 'subscriber', 'subscribers', 'subscribe', 'as', 'a', 'to', 'for',
+    'the', 'all', 'of', 'on', 'at', 'court', 'courts', 'site', 'sites', 'and', 'through', 'thru'
+  ]);
+  return String(str || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .map(w => (w.length > 4 && w.endsWith('s') ? w.slice(0, -1) : w))
+    .filter(w => w.length >= 3 && !stop.has(w) && !/^\d+$/.test(w));
+}
+
+function resolveMultipleSitesForSubscriberAssignment(allSites = [], instructionText = '', lookupMaps = null, excludePersonNames = []) {
   const raw = String(instructionText || '').trim();
   if (!raw || !Array.isArray(allSites) || allSites.length === 0) {
     return [];
   }
 
-  const lowerRaw = raw.toLowerCase();
-  const matchedById = new Map();
+  let cleanedRaw = raw;
+  for (const pName of excludePersonNames) {
+    const cleanP = String(pName || '').trim();
+    if (cleanP.length >= 3) {
+      const escaped = cleanP.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      cleanedRaw = cleanedRaw.replace(new RegExp(`\\b${escaped}\\b`, 'gi'), ' ');
+    }
+  }
 
-  for (const s of allSites) {
-    if (isExecutiveOrOperationalSite(s)) continue;
+  const lowerRaw = cleanedRaw.toLowerCase();
+  const matchedById = new Map();
+  const validCustomerSites = allSites.filter(s => !isExecutiveOrOperationalSite(s));
+
+  // 1. Direct exact substring match on full court display names
+  for (const s of validCustomerSites) {
     const sName = getSiteDisplayName(s);
     if (sName && sName.length >= 3 && lowerRaw.includes(sName.toLowerCase())) {
       matchedById.set(s.id, s);
     }
   }
 
-  const rangeRx = /([a-z0-9\s\-_']+?\bcourt)\s*(\d{1,2})\s*(?:to|through|thru|-|–)\s*(?:court\s*)?(\d{1,2})/gi;
+  // 2. Range expansion: "Fairgrounds Leaside Court 1 through Court 4" or "Courts 1 to 6"
+  const rangeRx = /([a-z0-9\s\-_']+?)\s*\bcourts?\s*(\d{1,2})\s*(?:to|through|thru|-|–)\s*(?:courts?\s*)?(\d{1,2})/gi;
   let rm;
-  while ((rm = rangeRx.exec(raw)) !== null) {
-    const basePrefix = rm[1].replace(/\b(please|assign|these|those|subscribers?|as|a|to|for|the)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+  while ((rm = rangeRx.exec(cleanedRaw)) !== null) {
+    const basePrefix = rm[1]
+      .replace(/\b(please|can|you|him|her|them|assign|add|set|these|those|subscribers?|subscriber|as|a|to|for|the|all)\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
     const startN = parseInt(rm[2], 10);
     const endN = parseInt(rm[3], 10);
     if (Number.isFinite(startN) && Number.isFinite(endN) && endN >= startN && (endN - startN) <= 30) {
       for (let n = startN; n <= endN; n++) {
-        const candidateQuery = `${basePrefix} ${n}`;
-        const hit = findMatchingSite(allSites, candidateQuery, null, lookupMaps);
+        const hit =
+          findMatchingSite(validCustomerSites, `${basePrefix} Court ${n}`, null, lookupMaps) ||
+          findMatchingSite(validCustomerSites, `${basePrefix} ${n}`, null, lookupMaps);
         if (hit) matchedById.set(hit.id, hit);
       }
     }
   }
 
-  const clauses = raw
-    .split(/[\n,;]+|\band\b/i)
-    .map(c => c.replace(/\b(please|assign|add|set|these|those|subscribers?|subscriber|as|a|to|the|for|site|sites)\b/gi, ' ').replace(/\s+/g, ' ').trim())
-    .filter(c => c.length >= 2);
+  // 3. Space-separated or comma/and-separated Court N expansion:
+  //    e.g., "Fairgrounds Leaside Court 1 Court 2 Court 3 and Court 4" or "Fairgrounds 1, 2, 3, and 4"
+  const explicitNumbers = [...cleanedRaw.matchAll(/\bcourt\s*(\d{1,2})\b/gi)].map(m => parseInt(m[1], 10));
+  if (explicitNumbers.length >= 2) {
+    const beforeFirstCourt = cleanedRaw.split(/\bcourt\s*\d{1,2}\b/i)[0] || '';
+    const venueTokens = normalizeVenueStemTokens(beforeFirstCourt);
 
-  let carryPrefix = '';
-  for (const clause of clauses) {
-    const prefixCapture = clause.match(/^(.+?\bcourt)\s*\d{1,2}$/i);
-    if (prefixCapture && prefixCapture[1].trim().split(/\s+/).length >= 2) {
-      carryPrefix = prefixCapture[1].trim();
+    if (venueTokens.length > 0) {
+      for (const num of explicitNumbers) {
+        const numberedCandidates = validCustomerSites.filter(s => {
+          const disp = getSiteDisplayName(s);
+          const numEndRx = new RegExp(`(?:\\bcourt\\s*0*${num}|\\b0*${num})\\b$`, 'i');
+          if (!numEndRx.test(disp.trim())) return false;
+          const siteStems = normalizeVenueStemTokens(disp);
+          return venueTokens.every(vt => siteStems.some(st => st.includes(vt) || vt.includes(st)));
+        });
+        numberedCandidates.forEach(s => matchedById.set(s.id, s));
+      }
     }
+  }
 
-    let effectiveClause = clause;
-    if (/^(?:court\s*)?\d{1,2}$/i.test(clause) && carryPrefix) {
-      const idxDigits = clause.replace(/\D/g, '');
-      effectiveClause = `${carryPrefix} ${idxDigits}`;
+  // 4. Plural Venue Expansion ("Fairground Leaside courts", "all Burlington courts"):
+  //    If user says "courts" (plural) or "all ... courts" without specific court numbers, match ALL courts sharing that venue stem!
+  const mentionsPluralCourts = /\bcourts\b|\ball\s+[a-z0-9\s]+?\bsites\b/i.test(cleanedRaw);
+  const hasExplicitCourtNumber = /\bcourt\s*\d{1,2}\b|\b\d{1,2}\s*(?:to|through|thru|-)\s*\d{1,2}\b/i.test(cleanedRaw);
+  if (mentionsPluralCourts && !hasExplicitCourtNumber) {
+    const venueStems = normalizeVenueStemTokens(cleanedRaw);
+    if (venueStems.length > 0) {
+      const venueMatches = validCustomerSites.filter(s => {
+        const disp = getSiteDisplayName(s);
+        const parentVenue = String(s.fields?.['Parent Venue / Complex'] || '');
+        const siteStems = normalizeVenueStemTokens(`${disp} ${parentVenue}`);
+        return venueStems.every(vt => siteStems.some(st => st === vt || st.includes(vt) || vt.includes(st)));
+      });
+      if (venueMatches.length > 0) {
+        venueMatches.forEach(s => matchedById.set(s.id, s));
+      }
     }
+  }
 
-    const hit = findMatchingSite(allSites, effectiveClause, null, lookupMaps);
-    if (hit) matchedById.set(hit.id, hit);
+  // 5. Standard clause-by-clause fallback (only if still empty or single court specified)
+  if (matchedById.size === 0) {
+    const normalizedSplits = cleanedRaw.replace(/\s+(?=\bcourt\s*\d{1,2}\b)/gi, ', ');
+    const clauses = normalizedSplits
+      .split(/[\n,;]+|\band\b/i)
+      .map(c => c.replace(/\b(please|can|you|him|her|them|assign|add|set|these|those|subscribers?|subscriber|as|a|to|the|for|site|sites)\b/gi, ' ').replace(/\s+/g, ' ').trim())
+      .filter(c => c.length >= 2);
+
+    let carryPrefix = '';
+    for (const clause of clauses) {
+      const prefixCapture = clause.match(/^(.+?)\s*\bcourt\s*\d{1,2}$/i);
+      if (prefixCapture && prefixCapture[1].trim().length >= 3) {
+        carryPrefix = prefixCapture[1].trim();
+      }
+
+      let effectiveClause = clause;
+      if (/^(?:court\s*)?\d{1,2}$/i.test(clause) && carryPrefix) {
+        const idxDigits = clause.replace(/\D/g, '');
+        effectiveClause = `${carryPrefix} ${idxDigits}`;
+      }
+
+      const hit = findMatchingSite(validCustomerSites, effectiveClause, null, lookupMaps);
+      if (hit) matchedById.set(hit.id, hit);
+    }
   }
 
   return Array.from(matchedById.values());
@@ -1864,6 +1937,95 @@ function mergeSubscriberPhonesIntoSiteField(existingRawValue, newPhoneDigitsList
   return { mergedValue: finalTokens.join(', '), addedCount };
 }
 
+function detectConversationalSubscriberAssignment(rawText = '', speakerPhone = '', allContacts = []) {
+  const s = String(rawText || '').trim();
+  if (!s || s.startsWith('/')) return null;
+
+  const hasExplicitSubWord = /\b(subscriber|subscribers|subscribe|joy\s*cannon)\b/i.test(s);
+  const assignPattern = s.match(/^(?:can\s+you\s+|could\s+you\s+|please\s+)?(?:assign|add|subscribe|link)\s+([a-z][a-z\s.'-]{1,35}?)\s+(?:as\s+(?:a\s+)?subscribers?\s+)?(?:to|on|for)\s+(.+)$/i);
+  const pronounPattern = hasExplicitSubWord
+    ? s.match(/\b(him|her|them|that\s+contact|this\s+contact)\b.*?\b(?:to|on|for)\s+(.+?)(?:\s+as\s+a?\s*subscribers?)?$/i)
+    : null;
+
+  if (!hasExplicitSubWord && !assignPattern) return null;
+  if (/\b(worker|installer|crew|ticket|daily\s+assignment|hours|payout|bill|invoice|estimate)\b/i.test(s)) return null;
+
+  const recentMem = recentAssignedSubscriberCards.get(speakerPhone);
+  const recentValid = (recentMem && (Date.now() - recentMem.updatedAtMs <= RECENT_SUBSCRIBER_MEMORY_TTL_MS))
+    ? recentMem.contacts
+    : [];
+
+  if (pronounPattern && recentValid.length > 0) {
+    return {
+      contacts: recentValid,
+      targetInstruction: s,
+      excludeNames: recentValid.map(c => c.fullName)
+    };
+  }
+
+  if (assignPattern) {
+    const personQuery = assignPattern[1]
+      .replace(/\b(please|as|a|subscriber|subscribers)\b/gi, '')
+      .trim();
+    const targetCourtsPhrase = assignPattern[2].trim();
+
+    if (/^(him|her|them)$/i.test(personQuery) && recentValid.length > 0) {
+      return {
+        contacts: recentValid,
+        targetInstruction: targetCourtsPhrase,
+        excludeNames: recentValid.map(c => c.fullName)
+      };
+    }
+
+    const pLower = personQuery.toLowerCase();
+    // 1. Check recent contact card memory first (e.g., "Luis" -> "Luis Fairgrounds (+13053046492)")
+    const memMatches = recentValid.filter(c => {
+      const fLower = String(c.fullName || '').toLowerCase();
+      return fLower === pLower || fLower.split(/\s+/).includes(pLower) || fLower.includes(pLower);
+    });
+    if (memMatches.length > 0) {
+      return {
+        contacts: memMatches,
+        targetInstruction: targetCourtsPhrase,
+        excludeNames: [personQuery, ...memMatches.map(c => c.fullName)]
+      };
+    }
+
+    // 2. Check Airtable Contacts cache (so existing contacts can always be assigned to new courts by name!)
+    const contactMatches = (Array.isArray(allContacts) ? allContacts : []).filter(c => {
+      const f = c.fields || {};
+      const full = String(f['Full Name'] || f['Name'] || f['First Name'] || '').trim();
+      if (!full) return false;
+      const fullLower = full.toLowerCase();
+      return fullLower === pLower || fullLower.split(/\s+/).includes(pLower) || (pLower.length >= 4 && fullLower.includes(pLower));
+    });
+
+    if (contactMatches.length === 1 || (contactMatches.length > 1 && hasExplicitSubWord)) {
+      const chosen = contactMatches[0];
+      const cf = chosen.fields || {};
+      const rawP = cf['WhatsApp Number'] || cf['Phone'] || cf['Mobile'] || cf['Phone E164'] || '';
+      const phoneE164 = normalizeContactCardPhoneDigits(rawP);
+      if (phoneE164) {
+        const fullName = String(cf['Full Name'] || cf['Name'] || personQuery).trim();
+        return {
+          contacts: [{
+            fullName,
+            rawPhone: String(rawP),
+            phoneE164,
+            email: String(cf['Email'] || '').trim(),
+            orgName: '',
+            existingContactId: chosen.id
+          }],
+          targetInstruction: targetCourtsPhrase,
+          excludeNames: [personQuery, fullName]
+        };
+      }
+    }
+  }
+
+  return null;
+}
+
 async function handleContactCardSubscriberFlow({
   waMessage = null,
   instructionText = '',
@@ -1871,6 +2033,7 @@ async function handleContactCardSubscriberFlow({
   dispatchTarget,
   callerIdentity,
   allSites = [],
+  allContacts = [],
   lookupMaps = null,
   isAuthorized = false
 }) {
@@ -1891,7 +2054,7 @@ async function handleContactCardSubscriberFlow({
         return await whatsapp.sendWhatsAppMessage(
           CONFIG,
           dispatchTarget,
-          `🔒 Assigning court subscribers via contact card requires Supervisor or Executive Leadership access.`
+          `🔒 Assigning court subscribers via contact card requires Supervisor, Sales, or Executive Leadership access.`
         );
       }
 
@@ -1912,11 +2075,23 @@ async function handleContactCardSubscriberFlow({
     const cleanInstr = String(instructionText || '').trim();
     const hasSubscriberIntent = /\b(subscriber|subscribers|subscribe|assign|joy\s*cannon)\b/i.test(cleanInstr);
 
+    let excludeNames = staged.map(c => c.fullName);
+    let effectiveInstr = cleanInstr;
+
+    if (staged.length === 0 && cleanInstr && isAuthorized) {
+      const convMatch = detectConversationalSubscriberAssignment(cleanInstr, speakerPhone, allContacts);
+      if (convMatch && convMatch.contacts.length > 0) {
+        staged = convMatch.contacts;
+        effectiveInstr = convMatch.targetInstruction || cleanInstr;
+        excludeNames = convMatch.excludeNames || [];
+      }
+    }
+
     if (staged.length === 0) {
       return { handled: false };
     }
 
-    if (!cleanInstr) {
+    if (!effectiveInstr) {
       const preview = staged
         .map(c => `• *${c.fullName}*${c.phoneE164 ? ` (+${c.phoneE164})` : ' _(no phone on card)_'}`)
         .join('\n');
@@ -1924,26 +2099,26 @@ async function handleContactCardSubscriberFlow({
         CONFIG,
         dispatchTarget,
         `📇 *Staged ${staged.length} Contact Card${staged.length === 1 ? '' : 's'}:*\n${preview}\n\n` +
-        `Send a quick voice note or text with the court(s) to assign (e.g., *"Please assign ${staged[0].fullName} as a subscriber to TrounceCorp 1"* or *"Assign these subscribers to Fairgrounds Yorkdale Court 1 through Court 6"*).`
+        `Send a quick voice note or text with the court(s) to assign (e.g., *"Assign ${staged[0].fullName} to Fairgrounds Leaside courts"* or *"Fairgrounds Leaside Court 1 through Court 4"*).`
       );
       return { handled: true, stagedOnly: true };
     }
 
-    if (/^(cancel|clear|discard|stop)$/i.test(cleanInstr)) {
+    if (/^(cancel|clear|discard|stop)$/i.test(effectiveInstr)) {
       pendingContactCardBatches.delete(speakerPhone);
       await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🗑️ Cleared staged contact card(s).`);
       return { handled: true, cancelled: true };
     }
 
-    const matchedSites = resolveMultipleSitesForSubscriberAssignment(allSites, cleanInstr, lookupMaps);
+    const matchedSites = resolveMultipleSitesForSubscriberAssignment(allSites, effectiveInstr, lookupMaps, excludeNames);
     if (matchedSites.length === 0) {
-      if (!hasSubscriberIntent && !incomingCards.length) {
+      if (!hasSubscriberIntent && !incomingCards.length && !pendingContactCardBatches.has(speakerPhone)) {
         return { handled: false };
       }
       await whatsapp.sendWhatsAppMessage(
         CONFIG,
         dispatchTarget,
-        `⚠️ I have *${staged.length}* contact card(s) staged, but couldn't match any court in \`Sites\` from:\n*"${cleanInstr.slice(0, 160)}"*\n\nReply or voice the exact court name(s) (or reply *cancel* to clear).`
+        `⚠️ Couldn't match any court in \`Sites\` from:\n*"${effectiveInstr.slice(0, 160)}"*\n\nReply with the exact court or venue name (e.g., *"Fairgrounds Leaside Court 1 to 4"*), or reply *cancel* to clear.`
       );
       return { handled: true, missingSite: true };
     }
@@ -1954,7 +2129,7 @@ async function handleContactCardSubscriberFlow({
       await whatsapp.sendWhatsAppMessage(
         CONFIG,
         dispatchTarget,
-        `⚠️ None of the forwarded contact card(s) contained a valid phone number.`
+        `⚠️ None of the contact card(s) contained a valid phone number.`
       );
       return { handled: true, ok: false };
     }
@@ -1981,20 +2156,43 @@ async function handleContactCardSubscriberFlow({
       }
     }
 
+    // Deduplicate against Contacts by existingContactId OR last-10 phone digits so we merge linked Sites rather than duplicating Contacts
     for (const card of validPhoneCards) {
-      const contactPayload = {
-        'Full Name': card.fullName,
-        'Name': card.fullName,
-        'WhatsApp Number': card.phoneE164,
-        'Phone': `+${card.phoneE164}`,
-        'Sites': matchedSiteIds,
-        'Notes': `Assigned via WhatsApp Contact Card to: ${updatedSiteNames.join(', ')}${card.email ? ` | Email: ${card.email}` : ''}${card.orgName ? ` | Org: ${card.orgName}` : ''}`
-      };
-      if (card.email) contactPayload['Email'] = card.email;
-      await airtableWriteWithAutoDrop('Contacts', contactPayload).catch(() => {});
+      const matchedExistingContact = card.existingContactId
+        ? (allContacts || []).find(c => c.id === card.existingContactId)
+        : (allContacts || []).find(c => {
+            const cf = c.fields || {};
+            const rawNum = cf['WhatsApp Number'] || cf['Phone'] || cf['Mobile'] || cf['Phone E164'] || '';
+            const norm = normalizeContactCardPhoneDigits(rawNum);
+            return norm && card.phoneE164 && norm.slice(-10) === card.phoneE164.slice(-10);
+          });
+
+      if (matchedExistingContact) {
+        const prevSites = Array.isArray(matchedExistingContact.fields?.['Sites']) ? matchedExistingContact.fields['Sites'] : [];
+        const mergedSiteLinks = [...new Set([...prevSites, ...matchedSiteIds])];
+        await airtableWriteWithAutoDrop('Contacts', {
+          'Sites': mergedSiteLinks
+        }, matchedExistingContact.id).catch(() => {});
+      } else {
+        const contactPayload = {
+          'Full Name': card.fullName,
+          'Name': card.fullName,
+          'WhatsApp Number': card.phoneE164,
+          'Phone': `+${card.phoneE164}`,
+          'Sites': matchedSiteIds,
+          'Notes': `Assigned via WhatsApp Contact Card to: ${updatedSiteNames.join(', ')}${card.email ? ` | Email: ${card.email}` : ''}${card.orgName ? ` | Org: ${card.orgName}` : ''}`
+        };
+        if (card.email) contactPayload['Email'] = card.email;
+        await airtableWriteWithAutoDrop('Contacts', contactPayload).catch(() => {});
+      }
     }
 
     pendingContactCardBatches.delete(speakerPhone);
+    recentAssignedSubscriberCards.set(speakerPhone, {
+      contacts: validPhoneCards,
+      updatedAtMs: Date.now()
+    });
+
     getCachedSites(true).catch(() => {});
     getCachedContacts(true).catch(() => {});
 
@@ -2015,8 +2213,65 @@ async function handleContactCardSubscriberFlow({
     return { handled: true, ok: true, updatedSites: updatedSiteNames };
   } catch (err) {
     console.error('[Contact Card Subscriber Flow Error]:', err.message);
-    await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Error assigning contact card subscriber(s): ${err.message}`);
+    await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Error assigning subscriber(s): ${err.message}`);
     return { handled: true, ok: false };
+  }
+}
+
+async function healOverwrittenSiteName(rawCommand, allSites, dispatchTarget) {
+  try {
+    const primaryField = airtableSchemaCache.sitesPrimaryField || 'Site Name';
+    const freshSites = await getCachedSites(true);
+    const pool = Array.isArray(freshSites) && freshSites.length > 0 ? freshSites : allSites;
+
+    const customRename = String(rawCommand || '').match(/^\/rename-site\s+(.+?)\s*=>\s*(.+)$/i);
+    let targetRecord = null;
+    let restoredName = 'Avalon 1';
+
+    if (customRename) {
+      const fromName = customRename[1].trim().toLowerCase();
+      restoredName = customRename[2].trim();
+      targetRecord = pool.find(s => getSiteDisplayName(s).toLowerCase() === fromName);
+    } else {
+      targetRecord = pool.find(s => {
+        const disp = getSiteDisplayName(s).toLowerCase();
+        const lastNote = String(s.fields?.['Last Note'] || '').toLowerCase();
+        return disp.includes('court 1 court 2 court 3') ||
+               (disp.includes('fairgrounds court 1') && lastNote.includes('assign luis to fairgrounds'));
+      });
+    }
+
+    if (!targetRecord) {
+      return await whatsapp.sendWhatsAppMessage(
+        CONFIG,
+        dispatchTarget,
+        `ℹ️ Could not find a corrupted site title matching that pattern (it may already be restored to *${restoredName}*).`
+      );
+    }
+
+    const oldCorruptedName = getSiteDisplayName(targetRecord);
+    const writeRes = await airtableWriteWithAutoDrop('Sites', {
+      [primaryField]: restoredName
+    }, targetRecord.id);
+
+    await getCachedSites(true);
+
+    if (writeRes?.success) {
+      return await whatsapp.sendWhatsAppMessage(
+        CONFIG,
+        dispatchTarget,
+        `🛠️ *TITAN OS | LEDGER SELF-HEALED*\n` +
+        `──────────────────────────────\n` +
+        `• *Record ID:* \`${targetRecord.id}\`\n` +
+        `• *Reverted From:* ${oldCorruptedName}\n` +
+        `• *Restored To:* *${restoredName}*\n` +
+        `──────────────────────────────\n` +
+        `🔒 Primary \`Site Name\` column is now permanently write-protected against conversational updates.`
+      );
+    }
+    return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Airtable rejected restoring *${restoredName}*.`);
+  } catch (err) {
+    return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `⚠️ Self-heal error: ${err.message}`);
   }
 }
 
@@ -2045,7 +2300,7 @@ async function buildV1FieldOperationsReport(config) {
       const f = s.fields || {};
       const readiness = String(f['Build Readiness Gate'] || '').toUpperCase();
       const note = String(f['Last Note'] || '').toUpperCase();
-      return Boolean(f['Blocker Active']) || readiness.includes('HOLD') || readiness.includes('BLOCKED') || note.includes('WEATHER HOLD') || note.includes('PHYSICAL HOLD');
+      return Boolean(f['Blocker Active']) || readiness.includes('HOLD') || readiness.includes('BLOCKED') || note.includes('WEATHER HOLD') || note.includes('PHYSICAL HOLD') || note.includes('SUBSTRATE / SCOPE HOLD');
     });
 
     const unretrievedReturnables = customerSites.filter(s => {
@@ -2068,7 +2323,7 @@ async function buildV1FieldOperationsReport(config) {
     const holdLines = activeHolds.length > 0
       ? activeHolds.slice(0, 8).map(s => {
           const f = s.fields || {};
-          const reason = f['Build Readiness Gate'] || String(f['Last Note'] || '').split('\n')[0].slice(0, 80) || 'Active Blocker';
+          const reason = f['Build Readiness Gate'] || String(f['Last Note'] || '').split('\n')[0].slice(0, 90) || 'Active Blocker';
           return `• *${getSiteDisplayName(s)}:* ${reason}`;
         }).join('\n')
       : `• None (0 weather/substrate/pre-con holds active)`;
@@ -2622,7 +2877,7 @@ async function fetchDadJoke() {
   return '\n\n🎁 *Morning Bonus:* Keep up the great work!';
 }
 
-// Unified V6.3.3 Psychrometric & Wind Tripwires (aligned with whatsapp.js km/h & dew delta rules)
+// Unified V6.3.4 Psychrometric & Wind Tripwires (aligned with whatsapp.js km/h & dew delta rules)
 async function evaluateWeatherTripwires(lat, lon, siteRecord = null) {
   if (siteRecord && whatsapp && typeof whatsapp.isIndoorSite === 'function' && whatsapp.isIndoorSite(siteRecord)) {
     return { safe: true, telemetry: null, warnings: [], indoorBypass: true, fallbackUsed: false };
@@ -2813,7 +3068,7 @@ function resolveBroadcastRecipientWorkers(allWorkers = [], assignmentType = 'Ser
         : String(rawRoles || '').split(',').map(r => r.trim().toLowerCase()).filter(Boolean);
     };
 
-    // Pass 1: Strict primary pill ('Sales' for Sales; 'Supervisor' for Joy Cannon / Scheduled Maintenance)
+    // Pass 1: Strict primary pill ('Sales' for Sales; 'Supervisor' for Joy Cannon / Substrate Hold / Scheduled Maintenance)
     for (const worker of workersList) {
       if (!worker || !worker.fields || worker.fields['Active'] === false) continue;
       const roles = extractWorkerRoles(worker);
@@ -2950,7 +3205,6 @@ async function broadcastAssignableTicket(config, options = {}) {
       return { ok: true, assignmentId, notifiedNames: [] };
     }
 
-    // Prune stale broadcast tracker entries
     const now = Date.now();
     for (const [k, v] of activeAssignmentBroadcasts.entries()) {
       if (now - (v.createdAtMs || 0) > BROADCAST_TRACKER_TTL_MS) {
@@ -2973,7 +3227,7 @@ async function broadcastAssignableTicket(config, options = {}) {
     const isSales = String(assignmentType).toLowerCase() === 'sales';
     const headerBadge = isSales
       ? `💼 *TITAN OS | SALES & REFERRAL BROADCAST*`
-      : `🛠️ *TITAN OS | SUPERVISOR MAINTENANCE BROADCAST*`;
+      : `🛠️ *TITAN OS | SUPERVISOR ACTION BROADCAST*`;
     const pillLabel = isSales ? 'Sales' : 'Supervisor';
     const dateLine = effectiveDate !== todayIso ? `\n📅 *Scheduled:* ${effectiveDate}` : '';
     const photoLine = photoUrl ? `\n📸 *Media:* ${photoUrl}` : '';
@@ -3054,7 +3308,6 @@ async function handleBroadcastAssignmentAction(interactiveButtonId, worker, call
       if (boundSite) siteName = getSiteDisplayName(boundSite);
     }
 
-    // Prevent accidental overwrite if another teammate already claimed it
     if (!isDone && existingStatus === 'In Progress' && existingWorkers.length > 0 && (!worker || !existingWorkers.includes(worker.id))) {
       const ownerRec = allWorkers.find(w => w.id === existingWorkers[0]);
       const ownerName = ownerRec?.fields?.['Full Name'] || 'Another teammate';
@@ -3082,6 +3335,12 @@ async function handleBroadcastAssignmentAction(interactiveButtonId, worker, call
     }
 
     await airtableWriteWithAutoDrop('Daily Assignments', patchFields, assignmentId);
+
+    // If marking a substrate/blocker ticket Complete on a bound site, also clear Blocker Active if set
+    if (isDone && boundSite?.id && boundSite.fields?.['Blocker Active']) {
+      airtableWriteWithAutoDrop('Sites', { 'Blocker Active': false }, boundSite.id).catch(() => {});
+    }
+
     getCachedOpenAssignments(true).catch(() => {});
 
     let navLine = '';
@@ -3094,7 +3353,6 @@ async function handleBroadcastAssignmentAction(interactiveButtonId, worker, call
       } catch (e) {}
     }
 
-    // Extract client phone from broadcast metadata or ticket notes so claimer gets a 1-tap Reply to Client button
     let clientPhone = broadcastMeta?.clientPhone || null;
     if (!clientPhone) {
       const phoneMatch = existingNotes.match(/\(\+(\d{10,15})\)/);
@@ -3127,7 +3385,6 @@ async function handleBroadcastAssignmentAction(interactiveButtonId, worker, call
       await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ownerConfirm);
     }
 
-    // Cross-notify the other broadcast peers so nobody double-calls the client or double-rolls a truck
     if (broadcastMeta && Array.isArray(broadcastMeta.recipients)) {
       const peers = broadcastMeta.recipients.filter(r => r.phone !== speakerPhone && r.phone !== dispatchTarget);
       const peerNotice = isDone
@@ -3351,7 +3608,6 @@ async function handleInternalEmailRouting(emailPayload) {
 
   if (cleanText.length < 5 && htmlText.length < 5) return;
 
-  // V6.3.3: Intercept Daily Assignments created by whatsapp.handleInboundEmail so Sales/Maintenance emails also fan out claim buttons to Sales/Supervisor pills
   const wrappedEmailConfig = {
     ...CONFIG,
     airtableWriteWithAutoDrop: async (tableName, fields, recordId = null) => {
@@ -3367,7 +3623,7 @@ async function handleInternalEmailRouting(emailPayload) {
             title: `Email: ${subjectLine.slice(0, 90)}`,
             summary: String(fields?.['Notes'] || cleanText).slice(0, 420),
             requesterLabel: fromAddr || 'Inbound Email',
-            excludePhone: CONFIG.meta.targetVerifiedPhone // Bob already receives the full Gmail draft card
+            excludePhone: CONFIG.meta.targetVerifiedPhone
           }).catch(err => console.warn('[Email Broadcast Hook Warning]:', err.message));
         }
       }
@@ -3668,7 +3924,6 @@ async function handleExternalSubscriberReply(message, speakerPhone, dispatchTarg
     const displayClient = clientName ? `${clientName} (+${speakerPhone})` : `+${speakerPhone}`;
     const msgType = message.type || 'text';
 
-    // Capture forwarded contact cards from a subscriber/client as an instant referral!
     const sharedContactCards = (msgType === 'contacts' || Array.isArray(message.contacts))
       ? extractInboundWhatsAppContactCards(message)
       : [];
@@ -3791,7 +4046,6 @@ Return STRICTLY JSON:
         console.warn('[Client Concierge] Using warm default reply:', conciergeErr.message);
       }
 
-      // Persist client note onto Sites record
       const existingNote = String(primarySite.fields?.['Last Note'] || '');
       const photoSuffix = clientPhotoVaultUrl ? ` | Photo: ${clientPhotoVaultUrl}` : '';
       const clientStamp = `[CLIENT REPLY] ${displayClient}: "${extractedSummary.slice(0, 300)}"${photoSuffix}`;
@@ -3799,7 +4053,6 @@ Return STRICTLY JSON:
         'Last Note': existingNote ? `${clientStamp}\n${existingNote.slice(0, 800)}` : clientStamp
       }, primarySite.id).catch(() => {});
 
-      // Acknowledge client warmly first
       await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, clientReplyText);
 
       // PATH 1: Joy Cannon Maintenance Request -> Broadcast Claimable Ticket to 'Supervisor' Pill
@@ -3848,7 +4101,6 @@ Return STRICTLY JSON:
       // PATH 2: Subscriber Referral / Expansion Quote -> Broadcast Claimable Ticket to 'Sales' Pill
       if (isReferralOrSales) {
         try {
-          // If the subscriber forwarded a contact card as a referral, also save the referred prospect in Contacts
           for (const refCard of sharedContactCards) {
             if (!refCard.phoneE164 && !refCard.email) continue;
             const cPayload = {
@@ -3882,7 +4134,7 @@ Return STRICTLY JSON:
         }
       }
 
-      // PATH 3: Pure Praise / Status Question (Neither Maintenance nor Sales) -> Concise HQ Relay Card
+      // PATH 3: Pure Praise / Status Question -> Concise HQ Relay Card
       if (!isServiceRequest && !isReferralOrSales) {
         const photoRelayLine = clientPhotoVaultUrl ? `\n📸 *Client Photo:* ${clientPhotoVaultUrl}` : '';
         const relayCard =
@@ -4150,7 +4402,7 @@ Only report categories with actual evidence. Be concise. No preamble.`;
 }
 
 // ====================================================================
-// 4A. PRE-WEBHOOK OPERATIONAL HELPERS (HOURS, EARLY PAYOUTS, MAINT, RETURNABLES)
+// 4A. PRE-WEBHOOK OPERATIONAL HELPERS (HOURS, EARLY PAYOUTS, MAINT, SUBSTRATE HOLDS)
 // ====================================================================
 
 const app = express();
@@ -4175,6 +4427,103 @@ app.get('/webhook', (req, res) => {
   }
   return res.sendStatus(403);
 });
+
+// V6.3.4 Additive Field Blocker / Substrate Hold Capture ("Be the Water" — Yeikol / Burlington Pattern)
+function detectFieldSubstrateOrBlockerReport(text) {
+  const s = String(text || '').trim();
+  if (!s || s.length < 12 || s.includes('?') || s.startsWith('/')) return false;
+  if (/\b(invoice|estimate|ar|overdue|payout|pay\s+me|subscriber|assign)\b/i.test(s)) return false;
+
+  const hasPhysicalDefect = /\b(uneven|unlevel|not\s+level|not\s+flat|out\s+of\s+level|dip|dips|hump|crack|cracks|slope|puddle|moisture|wet\s+slab|blocker|issue\s+with\s+the\s+(?:floor|slab|foundation|concrete)|fix\s+(?:the|those).*?(?:floor|slab|foundation|concrete)|desnivel|irregular|piso|losa)\b/i.test(s);
+  const hasScopeContext = /\b(floor|slab|foundation|concrete|pad|subbase|asphalt|turf|lawn|carpet|glue|court|install|hold|stop|pause|wait\s+until)\b/i.test(s);
+  return hasPhysicalDefect && hasScopeContext;
+}
+
+async function handleFieldBlockerOrProgressReport(config, triage, rawText, allSites, activeBoundSite, lookupMaps, callerIdentity, worker, speakerPhone, dispatchTarget, allWorkers) {
+  try {
+    const explicitRef = triage?.referenced_site_name && !/^(none|null|n\/a|unknown|unbound)$/i.test(String(triage.referenced_site_name).trim())
+      ? String(triage.referenced_site_name).trim()
+      : null;
+
+    const targetSite = explicitRef
+      ? findMatchingSite(allSites, explicitRef, activeBoundSite, lookupMaps)
+      : activeBoundSite;
+
+    const englishNote = await translateTextToEnglish(rawText);
+    const isSpanish = String(callerIdentity?.language || '').toLowerCase().startsWith('span');
+
+    if (!targetSite) {
+      const promptPin = isSpanish
+        ? `📍 *Nota recibida:* "${rawText.slice(0, 180)}"\nEnvía un Pin de Ubicación de WhatsApp (o indica el nombre de la cancha, ej. *Courtside 1*) para vincular este reporte de base/bloqueo al registro correcto.`
+        : `📍 *Field Note Captured:* "${englishNote.slice(0, 180)}"\nDrop a WhatsApp Location Pin (or reply with the court name, e.g., *Courtside 1*) so I can log this substrate/blocker hold to the right court.`;
+      return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, promptPin);
+    }
+
+    const siteName = getSiteDisplayName(targetSite);
+    const prevNote = String(targetSite.fields?.['Last Note'] || '');
+    const holdStamp = `[SUBSTRATE / SCOPE HOLD] ${callerIdentity.name}: "${englishNote.slice(0, 380)}"`;
+
+    await airtableWriteWithAutoDrop('Sites', {
+      'Blocker Active': true,
+      'Last Note': prevNote ? `${holdStamp}\n${prevNote.slice(0, 700)}` : holdStamp,
+      'Last Report Time': new Date().toISOString()
+    }, targetSite.id);
+
+    // Archive unstructured field friction into dark_matter_vault for Friday Executive Intelligence
+    if (config?.supabase?.url && config?.supabase?.serviceRoleKey) {
+      fetch(`${config.supabase.url}/rest/v1/${config.supabase.tableDarkMatter}`, {
+        method: 'POST',
+        headers: {
+          'apikey': config.supabase.serviceRoleKey,
+          'Authorization': `Bearer ${config.supabase.serviceRoleKey}`,
+          'Content-Type': 'application/json',
+          'Prefer': 'return=minimal'
+        },
+        body: JSON.stringify({
+          site_name: siteName,
+          worker_name: callerIdentity.name,
+          raw_text: rawText,
+          distilled_context: `[SUBSTRATE / SCOPE HOLD] ${englishNote}`
+        })
+      }).catch(() => {});
+    }
+
+    const bRes = await broadcastAssignableTicket(config, {
+      assignmentType: 'Service',
+      taskCategory: 'Maintenance',
+      priority: 'High',
+      site: targetSite,
+      allWorkers,
+      title: `Field Substrate / Scope Hold — ${siteName}`,
+      summary: `Logged by ${callerIdentity.name}: "${englishNote.slice(0, 380)}"`,
+      requesterLabel: `${callerIdentity.name} (Field Crew)`,
+      excludePhone: speakerPhone
+    });
+
+    getCachedSites(true).catch(() => {});
+
+    const ackMsg = isSpanish
+      ? `🛑 *TITAN OS | BLOQUEO DE BASE REGISTRADO*\n` +
+        `──────────────────────────────\n` +
+        `🏟️ *Cancha:* ${siteName}\n` +
+        `📝 *Detalle:* "${rawText.slice(0, 240)}"\n` +
+        `📣 *Supervisores Notificados:* ${bRes.notifiedNames.join(', ') || 'HQ'}\n` +
+        `──────────────────────────────\n` +
+        `✅ Registrado en *${siteName}* (\`Blocker Active\`). Puedes continuar con las demás etapas o la siguiente cancha.`
+      : `🛑 *TITAN OS | SUBSTRATE & SCOPE HOLD LOGGED*\n` +
+        `──────────────────────────────\n` +
+        `🏟️ *Court:* ${siteName}\n` +
+        `📝 *Logged Note:* "${englishNote.slice(0, 240)}"\n` +
+        `📣 *Supervisors Notified:* ${bRes.notifiedNames.join(', ') || 'HQ'}\n` +
+        `──────────────────────────────\n` +
+        `✅ \`Blocker Active\` flagged on *${siteName}* & claimable ticket dispatched to Supervisors.`;
+
+    return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, ackMsg);
+  } catch (err) {
+    console.error('[Field Blocker Handler Error]:', err.message);
+    return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, `⚠️ Error logging field hold: ${err.message}`);
+  }
+}
 
 function extractDeterministicWeeklyHours(rawText) {
   if (!rawText || typeof rawText !== 'string') return null;
@@ -4497,7 +4846,6 @@ async function handleMaintenanceTicketCreation(config, triage, rawText, allSites
 
     await getCachedOpenAssignments(true);
 
-    // V6.3.3: If unassigned / off-site maintenance ticket, broadcast claim card to Supervisor pill holders
     let broadcastLine = '';
     if (!isOnSiteToday) {
       const bRes = await broadcastAssignableTicket(config, {
@@ -4654,6 +5002,87 @@ async function dispatchExecutiveClientReply(session, rawText, audioBuffer, mimeT
 // ====================================================================
 // 4B. MAIN META GRAPH API WEBHOOK CONTROLLER (SINGLE-THREADED ATOMIC)
 // ====================================================================
+
+// V6.3.4 Helper: Recover subscriber phone from Sites 'Last Note' stamps if Contacts cache doesn't have it yet
+function recoverSubscriberFromSiteNotes(personQuery, allSites = []) {
+  const cleanQ = String(personQuery || '').trim().toLowerCase();
+  if (!cleanQ || cleanQ.length < 3 || !Array.isArray(allSites)) return null;
+
+  for (const s of allSites) {
+    const note = String(s.fields?.['Last Note'] || '');
+    if (!note.includes('[SUBSCRIBER ASSIGNED]')) continue;
+    const rx = /([A-Za-z][A-Za-z\s.'-]{1,40}?)\s*\(\+(\d{10,15})\)/g;
+    let m;
+    while ((m = rx.exec(note)) !== null) {
+      const foundName = String(m[1] || '').trim();
+      const foundDigits = String(m[2] || '').replace(/\D/g, '');
+      const fLower = foundName.toLowerCase();
+      if (foundDigits && (fLower === cleanQ || fLower.split(/\s+/).includes(cleanQ) || fLower.includes(cleanQ))) {
+        return {
+          fullName: foundName,
+          rawPhone: `+${foundDigits}`,
+          phoneE164: foundDigits,
+          email: '',
+          orgName: ''
+        };
+      }
+    }
+  }
+  return null;
+}
+
+async function trySiteNoteBackedSubscriberFlow({
+  instructionText = '',
+  speakerPhone,
+  dispatchTarget,
+  callerIdentity,
+  allSites = [],
+  allContacts = [],
+  lookupMaps = null,
+  isAuthorized = false
+}) {
+  // 1. Try standard Contact Card / Contacts-table / 60m RAM flow first
+  const primaryOutcome = await handleContactCardSubscriberFlow({
+    waMessage: null,
+    instructionText,
+    speakerPhone,
+    dispatchTarget,
+    callerIdentity,
+    allSites,
+    allContacts,
+    lookupMaps,
+    isAuthorized
+  });
+  if (primaryOutcome?.handled) return primaryOutcome;
+
+  // 2. Fallback after container reboot: check if person was previously stamped in any Site's [SUBSCRIBER ASSIGNED] note!
+  if (!isAuthorized || !instructionText) return { handled: false };
+  const s = String(instructionText).trim();
+  const assignMatch = s.match(/^(?:can\s+you\s+|could\s+you\s+|please\s+)?(?:assign|add|subscribe|link)\s+([a-z][a-z\s.'-]{1,35}?)\s+(?:as\s+(?:a\s+)?subscribers?\s+)?(?:to|on|for)\s+(.+)$/i);
+  if (!assignMatch) return { handled: false };
+
+  const personQuery = assignMatch[1].replace(/\b(please|as|a|subscriber|subscribers)\b/gi, '').trim();
+  const recoveredCard = recoverSubscriberFromSiteNotes(personQuery, allSites);
+  if (!recoveredCard) return { handled: false };
+
+  pendingContactCardBatches.set(speakerPhone, {
+    contacts: [recoveredCard],
+    updatedAtMs: Date.now()
+  });
+
+  return await handleContactCardSubscriberFlow({
+    waMessage: null,
+    instructionText: assignMatch[2].trim(),
+    speakerPhone,
+    dispatchTarget,
+    callerIdentity,
+    allSites,
+    allContacts,
+    lookupMaps,
+    isAuthorized
+  });
+}
+
 app.post('/webhook', async (req, res) => {
   res.sendStatus(200);
 
@@ -4664,7 +5093,7 @@ app.post('/webhook', async (req, res) => {
     const entry = body.entry?.[0];
     const changes = entry?.changes?.[0]?.value;
 
-    // V6.3.3: Live Meta Async Delivery Receipt Logger & /deliveries Ring Buffer
+    // V6.3.4: Live Meta Async Delivery Receipt Logger & /deliveries Ring Buffer
     if (Array.isArray(changes?.statuses) && changes.statuses.length > 0) {
       for (const st of changes.statuses) {
         recordMetaDeliveryStatus(st);
@@ -4810,6 +5239,7 @@ app.post('/webhook', async (req, res) => {
         dispatchTarget,
         callerIdentity,
         allSites,
+        allContacts,
         lookupMaps,
         isAuthorized: canAssignSubscribers
       });
@@ -4821,7 +5251,7 @@ app.post('/webhook', async (req, res) => {
     // ------------------------------------------------------------------
     const interactiveButtonId = message.interactive?.button_reply?.id || '';
     if (interactiveButtonId) {
-      // V6.3.3 One-Tap Sales & Supervisor Broadcast Claim / Complete Ownership Lock
+      // V6.3.4 One-Tap Sales & Supervisor Broadcast Claim / Complete Ownership Lock
       if (interactiveButtonId.startsWith('CLAIM_ASSIGN_') || interactiveButtonId.startsWith('DONE_ASSIGN_')) {
         await handleBroadcastAssignmentAction(
           interactiveButtonId,
@@ -5719,14 +6149,18 @@ app.post('/webhook', async (req, res) => {
         const transcript = spokenTriage.transcript_en || '';
         const transcriptLower = transcript.toLowerCase();
 
-        if (pendingContactCardBatches.has(speakerPhone) && transcript) {
-          const contactOutcome = await handleContactCardSubscriberFlow({
-            waMessage: null,
+        if (/^(?:fix\s+avalon|restore\s+avalon\s*1)$/i.test(transcript.trim()) && canAssignSubscribers) {
+          return await healOverwrittenSiteName('/fix-avalon', allSites, dispatchTarget);
+        }
+
+        if (transcript && (pendingContactCardBatches.has(speakerPhone) || /\b(subscriber|subscribers|subscribe|assign|add)\b/i.test(transcriptLower))) {
+          const contactOutcome = await trySiteNoteBackedSubscriberFlow({
             instructionText: transcript,
             speakerPhone,
             dispatchTarget,
             callerIdentity,
             allSites,
+            allContacts,
             lookupMaps,
             isAuthorized: canAssignSubscribers
           });
@@ -5814,6 +6248,23 @@ app.post('/webhook', async (req, res) => {
           )
         ) {
           return await handleReturnablesPickupFlow(spokenTriage, transcript, allSites, activeBoundSite, lookupMaps, callerIdentity, dispatchTarget, dM);
+        }
+
+        // V6.3.4 Additive Field Blocker / Substrate Hold Capture (e.g., uneven floor circles, holding turf)
+        if (detectFieldSubstrateOrBlockerReport(transcript)) {
+          return await handleFieldBlockerOrProgressReport(
+            CONFIG,
+            spokenTriage,
+            transcript,
+            allSites,
+            activeBoundSite,
+            lookupMaps,
+            callerIdentity,
+            worker,
+            speakerPhone,
+            dispatchTarget,
+            allWorkers
+          );
         }
 
         if (spokenTriage.intent === 'CREATE_MAINTENANCE_TICKET') {
@@ -6029,14 +6480,25 @@ app.post('/webhook', async (req, res) => {
         const isQuestion = /\b(what|who|when|where|which|how|does|do|is|are|tell me|details|config|lights?)\b/i.test(transcriptLower) || transcript.includes('?');
 
         if (isUpdate) {
-          const activeTargetSite = findMatchingSite(allSites, spokenTriage.referenced_site_name || transcript, activeBoundSite, lookupMaps);
+          const explicitRef = spokenTriage.referenced_site_name && !/^(none|null|n\/a|unknown|unbound)$/i.test(String(spokenTriage.referenced_site_name).trim())
+            ? String(spokenTriage.referenced_site_name).trim()
+            : null;
+          const activeTargetSite = explicitRef
+            ? findMatchingSite(allSites, explicitRef, null, lookupMaps)
+            : findMatchingSite(allSites, transcript, activeBoundSite, lookupMaps);
           if (!activeTargetSite) {
             if (whatsapp.updateSessionContext) whatsapp.updateSessionContext(speakerPhone, { pendingText: transcript });
-            return await dM(dispatchTarget, `Got it. Which site does this update apply to?`);
+            return await dM(
+              dispatchTarget,
+              explicitRef
+                ? `⚠️ Could not match "${explicitRef}" in \`Sites\` — skipped update so no bound court was touched.`
+                : `Got it. Which site does this update apply to?`
+            );
           }
 
           try {
             const protectedColumns = [
+              'Site Name', airtableSchemaCache.sitesPrimaryField || 'Site Name', 'Name', 'Court Name', 'Project Name',
               'Current Gate', 'Gate Number', 'Current Gate Rank', 'Completion %',
               'Workflow Mode', 'Site Mode', 'Site Status', 'Deposit Status',
               'WhatsApp Group ID', 'Client Whatsapp Group ID', 'Client WhatsApp Group ID', 'Subscribed Phones',
@@ -6074,7 +6536,7 @@ Transcript: "${transcript}"
 Known Airtable Columns: ${JSON.stringify(Array.from(knownColumns))}
 
 Extract any fields the user wants updated. Match extracted keys EXACTLY to the 'Known Airtable Columns' above.
-DO NOT hallucinate or extract financial status, milestones, or system configuration columns.
+NEVER extract 'Site Name' or rename a court. DO NOT hallucinate or extract financial status, milestones, or system configuration columns.
 Format Single Select dropdowns in Title Case (e.g. "Green", "Mondo", "Yes", "No").
 Format Checkboxes as strictly boolean true or false.
 Return ONLY valid JSON mapping exact field names to values.
@@ -6147,14 +6609,23 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
 
       console.log(`[Text Engine] Parsing payload: "${txt}" from ${dispatchTarget} (Caller: ${callerIdentity.name}, Roles: [${userRoles.join(', ')}])`);
 
-      if (!interactiveButtonId && pendingContactCardBatches.has(speakerPhone)) {
-        const contactOutcome = await handleContactCardSubscriberFlow({
-          waMessage: null,
+      // V6.3.4 Zero-UI Ledger Self-Healer (/fix-avalon or /rename-site Old => New)
+      if (!interactiveButtonId && (lTxt === '/fix-avalon' || lTxt === 'restore avalon 1' || lTxt.startsWith('/rename-site '))) {
+        if (!canAssignSubscribers) {
+          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🔒 Restricted to Supervisor or Executive Leadership.`);
+        }
+        return await healOverwrittenSiteName(txt, allSites, dispatchTarget);
+      }
+
+      // V6.3.4 Contact Card + Conversational Contact-Name & Site-Note Subscriber Engine
+      if (!interactiveButtonId && (pendingContactCardBatches.has(speakerPhone) || /\b(subscriber|subscribers|subscribe|assign|add)\b/i.test(lTxt))) {
+        const contactOutcome = await trySiteNoteBackedSubscriberFlow({
           instructionText: txt,
           speakerPhone,
           dispatchTarget,
           callerIdentity,
           allSites,
+          allContacts,
           lookupMaps,
           isAuthorized: canAssignSubscribers
         });
@@ -6196,7 +6667,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         return;
       }
 
-      // V6.3.3 Zero-UI Meta Delivery Receipts Check (/deliveries)
+      // V6.3.4 Zero-UI Meta Delivery Receipts Check (/deliveries)
       if (lTxt === '/deliveries' || lTxt === '/delivery') {
         if (!canAssignSubscribers) {
           return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🔒 Outbound delivery logs require Executive Leadership, Supervisor, Sales, or iNOC Manager roles.`);
@@ -6332,7 +6803,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
       }
 
       if (lTxt === '/help' || lTxt === 'help' || lTxt === '?') {
-        const helpMenu = `🛠️ *TITAN OS V6.3.3 | COMMAND CENTER*\n` +
+        const helpMenu = `🛠️ *TITAN OS V6.3.4 | COMMAND CENTER*\n` +
                          `━━━━━━━━━━━━━━━━━━━━\n` +
                          `*👷 Field, Shop & Weekly Receipts*\n` +
                          `• Drop a 📍 Pin to check in; snap receipt photos for weekly payout.\n` +
@@ -6340,7 +6811,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
                          `• Supplies: voice consumable needs (*"Need grinding discs and metal tabs"*).\n` +
                          `• Hourly crew: text or voice weekly hours (*"52 this week"*).\n\n` +
                          `*📇 Subscribers, Sales & Maintenance Broadcast*\n` +
-                         `• Forward WhatsApp Contact Cards + voice/text court(s) (*"Assign Cliff to TrounceCorp 1"*).\n` +
+                         `• Forward WhatsApp Contact Cards or reference existing contacts (*"Assign Luis to Fairgrounds Leaside courts"*).\n` +
                          `• Client maintenance replies auto-broadcast to *Supervisor* pill; referrals & leads auto-broadcast to *Sales* pill.\n\n` +
                          `*📊 Role-Scoped V1 Reports & Telemetry*\n` +
                          `• \`/report\`, \`/field\`, \`/fab\` — V1 Field & Fabrication/Backlog (Executive)\n` +
@@ -6521,6 +6992,23 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
           )
         ) {
           return await handleReturnablesPickupFlow(triage, txt, allSites, boundSite, lookupMaps, callerIdentity, dispatchTarget, dM);
+        }
+
+        // V6.3.4 Additive Field Blocker / Substrate Hold Capture (Text)
+        if (detectFieldSubstrateOrBlockerReport(triage.transcript_en || txt)) {
+          return await handleFieldBlockerOrProgressReport(
+            CONFIG,
+            triage,
+            txt,
+            allSites,
+            boundSite,
+            lookupMaps,
+            callerIdentity,
+            worker,
+            speakerPhone,
+            dispatchTarget,
+            allWorkers
+          );
         }
 
         if (triage.intent === 'CREATE_MAINTENANCE_TICKET') {
@@ -6737,12 +7225,23 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
         const isQuestion = /\b(what|who|when|where|which|how|does|do|is|are|tell me|details|config|lights?)\b/i.test(lTxt) || txt.endsWith('?');
 
         if (isUpdate) {
-          const activeTargetSite = findMatchingSite(allSites, triage?.referenced_site_name || txt, boundSite, lookupMaps);
+          const explicitRef = triage?.referenced_site_name && !/^(none|null|n\/a|unknown|unbound)$/i.test(String(triage.referenced_site_name).trim())
+            ? String(triage.referenced_site_name).trim()
+            : null;
+          const activeTargetSite = explicitRef
+            ? findMatchingSite(allSites, explicitRef, null, lookupMaps)
+            : findMatchingSite(allSites, txt, boundSite, lookupMaps);
           if (!activeTargetSite) {
-            return await dM(dispatchTarget, `Got it. Which site does this update apply to?`);
+            return await dM(
+              dispatchTarget,
+              explicitRef
+                ? `⚠️ Could not match "${explicitRef}" in \`Sites\` — skipped update so no bound court was touched.`
+                : `Got it. Which site does this update apply to?`
+            );
           }
 
           const protectedColumns = [
+            'Site Name', airtableSchemaCache.sitesPrimaryField || 'Site Name', 'Name', 'Court Name', 'Project Name',
             'Current Gate', 'Gate Number', 'Current Gate Rank', 'Completion %',
             'Workflow Mode', 'Site Mode', 'Site Status', 'Deposit Status',
             'WhatsApp Group ID', 'Client Whatsapp Group ID', 'Client WhatsApp Group ID', 'Subscribed Phones',
@@ -6775,7 +7274,7 @@ Do not wrap in markdown quotes. Return empty JSON {} if no columns identified.`;
 
           let parsed = preExtracted;
           if (!parsed) {
-            const extractPrompt = `Extract key-value pairs for Airtable Sites table update:\n"${txt}"\nKnown Columns: ${JSON.stringify(Array.from(knownColumns))}\nFormat Single Select dropdowns in Title Case (e.g. "Yes", "No", "Blue") and Checkboxes as boolean true/false.\nReturn JSON strictly matching Known Columns.`;
+            const extractPrompt = `Extract key-value pairs for Airtable Sites table update:\n"${txt}"\nKnown Columns: ${JSON.stringify(Array.from(knownColumns))}\nNEVER extract 'Site Name' or rename a court. Format Single Select dropdowns in Title Case (e.g. "Yes", "No", "Blue") and Checkboxes as boolean true/false.\nReturn JSON strictly matching Known Columns.`;
             const geminiRes = await callGeminiResilient(CONFIG, {
               contents: [{ role: 'user', parts: [{ text: extractPrompt }] }],
               generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }
@@ -6968,7 +7467,7 @@ app.post('/api/sync-oracle', async (req, res) => {
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'healthy',
-    version: '6.3.3',
+    version: '6.3.4',
     oracleDocsLoaded: getActiveOracleURIs().length,
     sitesCached: Array.isArray(memoryCache.sites) ? memoryCache.sites.length : 0,
     workersCached: Array.isArray(memoryCache.workers) ? memoryCache.workers.length : 0,
@@ -7028,7 +7527,7 @@ if (!globalThis.__TITAN_SERVER_INITIALIZED__) {
     : 'MISSING';
 
   console.log(`====================================================================`);
-  console.log(`🚀 TITAN OS V6.3.3 SINGLE-THREADED ORCHESTRATOR RUNNING`);
+  console.log(`🚀 TITAN OS V6.3.4 SINGLE-THREADED ORCHESTRATOR RUNNING`);
   console.log(`🔑 Airtable Auth: ${keyFingerprint} | Base: ${CONFIG.airtable.baseId}`);
   console.log(`====================================================================`);
 
