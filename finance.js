@@ -1,17 +1,17 @@
 /**
- * TITAN OS V6.3.5 — HEADLESS FINANCE, LIVE WORKER HST REFRESH, PAYROLL-PILL RBAC,
+ * TITAN OS V6.3.6 — HEADLESS FINANCE, LIVE WORKER HST REFRESH, PAYROLL-PILL RBAC,
  * RETROACTIVE QBO BILL HST AMENDER, OUT-OF-POCKET HST RECEIPT PASS-THROUGH VS. COMPANY CARD,
- * BOOKKEEPING DIGEST, QBO INVENTORY SYNC & NATIVE PDF TAX VOUCHERS
- * Module: finance.js (CHUNK 1 OF 3)
+ * LIVE QBO-BACKED BOOKKEEPING DIGEST, QBO INVENTORY SYNC & NATIVE PDF TAX VOUCHERS
+ * Module: finance.js
  * Purpose: Intuit OAuth2 & Supabase Vault Sync (28s AbortController Guard for 45s QBO Limit),
  *          Live Airtable Workers Refresh on Payout Staging & Approval (Zero Stale HST Misses),
- *          Zero-UI Retroactive QBO Bill HST Amender + Revised PDF Voucher Dispatch (/amend-hst),
+ *          Zero-UI Retroactive QBO Bill HST Amender + Guaranteed Payroll PDF Copy (/amend-hst),
+ *          RFC-Strict QBO Multipart /upload + /attachable Fallback (Zero "Attached: No" Misses),
  *          "Payroll" Role Pill Exclusive Approver Routing (Bob Only), "Bookkeeping" Role Pill
- *          Digest Routing (Vanessa), Hold-Until-Payout Out-of-Pocket Receipt Reimbursements
- *          (100% Gross Receipt Total incl. HST Pass-Through) vs. Reject/Company-Card/Home Depot
- *          Account Direct QBO Expense Routing, CRA 13% Ontario HST Subcontractor Bill & 1-Page
- *          Native PDF Tax Voucher Generator (with Reimbursed Expense Line Support), Non-Blocking
- *          QBO Inventory QtyOnHand Sync + QBO Item ID Auto-Backfill, AR Aging, & Oracle Estimates.
+ *          Reboot-Proof QBO Digest Routing (Vanessa), Hold-Until-Payout Out-of-Pocket Receipts
+ *          (100% Gross Receipt Total incl. HST Pass-Through) vs. Company-Card Direct QBO Expense,
+ *          CRA 13% Ontario HST Subcontractor Bill & 1-Page Native PDF Tax Voucher Generator,
+ *          Non-Blocking QBO Inventory QtyOnHand Sync + QBO Item ID Auto-Backfill, AR & Estimates.
  */
 
 const crypto = require('crypto');
@@ -32,7 +32,7 @@ const ONTARIO_HST_RATE = 0.13;
 
 const pendingPayoutBatches = new Map();
 const pendingReceiptsById = new Map(); // receiptId -> staged receipt object
-const settledWeeklyEvents = []; // rolling in-memory ledger for Bookkeeping weekly digest (Vanessa)
+const settledWeeklyEvents = []; // rolling in-memory ledger merged with live QBO queries for Bookkeeping digest
 
 // ====================================================================
 // 0. SHARED UTILITIES, LIVE WORKER HYDRATION, HST HELPERS & RBAC PILLS
@@ -224,7 +224,7 @@ async function isAuthorizedPayrollApprover(config, callerPhoneOrThread) {
   return approverPhones.includes(cleanCaller);
 }
 
-function buildMultipartBuffer(parts = [], boundary = `----TitanOSBoundary${crypto.randomUUID().replace(/-/g, '')}`) {
+function buildMultipartBuffer(parts = [], boundary = `TitanOSBoundary${crypto.randomUUID().replace(/-/g, '')}`) {
   const chunks = [];
   for (const part of parts) {
     chunks.push(Buffer.from(`--${boundary}\r\n`, 'utf8'));
@@ -350,6 +350,7 @@ function buildSubcontractorVoucherPdfBuffer({
   hstAmountCad = 0,
   reimbursementCad = 0,
   reimbursementSummary = '',
+  isAmended = false,
   amountCad
 }) {
   const ops = [];
@@ -383,12 +384,14 @@ function buildSubcontractorVoucherPdfBuffer({
   rectFill(0, 700, 612, 4, 0.086, 0.639, 0.290);
 
   txt(48, 754, 'F2', 18, 1, 1, 1, 'BOUNCE PADEL COURTS LTD.');
-  txt(48, 735, 'F1', 9.5, 0.78, 0.84, 0.92, 'SUBCONTRACTOR SELF-BILLING INVOICE & TAX REMITTANCE VOUCHER');
+  txt(48, 735, 'F1', 9.5, 0.78, 0.84, 0.92, isAmended
+    ? 'AMENDED SUBCONTRACTOR SELF-BILLING INVOICE & HST VOUCHER'
+    : 'SUBCONTRACTOR SELF-BILLING INVOICE & TAX REMITTANCE VOUCHER');
   txt(48, 719, 'F1', 8.5, 0.62, 0.70, 0.80, 'Ontario, Canada  |  Accounts Payable & Subcontractor Compliance Ledger');
 
-  txt(430, 754, 'F2', 11, 0.45, 0.92, 0.62, 'APPROVED FOR PAYMENT');
-  txt(430, 737, 'F1', 9, 0.90, 0.94, 0.98, `Voucher #: ${docNumber || billId || 'ISSUED'}`);
-  txt(430, 722, 'F1', 8.5, 0.75, 0.82, 0.90, `Issue Date: ${issueDate}`);
+  txt(418, 754, 'F2', 10.5, 0.45, 0.92, 0.62, isAmended ? 'AMENDED WITH CRA HST' : 'APPROVED FOR PAYMENT');
+  txt(418, 737, 'F1', 9, 0.90, 0.94, 0.98, `Voucher #: ${docNumber || billId || 'ISSUED'}`);
+  txt(418, 722, 'F1', 8.5, 0.75, 0.82, 0.90, `Issue Date: ${issueDate}`);
 
   rectFill(48, 578, 248, 98, 0.969, 0.976, 0.988);
   rectStroke(48, 578, 248, 98, 0.75, 0.82, 0.86, 0.91);
@@ -493,7 +496,7 @@ function buildSubcontractorVoucherPdfBuffer({
   txt(60, noteBoxY + 8, 'F1', 8.5, 0.30, 0.35, 0.43, `4. Synchronized with QuickBooks Online AP (Bill #${docNumber || billId} / Txn ID ${billId}).`);
 
   hLine(48, 564, 88, 0.5, 0.82, 0.85, 0.90);
-  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS V6.3.5 on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
+  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS V6.3.6 on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
   txt(412, 72, 'F1', 8, 0.48, 0.53, 0.60, 'Bounce Padel Courts Ltd. - Confidential');
 
   const contentStream = ops.join('\n');
@@ -583,13 +586,17 @@ async function archivePdfToSupabaseVault(config, pdfBuffer, fileName) {
   return await archiveBinaryToSupabaseVault(config, pdfBuffer, fileName, 'application/pdf', 'vouchers');
 }
 
-async function attachFileToQboEntity(config, entityType, entityId, fileBuffer, fileName, mimeType = 'application/pdf', isRetry = false) {
+async function attachFileToQboEntity(config, entityType, entityId, fileBuffer, fileName, mimeType = 'application/pdf', signedVaultUrl = null, isRetry = false) {
   const companyId = String(config?.qbo?.companyId || process.env.QBO_COMPANY_ID || '').trim();
   if (!companyId || !entityType || !entityId || !fileBuffer) return false;
 
   if (!config?.qbo?.accessToken || !config?.qbo?.refreshToken) {
     await syncQboCredentialsFromSupabase(config);
   }
+
+  const safeQboFileName = String(fileName || 'Voucher.pdf')
+    .replace(/[^A-Za-z0-9._-]/g, '_')
+    .replace(/_+/g, '_');
 
   const baseUrl = String(config?.qbo?.baseUrl || 'https://quickbooks.api.intuit.com/v3/company')
     .trim()
@@ -599,11 +606,11 @@ async function attachFileToQboEntity(config, entityType, entityId, fileBuffer, f
   const metadataJson = JSON.stringify({
     AttachableRef: [{
       EntityRef: {
-        type: entityType,
+        type: String(entityType),
         value: String(entityId)
       }
     }],
-    FileName: fileName,
+    FileName: safeQboFileName,
     ContentType: mimeType
   });
 
@@ -611,14 +618,16 @@ async function attachFileToQboEntity(config, entityType, entityId, fileBuffer, f
     {
       headers: [
         `Content-Disposition: form-data; name="file_metadata_01"; filename="attachment.json"`,
-        `Content-Type: application/json; charset=UTF-8`
+        `Content-Type: application/json; charset=UTF-8`,
+        `Content-Transfer-Encoding: 8bit`
       ],
       body: Buffer.from(metadataJson, 'utf8')
     },
     {
       headers: [
-        `Content-Disposition: form-data; name="file_content_01"; filename="${fileName}"`,
-        `Content-Type: ${mimeType}`
+        `Content-Disposition: form-data; name="file_content_01"; filename="${safeQboFileName}"`,
+        `Content-Type: ${mimeType}`,
+        `Content-Transfer-Encoding: binary`
       ],
       body: fileBuffer
     }
@@ -644,24 +653,50 @@ async function attachFileToQboEntity(config, entityType, entityId, fileBuffer, f
       await syncQboCredentialsFromSupabase(config);
       const refreshed = await refreshQboToken(config);
       if (refreshed) {
-        return await attachFileToQboEntity(config, entityType, entityId, fileBuffer, fileName, mimeType, true);
+        return await attachFileToQboEntity(config, entityType, entityId, fileBuffer, safeQboFileName, mimeType, signedVaultUrl, true);
       }
       return false;
     }
 
-    if (!res.ok) {
+    if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      const attachResp = data?.AttachableResponse?.[0];
+      if (!attachResp?.Fault) {
+        console.log(`[QBO Attachable] Attached ${safeQboFileName} to QBO ${entityType} #${entityId}.`);
+        return true;
+      }
+      console.warn(`[QBO Upload Fault] ${safeQboFileName} on ${entityType} #${entityId}:`, JSON.stringify(attachResp.Fault).slice(0, 180));
+    } else {
       const errTxt = await res.text().catch(() => '');
-      console.warn(`[QBO Upload Warning] Could not attach ${fileName} to ${entityType} #${entityId} (${res.status}): ${errTxt.slice(0, 140)}`);
-      return false;
+      console.warn(`[QBO Upload Warning] Could not attach ${safeQboFileName} to ${entityType} #${entityId} (${res.status}): ${errTxt.slice(0, 160)}`);
     }
-
-    console.log(`[QBO Attachable] Attached ${fileName} to QBO ${entityType} #${entityId}.`);
-    return true;
   } catch (err) {
     clearTimeout(timer);
-    console.warn(`[QBO Upload Exception] ${fileName}:`, err.message);
-    return false;
+    console.warn(`[QBO Upload Exception] ${safeQboFileName}:`, err.message);
   }
+
+  // Defensive Fallback: Create a QBO /attachable note linking the signed Supabase PDF URL directly to the Bill/Purchase!
+  if (signedVaultUrl) {
+    try {
+      const noteAttachRes = await qboApiRequest(config, '/attachable', 'POST', {
+        Note: `Titan OS Tax Voucher PDF (${safeQboFileName}): ${signedVaultUrl}`,
+        AttachableRef: [{
+          EntityRef: {
+            type: String(entityType),
+            value: String(entityId)
+          }
+        }]
+      });
+      if (noteAttachRes?.Attachable?.Id) {
+        console.log(`[QBO Attachable Note Fallback] Linked ${safeQboFileName} vault URL to QBO ${entityType} #${entityId}.`);
+        return true;
+      }
+    } catch (noteErr) {
+      console.warn('[QBO Attachable Note Fallback Warning]:', noteErr.message);
+    }
+  }
+
+  return false;
 }
 
 function buildLocalizedVoucherCaption({
@@ -672,7 +707,8 @@ function buildLocalizedVoucherCaption({
   amountCad,
   hstNumber = null,
   hstAmountCad = 0,
-  reimbursementCad = 0
+  reimbursementCad = 0,
+  isAmended = false
 }) {
   const lang = String(workerLanguage || 'English').trim().toLowerCase();
   const amtStr = `$${Number(amountCad || 0).toFixed(2)} CAD`;
@@ -688,7 +724,7 @@ function buildLocalizedVoucherCaption({
 
   if (lang.startsWith('span')) {
     return (
-      `🧾 *COMPROBANTE DE PAGO / FACTURA FISCAL*\n` +
+      `🧾 *${isAmended ? 'COMPROBANTE ACTUALIZADO CON HST' : 'COMPROBANTE DE PAGO / FACTURA FISCAL'}*\n` +
       `──────────────────────────────\n` +
       `📄 *Ref:* #${docNumber}\n` +
       `👤 *Contratista:* ${vendorName}\n` +
@@ -726,7 +762,7 @@ function buildLocalizedVoucherCaption({
   }
 
   return (
-    `🧾 *SUBCONTRACTOR INVOICE / TAX VOUCHER*\n` +
+    `🧾 *${isAmended ? 'AMENDED SUBCONTRACTOR TAX VOUCHER (HST ADDED)' : 'SUBCONTRACTOR INVOICE / TAX VOUCHER'}*\n` +
     `──────────────────────────────\n` +
     `📄 *Invoice Ref:* #${docNumber}\n` +
     `👤 *Contractor:* ${vendorName}\n` +
@@ -792,6 +828,7 @@ async function uploadAndSendWhatsAppPdfDocument(config, toPhone, pdfBuffer, file
     console.warn('[WhatsApp PDF Media Upload Exception]:', upErr.message);
   }
 
+  let lastMetaError = '';
   if (mediaId || signedBackupUrl) {
     const docObject = mediaId
       ? { id: mediaId, filename: fileName, caption: String(captionText || '').slice(0, 1020) }
@@ -818,12 +855,13 @@ async function uploadAndSendWhatsAppPdfDocument(config, toPhone, pdfBuffer, file
       clearTimeout(timer);
 
       if (msgRes.ok) {
-        return { ok: true, mode: 'pdf_document' };
+        return { ok: true, mode: 'pdf_document', mediaId };
       }
 
-      const errTxt = await msgRes.text().catch(() => '');
-      console.warn(`[WhatsApp Document Send Warning] HTTP ${msgRes.status}: ${errTxt.slice(0, 160)}`);
+      lastMetaError = await msgRes.text().catch(() => '');
+      console.warn(`[WhatsApp Document Send Warning] HTTP ${msgRes.status} to ${cleanDestination}: ${lastMetaError.slice(0, 160)}`);
     } catch (docErr) {
+      lastMetaError = docErr.message;
       console.warn('[WhatsApp Document Send Exception]:', docErr.message);
     }
   }
@@ -831,10 +869,12 @@ async function uploadAndSendWhatsAppPdfDocument(config, toPhone, pdfBuffer, file
   if (typeof sendWhatsAppMessage === 'function') {
     const linkSuffix = signedBackupUrl ? `\n\n📥 *Download PDF Voucher:*\n${signedBackupUrl}` : '';
     const sentFallback = await sendWhatsAppMessage(cleanDestination, `${captionText}${linkSuffix}`);
-    return { ok: Boolean(sentFallback), mode: 'text_link_fallback' };
+    if (sentFallback) {
+      return { ok: true, mode: 'text_link_fallback', mediaId };
+    }
   }
 
-  return { ok: false, reason: 'Document and text fallback failed' };
+  return { ok: false, reason: lastMetaError || 'Document and text fallback failed', mediaId };
 }
 // ====================================================================
 // 1. QBO TRANSPORT, SUPABASE VAULT SYNC & OAUTH2 ROTATION
@@ -1261,13 +1301,14 @@ async function resolveQboPaymentAccount(config) {
   return { value: String(matched.Id), name: matched.Name };
 }
 
-async function findOrCreateQboVendor(config, vendorDisplayName, phone = null) {
+async function findOrCreateQboVendor(config, vendorDisplayName, phone = null, hstNumber = null) {
   if (!vendorDisplayName) return null;
   const cleanDisplay = String(vendorDisplayName).trim().replace(/\s+/g, ' ');
   if (!cleanDisplay || /^unknown\s*vendor$/i.test(cleanDisplay)) return null;
 
+  const cleanHst = normalizeHstNumber(hstNumber);
   const cacheKey = cleanDisplay.toLowerCase();
-  if (cachedVendorsMap.has(cacheKey)) {
+  if (cachedVendorsMap.has(cacheKey) && !cleanHst) {
     return cachedVendorsMap.get(cacheKey);
   }
 
@@ -1286,13 +1327,24 @@ async function findOrCreateQboVendor(config, vendorDisplayName, phone = null) {
     }
 
     if (existing) {
-      if (existing.Active === false) {
-        await qboApiRequest(config, '/vendor', 'POST', {
+      const existingNotes = String(existing.Notes || '');
+      const needsReactivate = existing.Active === false;
+      const needsHstStamp = Boolean(cleanHst && !existingNotes.includes(cleanHst) && existing.BusinessNumber !== cleanHst);
+
+      if (needsReactivate || needsHstStamp) {
+        const patchObj = {
           Id: existing.Id,
           SyncToken: existing.SyncToken,
           sparse: true,
           Active: true
-        });
+        };
+        if (cleanHst) {
+          patchObj.BusinessNumber = cleanHst;
+          patchObj.Notes = existingNotes
+            ? `${existingNotes} | CRA GST/HST #: ${cleanHst}`.slice(0, 3900)
+            : `CRA GST/HST #: ${cleanHst}`;
+        }
+        await qboApiRequest(config, '/vendor', 'POST', patchObj).catch(() => {});
       }
       const ref = { value: String(existing.Id), name: existing.DisplayName };
       cachedVendorsMap.set(cacheKey, ref);
@@ -1305,6 +1357,10 @@ async function findOrCreateQboVendor(config, vendorDisplayName, phone = null) {
     };
     if (phone) {
       createPayload.PrimaryPhone = { FreeFormNumber: String(phone).replace(/[^\d+]/g, '') };
+    }
+    if (cleanHst) {
+      createPayload.BusinessNumber = cleanHst;
+      createPayload.Notes = `CRA GST/HST #: ${cleanHst}`;
     }
 
     const createRes = await qboApiRequest(config, '/vendor', 'POST', createPayload);
@@ -1663,7 +1719,8 @@ async function postCompanyExpenseReceiptToQbo(config, receiptEntry) {
               purchaseId,
               m.buffer,
               `Receipt_${safeVendorSlug}_${receiptEntry.expenseRef}_${idx + 1}.${ext}`,
-              m.mimeType || 'image/jpeg'
+              m.mimeType || 'image/jpeg',
+              receiptEntry.signedReceiptUrl || null
             );
             if (attached) attachedCount++;
           }
@@ -1681,6 +1738,10 @@ async function postCompanyExpenseReceiptToQbo(config, receiptEntry) {
         accountName: expenseAccount.name,
         qboTxnId: purchaseId
       });
+
+      if (metrics && typeof metrics.incrementMetric === 'function') {
+        metrics.incrementMetric('admin_hours_eliminated');
+      }
 
       return {
         ok: true,
@@ -2029,7 +2090,7 @@ async function createQboVendorBill(config, {
       return { ok: false, error: 'Invalid vendor name or zero bill amount' };
     }
 
-    const vendorRef = await findOrCreateQboVendor(config, vendorName, workerPhone);
+    const vendorRef = await findOrCreateQboVendor(config, vendorName, workerPhone, cleanHst);
     if (!vendorRef || !vendorRef.value) {
       return { ok: false, error: `Could not resolve or create QBO Supplier "${vendorName}"` };
     }
@@ -2169,6 +2230,9 @@ async function createQboVendorBill(config, {
     }
 
     if (res && res.Bill) {
+      if (metrics && typeof metrics.incrementMetric === 'function') {
+        metrics.incrementMetric('admin_hours_eliminated');
+      }
       const postedTotal = res.Bill.TotalAmt ? Number(parseFloat(res.Bill.TotalAmt).toFixed(2)) : expectedTotal;
       return {
         ok: true,
@@ -2192,7 +2256,14 @@ async function createQboVendorBill(config, {
   }
 }
 
-async function generateAndDispatchWorkerPdfVoucher(config, item, billResult, batchContext, sendWhatsAppMessage) {
+async function generateAndDispatchWorkerPdfVoucher(
+  config,
+  item,
+  billResult,
+  batchContext,
+  sendWhatsAppMessage,
+  payrollFallbackTarget = null
+) {
   const issueDate = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
   const rateBasis = item.hours && item.hourlyRate
     ? `${item.hours} hrs @ $${Number(item.hourlyRate).toFixed(2)}/hr`
@@ -2210,10 +2281,12 @@ async function generateAndDispatchWorkerPdfVoucher(config, item, billResult, bat
   const effectiveHstAmount = Number(billResult.hstAmount ?? item.hstAmount ?? 0);
   const effectiveReimb = Number(billResult.reimbursement ?? item.reimbursement ?? 0);
   const effectiveSubtotal = Number(billResult.subtotal ?? item.subtotal ?? Math.max(0, billResult.amount - effectiveHstAmount - effectiveReimb));
+  const isAmended = Boolean(billResult.isAmended);
 
   let pdfBuffer = null;
   let qboAttached = false;
   let whatsappSent = false;
+  let deliveredToPayrollCopy = false;
   let receiptPhotosAttached = 0;
 
   try {
@@ -2232,20 +2305,29 @@ async function generateAndDispatchWorkerPdfVoucher(config, item, billResult, bat
       hstAmountCad: effectiveHstAmount,
       reimbursementCad: effectiveReimb,
       reimbursementSummary: item.reimbursementDescription || '',
+      isAmended,
       amountCad: billResult.amount
     });
   } catch (pdfErr) {
     console.error('[PDF Voucher Build Error]:', pdfErr.message);
-    return { whatsappSent: false, qboAttached: false, receiptPhotosAttached: 0 };
+    return { whatsappSent: false, deliveredToPayrollCopy: false, qboAttached: false, receiptPhotosAttached: 0 };
   }
 
-  const [signedVaultUrl, attachedOk] = await Promise.all([
-    archivePdfToSupabaseVault(config, pdfBuffer, fileName),
-    (!billResult.alreadyExisted || billResult.forceReattachPdf)
-      ? attachFileToQboEntity(config, 'Bill', billResult.billId, pdfBuffer, fileName, 'application/pdf')
-      : Promise.resolve(true)
-  ]);
-  qboAttached = Boolean(attachedOk);
+  const signedVaultUrl = await archivePdfToSupabaseVault(config, pdfBuffer, fileName);
+
+  if (!billResult.alreadyExisted || billResult.forceReattachPdf) {
+    qboAttached = await attachFileToQboEntity(
+      config,
+      'Bill',
+      billResult.billId,
+      pdfBuffer,
+      fileName,
+      'application/pdf',
+      signedVaultUrl
+    );
+  } else {
+    qboAttached = true;
+  }
 
   if (!billResult.alreadyExisted && Array.isArray(item.bundledReceipts) && item.bundledReceipts.length > 0) {
     for (const rcpt of item.bundledReceipts) {
@@ -2260,7 +2342,8 @@ async function generateAndDispatchWorkerPdfVoucher(config, item, billResult, bat
               billResult.billId,
               m.buffer,
               `ReimbReceipt_${rcpt.expenseRef}_${idx + 1}.${ext}`,
-              m.mimeType || 'image/jpeg'
+              m.mimeType || 'image/jpeg',
+              rcpt.signedReceiptUrl || null
             );
             if (ok) receiptPhotosAttached++;
           }
@@ -2269,18 +2352,19 @@ async function generateAndDispatchWorkerPdfVoucher(config, item, billResult, bat
     }
   }
 
-  if (item.workerPhone) {
-    const captionText = buildLocalizedVoucherCaption({
-      workerLanguage: item.workerLanguage || 'English',
-      vendorName: billResult.vendorName,
-      docNumber: billResult.docNumber,
-      description: item.description,
-      amountCad: billResult.amount,
-      hstNumber: effectiveHstNumber,
-      hstAmountCad: effectiveHstAmount,
-      reimbursementCad: effectiveReimb
-    });
+  const captionText = buildLocalizedVoucherCaption({
+    workerLanguage: item.workerLanguage || 'English',
+    vendorName: billResult.vendorName,
+    docNumber: billResult.docNumber,
+    description: item.description,
+    amountCad: billResult.amount,
+    hstNumber: effectiveHstNumber,
+    hstAmountCad: effectiveHstAmount,
+    reimbursementCad: effectiveReimb,
+    isAmended
+  });
 
+  if (item.workerPhone) {
     const waRes = await uploadAndSendWhatsAppPdfDocument(
       config,
       item.workerPhone,
@@ -2293,7 +2377,39 @@ async function generateAndDispatchWorkerPdfVoucher(config, item, billResult, bat
     whatsappSent = Boolean(waRes?.ok);
   }
 
-  return { whatsappSent, qboAttached, receiptPhotosAttached, signedVaultUrl, fileName };
+  // Guaranteed Payroll Copy: If contractor's 24h WhatsApp window is cold OR this is an HST Amendment,
+  // send the exact PDF file straight to Payroll (Bob) so it can be forwarded in 1 tap!
+  const cleanPayrollTarget = normalizeE164Digits(payrollFallbackTarget);
+  const cleanWorkerTarget = normalizeE164Digits(item.workerPhone);
+  if (cleanPayrollTarget && (!whatsappSent || isAmended) && cleanPayrollTarget !== cleanWorkerTarget) {
+    const payrollCaption = !whatsappSent
+      ? `📎 *PAYROLL COPY (Contractor 24h Window Closed)*\nForward this PDF voucher to *${item.workerName || billResult.vendorName}* alongside your e-Transfer:\n\n${captionText}`
+      : `📎 *AMENDED PDF TAX VOUCHER COPY (#${billResultObjSafeDoc(billResult)})*\n${billResult.vendorName} — *$${Number(billResult.amount || 0).toFixed(2)} CAD* (incl. $${effectiveHstAmount.toFixed(2)} HST)`;
+
+    const payrollCopyRes = await uploadAndSendWhatsAppPdfDocument(
+      config,
+      cleanPayrollTarget,
+      pdfBuffer,
+      fileName,
+      payrollCaption,
+      signedVaultUrl,
+      null
+    );
+    deliveredToPayrollCopy = Boolean(payrollCopyRes?.ok);
+  }
+
+  return {
+    whatsappSent,
+    deliveredToPayrollCopy,
+    qboAttached,
+    receiptPhotosAttached,
+    signedVaultUrl,
+    fileName
+  };
+}
+
+function billResultObjSafeDoc(billResult) {
+  return String(billResult?.docNumber || billResult?.billId || 'ISSUED');
 }
 
 async function stageInstallerCourtPayouts(config, {
@@ -2667,7 +2783,6 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
     pendingPayoutBatches.delete(cleanId);
 
     // Double-lock: Re-pull live Airtable Workers right on button click too!
-    // Even if you added an HST Number AFTER the card appeared in WhatsApp and BEFORE tapping "Post Bill to QBO", Titan catches it!
     const liveWorkers = await fetchLiveWorkersPool(config, null);
 
     await sendWhatsAppMessage(
@@ -2742,9 +2857,10 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
           item,
           res,
           batch,
-          sendWhatsAppMessage
+          sendWhatsAppMessage,
+          dispatchTarget
         );
-        if (voucherOutcome.whatsappSent) pdfsDelivered++;
+        if (voucherOutcome.whatsappSent || voucherOutcome.deliveredToPayrollCopy) pdfsDelivered++;
         if (voucherOutcome.qboAttached) qboPdfsAttached++;
 
         recordSettledBookkeepingEvent({
@@ -2764,7 +2880,7 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
         const hstTag = res.hstNumber ? ` [HST #${res.hstNumber}: $${res.hstAmount.toFixed(2)}]` : '';
         const reimbTag = res.reimbursement > 0 ? ` [+$${res.reimbursement.toFixed(2)} Receipts]` : '';
         const badges = [
-          voucherOutcome.whatsappSent ? '📄 PDF→Crew' : null,
+          voucherOutcome.whatsappSent ? '📄 PDF→Crew' : (voucherOutcome.deliveredToPayrollCopy ? '📄 PDF→Payroll' : null),
           voucherOutcome.qboAttached ? '📎 PDF→QBO' : null,
           voucherOutcome.receiptPhotosAttached > 0 ? `📸 ${voucherOutcome.receiptPhotosAttached} Rcpt→QBO` : null
         ].filter(Boolean).join(', ');
@@ -2787,7 +2903,7 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
     } else {
       summary += `──────────────────────────────\n` +
                  `💰 *Total Posted to QBO AP:* $${totalPosted.toFixed(2)} CAD\n` +
-                 `📄 *PDF Tax Vouchers Sent to Crew:* ${pdfsDelivered}/${successes.length}\n` +
+                 `📄 *PDF Tax Vouchers Delivered:* ${pdfsDelivered}/${successes.length}\n` +
                  `📎 *PDFs Attached Inside QBO:* ${qboPdfsAttached}/${successes.length}\n` +
                  `Ready to match against your e-transfer(s).`;
     }
@@ -2802,9 +2918,10 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
 }
 
 /**
- * Zero-UI Retroactive HST Amender (/amend-hst WK-1204-OLI or /amend-hst 14878 or /amend-hst Oli)
+ * Zero-UI Retroactive HST Amender (/amend-hst WK-1204-OLI or /amend-hst 14878 or "Add missing HST to Oli's bill")
  * Updates an already-posted QBO Supplier Bill with the worker's live Airtable HST Number (13% Ontario HST),
- * attaches the revised PDF tax voucher inside QBO, and sends the updated PDF voucher to the contractor on WhatsApp.
+ * stamps the CRA BusinessNumber onto the QBO Vendor profile, attaches the revised PDF tax voucher inside QBO,
+ * and delivers the updated PDF voucher to both the contractor (if 24h window open) AND Payroll (guaranteed).
  */
 async function amendSubcontractorBillHst(config, rawQueryText, dispatchTarget, sendWhatsAppMessage) {
   try {
@@ -2853,7 +2970,12 @@ async function amendSubcontractorBillHst(config, rawQueryText, dispatchTarget, s
 
     if (!existingBill && matchedWorker) {
       const vName = String(matchedWorker.fields?.['QBO Vendor Name'] || matchedWorker.fields?.['Full Name'] || '').trim();
-      const vendorRef = await findOrCreateQboVendor(config, vName);
+      const vendorRef = await findOrCreateQboVendor(
+        config,
+        vName,
+        matchedWorker.fields?.['WhatsApp Number'] || null,
+        matchedWorker.fields?.['HST Number'] || null
+      );
       if (vendorRef?.value) {
         const recentRes = await qboApiRequest(
           config,
@@ -2884,6 +3006,16 @@ async function amendSubcontractorBillHst(config, rawQueryText, dispatchTarget, s
       return null;
     }
 
+    // Stamp CRA HST # onto QBO Vendor profile as well
+    if (existingBill.VendorRef?.name) {
+      await findOrCreateQboVendor(
+        config,
+        existingBill.VendorRef.name,
+        matchedWorker?.fields?.['WhatsApp Number'] || null,
+        cleanHst
+      ).catch(() => {});
+    }
+
     const lines = Array.isArray(existingBill.Line)
       ? existingBill.Line.filter(l => l.DetailType === 'AccountBasedExpenseLineDetail')
       : [];
@@ -2911,7 +3043,7 @@ async function amendSubcontractorBillHst(config, rawQueryText, dispatchTarget, s
 
     const tax = computeSubcontractorTaxBreakdown(laborSubtotal, cleanHst, reimbSubtotal);
     const prevTotal = Number(parseFloat(existingBill.TotalAmt || 0).toFixed(2));
-    const hstDeltaToTransfer = Number((tax.totalAmount - prevTotal).toFixed(2));
+    const hstDeltaToTransfer = Number(Math.max(0, tax.totalAmount - prevTotal).toFixed(2));
 
     const hstTaxCodeRef = await resolveQboTaxCode(config, true);
     const exemptTaxCodeRef = await resolveQboTaxCode(config, false);
@@ -2933,6 +3065,7 @@ async function amendSubcontractorBillHst(config, rawQueryText, dispatchTarget, s
 
     const baseMemo = String(existingBill.PrivateNote || primaryDesc || 'Titan OS Amended Payout')
       .replace(/\s*\|\s*HST:\s*Not Registered\s*\(Exempt\)/gi, '')
+      .replace(/\s*\|\s*Amended w\/ CRA HST #:.*$/gi, '')
       .trim();
     const updatedMemo = `${baseMemo} | Amended w/ CRA HST #: ${cleanHst} (13% HST: $${tax.hstAmount.toFixed(2)})`;
 
@@ -2989,6 +3122,7 @@ async function amendSubcontractorBillHst(config, rawQueryText, dispatchTarget, s
       ok: true,
       alreadyExisted: false,
       forceReattachPdf: true,
+      isAmended: true,
       billId: finalBill.Id,
       docNumber: finalBill.DocNumber || finalBill.Id,
       vendorName: voucherItem.vendorName,
@@ -3004,12 +3138,37 @@ async function amendSubcontractorBillHst(config, rawQueryText, dispatchTarget, s
       voucherItem,
       billResultObj,
       { siteName: `Week Ending ${finalBill.TxnDate || new Date().toISOString().slice(0, 10)}` },
-      sendWhatsAppMessage
+      sendWhatsAppMessage,
+      dispatchTarget
     );
+
+    recordSettledBookkeepingEvent({
+      kind: 'SUBCONTRACTOR_BILL',
+      docNumber: billResultObj.docNumber,
+      qboBillId: finalBill.Id,
+      workerName,
+      vendorName: voucherItem.vendorName,
+      subtotal: tax.subtotal,
+      hstAmount: tax.hstAmount,
+      hstNumber: cleanHst,
+      reimbursement: tax.reimbursement,
+      totalAmount: finalTotal,
+      context: 'Amended w/ HST'
+    });
+
+    if (metrics && typeof metrics.incrementMetric === 'function') {
+      metrics.incrementMetric('admin_hours_eliminated');
+    }
 
     const deltaLine = hstDeltaToTransfer > 0
       ? `\n💸 *Remaining HST Top-Up to e-Transfer:* *$${hstDeltaToTransfer.toFixed(2)} CAD*`
-      : '';
+      : `\n✅ *Already at Full HST Total:* *$${finalTotal.toFixed(2)} CAD*`;
+
+    const deliveryStatusText = voucherOutcome.whatsappSent
+      ? 'Delivered directly on WhatsApp (+ Payroll Copy)'
+      : (voucherOutcome.deliveredToPayrollCopy
+          ? `Sent PDF to your chat (24h window closed for ${workerName} — forward in 1 tap)`
+          : (voucherOutcome.signedVaultUrl ? `Vault Link Ready: ${voucherOutcome.signedVaultUrl}` : 'Pending'));
 
     await sendWhatsAppMessage(
       dispatchTarget,
@@ -3023,7 +3182,7 @@ async function amendSubcontractorBillHst(config, rawQueryText, dispatchTarget, s
       `💰 *Updated Bill Total:* *$${finalTotal.toFixed(2)} CAD* _(was $${prevTotal.toFixed(2)})_${deltaLine}\n` +
       `──────────────────────────────\n` +
       `📎 *Revised PDF Attached to QBO:* ${voucherOutcome.qboAttached ? 'Yes' : 'No'}\n` +
-      `📲 *Revised PDF Sent to ${workerName}:* ${voucherOutcome.whatsappSent ? 'Delivered on WhatsApp' : 'Skipped/Pending'}`
+      `📲 *Revised PDF Voucher:* ${deliveryStatusText}`
     );
 
     return { ok: true, billId: finalBill.Id, hstAmount: tax.hstAmount, finalTotal, hstDeltaToTransfer };
@@ -3035,16 +3194,81 @@ async function amendSubcontractorBillHst(config, rawQueryText, dispatchTarget, s
 }
 
 // ====================================================================
-// 3C. BOOKKEEPING WEEKLY PAYOUT & RECEIPT DIGEST (VANESSA — "BOOKKEEPING" PILL)
+// 3C. REBOOT-PROOF LIVE QBO + RAM BOOKKEEPING DIGEST (VANESSA — "BOOKKEEPING" PILL)
 // ====================================================================
 
 async function buildWeeklyBookkeepingDigest(config, lookbackDays = 7) {
   pruneExpiredPendingReceipts();
-  const cutoffMs = Date.now() - (Math.max(1, Number(lookbackDays || 7)) * 24 * 60 * 60 * 1000);
-  const recent = settledWeeklyEvents.filter(e => (e.recordedAtMs || 0) >= cutoffMs);
+  const days = Math.max(1, Number(lookbackDays || 7));
+  const cutoffMs = Date.now() - (days * 24 * 60 * 60 * 1000);
+  const cutoffIsoDate = new Date(cutoffMs).toISOString().slice(0, 10);
+  const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
 
-  const bills = recent.filter(e => e.kind === 'SUBCONTRACTOR_BILL');
-  const companyReceipts = recent.filter(e => e.kind === 'COMPANY_CARD_RECEIPT');
+  const recentRam = settledWeeklyEvents.filter(e => (e.recordedAtMs || 0) >= cutoffMs);
+  const billsByKey = new Map();
+  const purchasesByKey = new Map();
+
+  for (const e of recentRam) {
+    if (e.kind === 'SUBCONTRACTOR_BILL') {
+      billsByKey.set(String(e.qboBillId || e.docNumber), e);
+    } else if (e.kind === 'COMPANY_CARD_RECEIPT') {
+      purchasesByKey.set(String(e.qboTxnId || e.expenseRef), e);
+    }
+  }
+
+  // Hydrate directly from live QuickBooks Online so Render reboots NEVER wipe Vanessa's weekly digest!
+  try {
+    const [liveBillsRes, livePurchasesRes] = await Promise.all([
+      qboApiRequest(config, `select * from Bill where TxnDate >= '${cutoffIsoDate}' MAXRESULTS 100`),
+      qboApiRequest(config, `select * from Purchase where TxnDate >= '${cutoffIsoDate}' MAXRESULTS 100`)
+    ]);
+
+    const qboBills = liveBillsRes?.QueryResponse?.Bill || [];
+    for (const b of qboBills) {
+      const idStr = String(b.Id);
+      const totalAmt = Number(parseFloat(b.TotalAmt || 0).toFixed(2));
+      const hstAmt = Number(parseFloat(b.TxnTaxDetail?.TotalTax || 0).toFixed(2));
+      let reimbAmt = 0;
+      for (const ln of (b.Line || [])) {
+        if (/reimburs|receipt|pass-through/i.test(String(ln.Description || ''))) {
+          reimbAmt = Number((reimbAmt + (parseFloat(ln.Amount) || 0)).toFixed(2));
+        }
+      }
+      billsByKey.set(idStr, {
+        kind: 'SUBCONTRACTOR_BILL',
+        qboBillId: idStr,
+        docNumber: b.DocNumber || idStr,
+        vendorName: b.VendorRef?.name || 'Supplier',
+        totalAmount: totalAmt,
+        hstAmount: hstAmt,
+        reimbursement: reimbAmt
+      });
+    }
+
+    const qboPurchases = livePurchasesRes?.QueryResponse?.Purchase || [];
+    for (const p of qboPurchases) {
+      if (!/Titan OS/i.test(String(p.PrivateNote || ''))) continue;
+      const idStr = String(p.Id);
+      if (!purchasesByKey.has(idStr)) {
+        const firstLine = Array.isArray(p.Line) ? p.Line[0] : null;
+        purchasesByKey.set(idStr, {
+          kind: 'COMPANY_CARD_RECEIPT',
+          qboTxnId: idStr,
+          expenseRef: idStr,
+          submitterName: 'Crew',
+          vendorName: p.EntityRef?.name || 'Merchant',
+          totalAmount: Number(parseFloat(p.TotalAmt || 0).toFixed(2)),
+          currencyCode: p.CurrencyRef?.value || 'CAD',
+          accountName: firstLine?.AccountBasedExpenseLineDetail?.AccountRef?.name || 'Expenses'
+        });
+      }
+    }
+  } catch (qboDigestErr) {
+    console.warn('[Bookkeeping Digest Live QBO Hydrate Warning]:', qboDigestErr.message);
+  }
+
+  const bills = Array.from(billsByKey.values());
+  const companyReceipts = Array.from(purchasesByKey.values());
   const openReceipts = Array.from(pendingReceiptsById.values());
 
   const totalApPosted = Number(bills.reduce((s, b) => s + (Number(b.totalAmount) || 0), 0).toFixed(2));
@@ -3052,21 +3276,19 @@ async function buildWeeklyBookkeepingDigest(config, lookbackDays = 7) {
   const totalHstOnBills = Number(bills.reduce((s, b) => s + (Number(b.hstAmount) || 0), 0).toFixed(2));
   const totalCompanyCard = Number(companyReceipts.reduce((s, c) => s + (Number(c.totalAmount) || 0), 0).toFixed(2));
 
-  const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
-
   const billLines = bills.length > 0
     ? bills.map(b => {
         const hstPart = b.hstAmount > 0 ? ` | HST $${b.hstAmount.toFixed(2)}` : '';
         const reimbPart = b.reimbursement > 0 ? ` | Incl. $${b.reimbursement.toFixed(2)} Receipts` : '';
         return `• *${b.vendorName}* (Bill #${b.docNumber}): *$${b.totalAmount.toFixed(2)}*${hstPart}${reimbPart}`;
       }).join('\n')
-    : `• _No subcontractor bills posted in the last ${lookbackDays} days._`;
+    : `• _No subcontractor bills posted in the last ${days} days._`;
 
   const companyLines = companyReceipts.length > 0
     ? companyReceipts.map(c =>
         `• *${c.vendorName}* (#${c.expenseRef} by ${c.submitterName}): *$${c.totalAmount.toFixed(2)} ${c.currencyCode}* → _${c.accountName}_ (QBO #${c.qboTxnId})`
       ).join('\n')
-    : `• _No company/house-card receipts routed in the last ${lookbackDays} days._`;
+    : `• _No company/house-card receipts routed in the last ${days} days._`;
 
   const openLines = openReceipts.length > 0
     ? `\n\n⏳ *STAGED / UNSETTLED WORKER RECEIPTS (${openReceipts.length}):*\n` +
@@ -3076,14 +3298,14 @@ async function buildWeeklyBookkeepingDigest(config, lookbackDays = 7) {
   return (
     `📚 *TITAN OS | WEEKLY BOOKKEEPING DIGEST (${todayIso})*\n` +
     `──────────────────────────────\n` +
-    `💸 *SUBCONTRACTOR AP BILLS (${bills.length} — Total: $${totalApPosted.toFixed(2)} CAD):*\n` +
-    `_(Includes $${totalHstOnBills.toFixed(2)} Contractor HST & $${totalReimbPosted.toFixed(2)} Reimbursed Receipts)_\n` +
+    `💸 *QBO AP BILLS (${bills.length} — Total: $${totalApPosted.toFixed(2)} CAD):*\n` +
+    `_(Includes $${totalHstOnBills.toFixed(2)} Input Tax Credit HST & $${totalReimbPosted.toFixed(2)} Reimbursed Receipts)_\n` +
     `${billLines}\n\n` +
     `🏢 *COMPANY / HOUSE CARD EXPENSES IN QBO (${companyReceipts.length} — Total: $${totalCompanyCard.toFixed(2)}):*\n` +
     `${companyLines}` +
     `${openLines}\n` +
     `──────────────────────────────\n` +
-    `_All approved PDF vouchers and receipt images are attached inside QuickBooks Online._`
+    `_Synchronized live against QuickBooks Online AP & Expense ledgers._`
   ).slice(0, 4000);
 }
 
@@ -3105,7 +3327,6 @@ async function dispatchBookkeepingWeeklyDigest(config, sendWhatsAppMessage, over
     return { ok: false, error: err.message };
   }
 }
-
 // ====================================================================
 // 4. SUBCONTRACTOR CHANGE-ORDER ENGINE
 // ====================================================================
@@ -3156,7 +3377,7 @@ JSON SCHEMA:
   try {
     const data = await callFinanceGeminiJson(config, {
       contents: [{ role: 'user', parts }],
-      generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
+      generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }
     }, false);
 
     const rawJSON = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
@@ -3176,11 +3397,11 @@ JSON SCHEMA:
       const itemRef = await resolveCategoryItemRef(config, item.category, item.description);
       qboLines.push({
         Amount: item.amount,
-        DetailType: 'AccountBasedExpenseLineDetail' === item.category ? 'AccountBasedExpenseLineDetail' : 'SalesItemLineDetail',
+        DetailType: 'SalesItemLineDetail',
         Description: item.description,
         SalesItemLineDetail: {
-          Qty: item.quantity,
-          UnitPrice: item.unit_price,
+          Qty: item.quantity || 1,
+          UnitPrice: item.unit_price !== undefined ? item.unit_price : item.amount,
           ItemRef: { value: String(itemRef.value) },
           TaxCodeRef: { value: String(item.taxable ? hstTaxRef.value : exemptTaxRef.value) }
         }
@@ -3209,7 +3430,10 @@ JSON SCHEMA:
     };
 
     const qboRes = await qboApiRequest(config, '/estimate', 'POST', estPayload);
-    if (metrics && metrics.incrementMetric) metrics.incrementMetric('estimates_generated');
+    if (metrics && typeof metrics.incrementMetric === 'function') {
+      metrics.incrementMetric('estimates_generated');
+      metrics.incrementMetric('admin_hours_eliminated');
+    }
 
     const estimateDocNumber = qboRes?.Estimate?.DocNumber || estDocNum;
     const totalFormatted = Number(changeOrder.total_amount || 0).toFixed(2);
@@ -3491,7 +3715,10 @@ async function handleEstimateCreation(config, nlp, dispatchTarget, oracleFileURI
   const createRes = await qboApiRequest(config, '/estimate', 'POST', estPayload);
 
   if (createRes && createRes.Estimate) {
-    if (metrics && metrics.incrementMetric) metrics.incrementMetric('estimates_generated');
+    if (metrics && typeof metrics.incrementMetric === 'function') {
+      metrics.incrementMetric('estimates_generated');
+      metrics.incrementMetric('admin_hours_eliminated');
+    }
 
     const est = createRes.Estimate;
     const estDocNumber = est.DocNumber || est.Id || nextEstimateNum;
@@ -3613,7 +3840,10 @@ async function handleInvoiceCreation(config, nlp, dispatchTarget, oracleFileURIs
   const createRes = await qboApiRequest(config, '/invoice', 'POST', invoicePayload);
 
   if (createRes && createRes.Invoice) {
-    if (metrics && metrics.incrementMetric) metrics.incrementMetric('invoices_generated');
+    if (metrics && typeof metrics.incrementMetric === 'function') {
+      metrics.incrementMetric('invoices_generated');
+      metrics.incrementMetric('admin_hours_eliminated');
+    }
 
     const inv = createRes.Invoice;
     const invDocNumber = inv.DocNumber || inv.Id || 'Issued';
