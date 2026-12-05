@@ -354,7 +354,6 @@ const draftingSessions = new Map();
 const recentEmailThreadsBySender = new Map();
 const clientReplySessions = new Map();
 const activeAssignmentBroadcasts = new Map(); // Key: assignmentId -> { recipients: [], assignmentType, title, siteName, clientPhone, clientName, createdAtMs }
-const sentMaintenanceReminderKeys = new Set(); // Dedupe key: `${assignmentId}:${dateStr}:${14D|3D}`
 const recentMetaDeliveries = []; // Ring buffer of Meta outbound status webhooks for /deliveries
 
 function recordMetaDeliveryStatus(statusObj) {
@@ -418,7 +417,7 @@ function buildMetaDeliveriesCard(workers = [], contacts = []) {
     `Showing latest *${lines.length}* (${failCount} failed since boot):\n\n` +
     `${lines.join('\n')}\n` +
     `──────────────────────────────\n` +
-    `_Tip: Run \`/templates\` to inspect discovered WABA templates or \`/joy-test\` to test cold sends._`
+    `_Error 131047 = outside 24h window (requires active Utility template)._`
   ).slice(0, 4000);
 }
 
@@ -537,6 +536,7 @@ async function callGeminiResilient(config, bodyObj, preferFlash = false) {
         }
         return res;
       }
+
       lastRes = res;
       const status = res ? res.status : 'NET';
       if (target.label === 'gemini-2.5-pro' && (status === 503 || status === 429 || status === 500 || status === 504)) {
@@ -556,7 +556,6 @@ async function callGeminiResilient(config, bodyObj, preferFlash = false) {
   }
   return lastRes;
 }
-
 let airtableQueueTail = Promise.resolve();
 let lastAirtableRequestTime = 0;
 const AIRTABLE_MIN_SPACING_MS = 260;
@@ -1065,7 +1064,6 @@ function looksNonEnglish(text) {
   }
   return false;
 }
-
 async function translateTextToEnglish(text) {
   const raw = String(text || '').trim();
   if (!raw || !looksNonEnglish(raw) || !CONFIG.gemini.apiKey) return raw;
@@ -1077,542 +1075,6 @@ async function translateTextToEnglish(text) {
       generationConfig: { temperature: 0.0 }
     }, true);
 
-    if (res && res.ok) {
-      const data = await res.json();
-      const translated = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
-      if (translated) return translated;
-    }
-  } catch (err) {
-    console.warn('[Multilingual Translator] Falling back to original text:', err.message);
-  }
-  return raw;
-}
-
-function formatAirtableMediaValue(rawMedia, fieldType) {
-  const urls = Array.isArray(rawMedia)
-    ? rawMedia.map(u => String(u).trim()).filter(u => u.startsWith('http'))
-    : String(rawMedia || '').split(/\s+/).map(u => u.trim()).filter(u => u.startsWith('http'));
-
-  if (urls.length === 0) return null;
-  if (fieldType === 'multipleAttachments') {
-    return urls.map(u => ({ url: u }));
-  }
-  if (fieldType === 'url') {
-    return urls[0];
-  }
-  return urls.join('\n');
-}
-      await new Promise(r => setTimeout(r, AIRTABLE_MIN_SPACING_MS - elapsed));
-    }
-    lastAirtableRequestTime = Date.now();
-    return await fn();
-  };
-  const next = airtableQueueTail.then(run, run);
-  airtableQueueTail = next.catch(() => {});
-  return next;
-}
-
-async function airtablePacedFetch(url, options = {}, retries = 3) {
-  return scheduleAirtableRequest(async () => {
-    for (let attempt = 0; attempt <= retries; attempt++) {
-      const res = await fetch(url, options);
-      if (res.ok) return res;
-      if (res.status === 429 || res.status >= 500) {
-        if (attempt === retries) return res;
-        const retryAfterHeader = Number(res.headers?.get?.('retry-after') || 0);
-        const backoffMs = retryAfterHeader > 0
-          ? retryAfterHeader * 1000
-          : 1500 * Math.pow(2, attempt);
-        console.warn(`[Airtable Pacer] HTTP ${res.status} received. Backing off ${backoffMs}ms (attempt ${attempt + 1}/${retries})...`);
-        await new Promise(r => setTimeout(r, backoffMs));
-        lastAirtableRequestTime = Date.now();
-        continue;
-      }
-      return res;
-    }
-  });
-}
-
-async function discoverAirtableBaseSchema(force = false) {
-  if (airtableSchemaCache.discovered && !force) return airtableSchemaCache;
-  if (!CONFIG.airtable.apiKey || !CONFIG.airtable.baseId) return airtableSchemaCache;
-
-  try {
-    const schemaUrl = `${CONFIG.airtable.endpoint}/meta/bases/${CONFIG.airtable.baseId}/tables`;
-    const res = await airtablePacedFetch(schemaUrl, {
-      headers: { 'Authorization': `Bearer ${CONFIG.airtable.apiKey}` }
-    }, 2);
-
-    if (!res || !res.ok) {
-      console.warn(`[Airtable Schema] Meta lookup returned HTTP ${res ? res.status : 'Network Error'} (using default table names).`);
-      return airtableSchemaCache;
-    }
-
-    const data = await res.json();
-    const tables = data.tables || [];
-
-    if (tables.length > 0) {
-      console.log(`[Airtable Schema] Discovered ${tables.length} tables: ${tables.map(t => `${t.name} (${t.id})`).join(', ')}`);
-
-      const sitesMeta =
-        tables.find(t => t.name.trim().toLowerCase() === 'sites') ||
-        tables.find(t => t.id === 'tblxtDkCjankGSl1J') ||
-        tables.find(t => /\b(sites|courts)\b/i.test(t.name) && !/inbound|message|report|assign/i.test(t.name));
-
-      if (sitesMeta) {
-        airtableSchemaCache.sitesTable = sitesMeta.name;
-        airtableSchemaCache.sitesFields = (sitesMeta.fields || []).map(f => f.name);
-        const sTypes = {};
-        (sitesMeta.fields || []).forEach(f => { sTypes[f.name] = f.type; });
-        airtableSchemaCache.sitesFieldTypes = sTypes;
-
-        const primaryFieldObj = (sitesMeta.fields || []).find(f => f.id === sitesMeta.primaryFieldId) || sitesMeta.fields?.[0];
-        if (primaryFieldObj?.name) {
-          airtableSchemaCache.sitesPrimaryField = primaryFieldObj.name;
-        }
-        console.log(`[Airtable Schema] Bound Sites -> "${sitesMeta.name}" | Primary: "${airtableSchemaCache.sitesPrimaryField}" | Columns: [${airtableSchemaCache.sitesFields.join(', ')}]`);
-      }
-
-      const workersMeta =
-        tables.find(t => t.name.trim().toLowerCase() === 'workers') ||
-        tables.find(t => /\bworker|staff|crew\b/i.test(t.name));
-      if (workersMeta) airtableSchemaCache.workersTable = workersMeta.name;
-
-      const contactsMeta =
-        tables.find(t => t.name.trim().toLowerCase() === 'contacts') ||
-        tables.find(t => /\bcontact|client|lead|partner\b/i.test(t.name));
-      if (contactsMeta) airtableSchemaCache.contactsTable = contactsMeta.name;
-
-      const assignmentsMeta =
-        tables.find(t => t.name.trim().toLowerCase() === 'daily assignments') ||
-        tables.find(t => /\bassignment|ticket|work order\b/i.test(t.name));
-      if (assignmentsMeta) airtableSchemaCache.assignmentsTable = assignmentsMeta.name;
-
-      const reportsMeta =
-        tables.find(t => t.name.trim().toLowerCase() === 'reports 2') ||
-        tables.find(t => t.id === 'tblc7FCmSZzHnBXd9') ||
-        tables.find(t => /\breports?\b/i.test(t.name) && !/status/i.test(t.name));
-      if (reportsMeta) {
-        airtableSchemaCache.reportsTable = reportsMeta.name;
-        airtableSchemaCache.reportsFields = (reportsMeta.fields || []).map(f => f.name);
-        const rTypes = {};
-        (reportsMeta.fields || []).forEach(f => { rTypes[f.name] = f.type; });
-        airtableSchemaCache.reportsFieldTypes = rTypes;
-        console.log(`[Airtable Schema] Bound Reports -> "${reportsMeta.name}" | Columns: [${airtableSchemaCache.reportsFields.join(', ')}]`);
-      }
-
-      airtableSchemaCache.discovered = true;
-    }
-  } catch (err) {
-    console.warn('[Airtable Schema] Discovery warning:', err.message);
-  }
-  return airtableSchemaCache;
-}
-
-async function fetchAllAirtableRecords(tableNameOrId, filterFormula = '', sortConfig = '') {
-  const records = [];
-  let offset = null;
-  do {
-    let url = `${CONFIG.airtable.endpoint}/${CONFIG.airtable.baseId}/${encodeURIComponent(tableNameOrId)}?pageSize=100&`;
-    if (filterFormula) url += `filterByFormula=${encodeURIComponent(filterFormula)}&`;
-    if (sortConfig) url += `${sortConfig}&`;
-    if (offset) url += `offset=${encodeURIComponent(offset)}`;
-
-    const res = await airtablePacedFetch(url, {
-      headers: { 'Authorization': `Bearer ${CONFIG.airtable.apiKey}` }
-    }, 3);
-
-    if (!res || !res.ok) {
-      const errBody = res ? await res.text().catch(() => '') : 'Network error';
-      throw new Error(`HTTP ${res ? res.status : 'NET'} on ${tableNameOrId}: ${errBody.slice(0, 140)}`);
-    }
-
-    const data = await res.json();
-    if (Array.isArray(data.records)) {
-      records.push(...data.records);
-    }
-    offset = data.offset || null;
-  } while (offset);
-  return records;
-}
-
-function getSiteDisplayName(siteRecord) {
-  if (!siteRecord || !siteRecord.fields) return 'Unnamed Court';
-  const f = siteRecord.fields;
-  const primary = airtableSchemaCache.sitesPrimaryField;
-  return String(
-    f[primary] ||
-    f['Site Name'] ||
-    f['Name'] ||
-    f['Court Name'] ||
-    f['Project Name'] ||
-    f['Site'] ||
-    siteRecord.id
-  ).trim();
-}
-
-async function getCachedSites(forceRefresh = false) {
-  const now = Date.now();
-  const hasCachedData = Array.isArray(memoryCache.sites) && memoryCache.sites.length > 0;
-  const isExpired = now - memoryCache.sitesLastFetched > CACHE_TTL_MS;
-
-  if (forceRefresh || !hasCachedData) {
-    try {
-      let fresh = await fetchAllAirtableRecords(airtableSchemaCache.sitesTable);
-      if (fresh.length === 0 && airtableSchemaCache.sitesTable !== 'Sites') {
-        fresh = await fetchAllAirtableRecords('Sites');
-      }
-      if (Array.isArray(fresh) && fresh.length > 0) {
-        memoryCache.sites = fresh;
-        memoryCache.sitesLastFetched = Date.now();
-        console.log(`[Cache Engine] Refreshed ${memoryCache.sites.length} Sites from Airtable into RAM`);
-
-        setTimeout(async () => {
-          for (const s of memoryCache.sites) {
-            if (isExecutiveOrOperationalSite(s)) continue;
-            try { await whatsapp.resolveCoordinates(CONFIG, memoryCache, s, airtableWriteWithAutoDrop); } catch (e) {}
-          }
-        }, 1000);
-      }
-    } catch (err) {
-      console.warn('[Cache Engine] Sites fetch failed (preserving existing cache):', err.message);
-    }
-    return memoryCache.sites || [];
-  }
-
-  if (isExpired && hasCachedData) {
-    fetchAllAirtableRecords(airtableSchemaCache.sitesTable).then(freshData => {
-      if (Array.isArray(freshData) && freshData.length > 0) {
-        memoryCache.sites = freshData;
-        memoryCache.sitesLastFetched = Date.now();
-      }
-    }).catch(() => {});
-  }
-  return memoryCache.sites || [];
-}
-
-async function getCachedWorkers(forceRefresh = false) {
-  const now = Date.now();
-  const hasCachedData = Array.isArray(memoryCache.workers) && memoryCache.workers.length > 0;
-  const isExpired = now - memoryCache.workersLastFetched > CACHE_TTL_MS;
-
-  if (forceRefresh || !hasCachedData) {
-    try {
-      const fresh = await fetchAllAirtableRecords(airtableSchemaCache.workersTable);
-      if (Array.isArray(fresh) && fresh.length > 0) {
-        memoryCache.workers = fresh;
-        memoryCache.workersLastFetched = Date.now();
-        console.log(`[Cache Engine] Refreshed ${memoryCache.workers.length} Workers from Airtable into RAM`);
-      }
-    } catch (err) {
-      console.warn('[Cache Engine] Workers fetch failed:', err.message);
-    }
-    return memoryCache.workers || [];
-  }
-
-  if (isExpired && hasCachedData) {
-    fetchAllAirtableRecords(airtableSchemaCache.workersTable).then(freshData => {
-      if (Array.isArray(freshData) && freshData.length > 0) {
-        memoryCache.workers = freshData;
-        memoryCache.workersLastFetched = Date.now();
-      }
-    }).catch(() => {});
-  }
-  return memoryCache.workers || [];
-}
-
-async function getCachedContacts(forceRefresh = false) {
-  const now = Date.now();
-  const hasCachedData = Array.isArray(memoryCache.contacts) && memoryCache.contacts.length > 0;
-  const isExpired = now - memoryCache.contactsLastFetched > CACHE_TTL_MS;
-
-  if (!forceRefresh && hasCachedData && !isExpired) {
-    return memoryCache.contacts;
-  }
-
-  try {
-    const fresh = await fetchAllAirtableRecords(airtableSchemaCache.contactsTable);
-    if (Array.isArray(fresh) && fresh.length > 0) {
-      memoryCache.contacts = fresh;
-      memoryCache.contactsLastFetched = Date.now();
-      console.log(`[Cache Engine] Refreshed ${memoryCache.contacts.length} Contacts from Airtable into RAM`);
-    }
-    return memoryCache.contacts || [];
-  } catch (err) {
-    console.warn('[Cache Engine] Contacts fetch skipped:', err.message);
-    return memoryCache.contacts || [];
-  }
-}
-
-async function getCachedOpenAssignments(forceRefresh = false) {
-  const now = Date.now();
-  const hasCachedData = Array.isArray(memoryCache.assignments) && memoryCache.assignments.length > 0;
-  const isExpired = now - memoryCache.assignmentsLastFetched > ASSIGNMENTS_CACHE_TTL_MS;
-  const formula = `AND({Status} != 'Complete', {Status} != 'Cancelled')`;
-  const sort = `sort%5B0%5D%5Bfield%5D=Assignment%20ID&sort%5B0%5D%5Bdirection%5D=desc`;
-
-  if (forceRefresh || !hasCachedData) {
-    try {
-      const fresh = await fetchAllAirtableRecords(airtableSchemaCache.assignmentsTable, formula, sort);
-      if (Array.isArray(fresh)) {
-        memoryCache.assignments = fresh;
-        memoryCache.assignmentsLastFetched = Date.now();
-      }
-    } catch (err) {
-      console.warn('[Cache Engine] Open Assignments fetch failed:', err.message);
-    }
-    return memoryCache.assignments || [];
-  }
-
-  if (isExpired && hasCachedData) {
-    fetchAllAirtableRecords(airtableSchemaCache.assignmentsTable, formula, sort).then(freshData => {
-      if (Array.isArray(freshData)) {
-        memoryCache.assignments = freshData;
-        memoryCache.assignmentsLastFetched = Date.now();
-      }
-    }).catch(() => {});
-  }
-  return memoryCache.assignments || [];
-}
-
-async function hydrateQBOCache() {
-  if (finance && typeof finance.syncQboCredentialsFromSupabase === 'function') {
-    const synced = await finance.syncQboCredentialsFromSupabase(CONFIG);
-    if (synced) {
-      memoryCache.qbo.accessToken = CONFIG.qbo.accessToken;
-      memoryCache.qbo.refreshToken = CONFIG.qbo.refreshToken;
-      console.log('[Cache Engine] Hydrated QBO credentials from Supabase vault via finance module.');
-      return;
-    }
-  }
-
-  if (!CONFIG.supabase.url || !CONFIG.supabase.serviceRoleKey) return;
-  try {
-    const supabase = createClient(CONFIG.supabase.url, CONFIG.supabase.serviceRoleKey);
-    const { data, error } = await supabase.from('qbo_credentials').select('access_token, refresh_token, expires_at').eq('id', 'primary_tenant').single();
-    if (error) throw error;
-    if (data && data.access_token && !data.access_token.includes('pending_auth')) {
-      const expiresAt = new Date(data.expires_at).getTime();
-      const now = Date.now();
-      if (now >= expiresAt - 300000 && data.refresh_token && CONFIG.qbo.clientId && CONFIG.qbo.clientSecret) {
-        const basicAuth = Buffer.from(`${CONFIG.qbo.clientId}:${CONFIG.qbo.clientSecret}`).toString('base64');
-        const refreshRes = await fetch('https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer', {
-          method: 'POST',
-          headers: { 'Accept': 'application/json', 'Content-Type': 'application/x-www-form-urlencoded', 'Authorization': `Basic ${basicAuth}` },
-          body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: data.refresh_token })
-        });
-        if (refreshRes.ok) {
-          const refreshed = await refreshRes.json();
-          const newExpiresAt = new Date(Date.now() + (refreshed.expires_in * 1000)).toISOString();
-          await supabase.from('qbo_credentials').update({
-            access_token: refreshed.access_token,
-            refresh_token: refreshed.refresh_token || data.refresh_token,
-            expires_at: newExpiresAt,
-            updated_at: new Date().toISOString()
-          }).eq('id', 'primary_tenant');
-          data.access_token = refreshed.access_token;
-          data.refresh_token = refreshed.refresh_token || data.refresh_token;
-        }
-      }
-      memoryCache.qbo.accessToken = String(data.access_token).trim();
-      memoryCache.qbo.refreshToken = String(data.refresh_token).trim();
-      memoryCache.qbo.expiresAt = new Date(data.expires_at).getTime();
-      CONFIG.qbo.accessToken = memoryCache.qbo.accessToken;
-      CONFIG.qbo.refreshToken = memoryCache.qbo.refreshToken;
-    }
-  } catch (err) {
-    console.warn('[Cache Engine] Failed to hydrate QBO credentials:', err.message);
-  }
-}
-
-async function airtableWriteWithAutoDrop(tableName, payload, recordId = null, retries = 2) {
-  if (!payload || Object.keys(payload).length === 0) {
-    return { success: false, writtenFields: {}, droppedFields: [], record: null };
-  }
-  let resolvedTable = tableName;
-  if (tableName === 'Sites') resolvedTable = airtableSchemaCache.sitesTable;
-  else if (tableName === 'Contacts') resolvedTable = airtableSchemaCache.contactsTable;
-  else if (tableName === 'Workers') resolvedTable = airtableSchemaCache.workersTable;
-  else if (tableName === 'Reports 2') resolvedTable = airtableSchemaCache.reportsTable;
-  else if (tableName === 'Daily Assignments') resolvedTable = airtableSchemaCache.assignmentsTable;
-
-  const url = recordId
-    ? `${CONFIG.airtable.endpoint}/${CONFIG.airtable.baseId}/${encodeURIComponent(resolvedTable)}/${recordId}`
-    : `${CONFIG.airtable.endpoint}/${CONFIG.airtable.baseId}/${encodeURIComponent(resolvedTable)}`;
-  const method = recordId ? 'PATCH' : 'POST';
-  let currentPayload = { fields: { ...payload }, typecast: true };
-  const droppedFields = [];
-  const targetLabel = recordId ? `${resolvedTable}:${recordId}` : `${resolvedTable}:NEW`;
-
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    try {
-      if (Object.keys(currentPayload.fields).length === 0) {
-        console.warn(`[Airtable Auto-Healer] [${new Date().toISOString()}] All fields dropped on ${targetLabel}; skipping empty write.`);
-        return { success: false, writtenFields: {}, droppedFields, record: null };
-      }
-      const res = await airtablePacedFetch(url, {
-        method,
-        headers: { 'Authorization': `Bearer ${CONFIG.airtable.apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(currentPayload)
-      }, 2);
-      if (res && res.ok) {
-        let data = await res.json();
-        if (droppedFields.length > 0) {
-          schemaDriftEventCount += droppedFields.length;
-          const driftStamp = `[SCHEMA_DRIFT ${new Date().toISOString()}] Dropped on ${targetLabel}: ${droppedFields.join(', ')}`;
-          console.warn(driftStamp);
-
-          if (recordId && typeof currentPayload.fields['Last Note'] === 'string' && !currentPayload.fields['Last Note'].includes('[SCHEMA_DRIFT')) {
-            const noteWithDrift = `${driftStamp}\n${currentPayload.fields['Last Note']}`;
-            const noteRes = await airtablePacedFetch(url, {
-              method: 'PATCH',
-              headers: { 'Authorization': `Bearer ${CONFIG.airtable.apiKey}`, 'Content-Type': 'application/json' },
-              body: JSON.stringify({ fields: { 'Last Note': noteWithDrift }, typecast: true })
-            }, 1);
-            if (noteRes && noteRes.ok) {
-              data = await noteRes.json();
-              currentPayload.fields['Last Note'] = noteWithDrift;
-            }
-          }
-        }
-        if (metrics && metrics.incrementMetric) metrics.incrementMetric('database_mutations');
-        return { success: true, writtenFields: currentPayload.fields, droppedFields, record: data };
-      }
-      const errorData = res ? await res.json().catch(() => ({})) : {};
-      const errorMsg = errorData?.error?.message || '';
-      if (res && res.status === 422) {
-        const match = errorMsg.match(/(?:field\s*name|field)\s*[:]?\s*["'\\]+([^"'\\]+)["'\\]+/i) || errorMsg.match(/["'\\]+([^"'\\]+)["'\\]+\s*does not exist/i);
-        if (match && match[1]) {
-          const badField = match[1];
-          droppedFields.push(`${badField}(field)`);
-          console.warn(`[Airtable Auto-Healer] [${new Date().toISOString()}] Dropping invalid schema field "${badField}" on ${targetLabel}: ${errorMsg.slice(0, 140)}`);
-          delete currentPayload.fields[badField];
-          continue;
-        }
-        const optMatch = errorMsg.match(/create new select option\s*["'\\]+([^"'\\]+)["'\\]+/i);
-        if (optMatch && optMatch[1]) {
-          const badOption = optMatch[1];
-          const offendingKey = Object.keys(currentPayload.fields).find(k => String(currentPayload.fields[k]) === badOption);
-          if (offendingKey) {
-            droppedFields.push(`${offendingKey}="${badOption}"(option)`);
-            console.warn(`[Airtable Auto-Healer] [${new Date().toISOString()}] Dropping invalid select option "${badOption}" on "${offendingKey}" (${targetLabel})`);
-            delete currentPayload.fields[offendingKey];
-            continue;
-          }
-        }
-      }
-      throw new Error(`HTTP ${res ? res.status : 'NET'}: ${errorMsg}`);
-    } catch (err) {
-      console.error(`[Airtable Write Error] [${new Date().toISOString()}] ${targetLabel}:`, err.message);
-      if (attempt === retries) return { success: false, writtenFields: {}, droppedFields, record: null };
-    }
-  }
-  return { success: false, writtenFields: {}, droppedFields, record: null };
-}
-
-// Expose core helpers on CONFIG for whatsapp.js, finance.js, & inventory.js without circular require('./server')
-CONFIG.getCachedOpenAssignments = getCachedOpenAssignments;
-CONFIG.getCachedContacts = getCachedContacts;
-CONFIG.getCachedSites = getCachedSites;
-CONFIG.getCachedWorkers = getCachedWorkers;
-CONFIG.airtableWriteWithAutoDrop = airtableWriteWithAutoDrop;
-CONFIG.sendWhatsAppButtons = (cfg, target, body, btns) => whatsapp.sendWhatsAppButtons(cfg || CONFIG, target, body, btns);
-
-// ====================================================================
-// 2B. MULTILINGUAL FORENSIC PAYLOAD BUILDER, BOM HOOK & SITE BINDING
-// ====================================================================
-
-async function uploadMediaBufferToGeminiFileApi(config, buffer, mimeType, displayName = 'titan_media') {
-  if (!config?.gemini?.apiKey || !buffer || buffer.length === 0) return null;
-  try {
-    const startRes = await fetchWithExponentialBackoff(
-      `https://generativelanguage.googleapis.com/upload/v1beta/files?key=${config.gemini.apiKey}`,
-      {
-        method: 'POST',
-        headers: {
-          'X-Goog-Upload-Protocol': 'resumable',
-          'X-Goog-Upload-Command': 'start',
-          'X-Goog-Upload-Header-Content-Length': String(buffer.length),
-          'X-Goog-Upload-Header-Content-Type': mimeType,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ file: { display_name: displayName } })
-      },
-      2
-    );
-
-    if (!startRes || !startRes.ok) {
-      console.warn(`[Gemini File API] Start upload failed: ${startRes ? startRes.status : 'NET'}`);
-      return null;
-    }
-
-    const uploadUrl = startRes.headers.get('x-goog-upload-url');
-    if (!uploadUrl) return null;
-
-    const uploadRes = await fetch(uploadUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Length': String(buffer.length),
-        'X-Goog-Upload-Offset': '0',
-        'X-Goog-Upload-Command': 'upload, finalize'
-      },
-      body: buffer
-    });
-
-    if (!uploadRes || !uploadRes.ok) {
-      console.warn(`[Gemini File API] Finalize upload failed: ${uploadRes ? uploadRes.status : 'NET'}`);
-      return null;
-    }
-
-    const fileData = await uploadRes.json();
-    const fileObj = fileData?.file || fileData;
-    const fileUri = fileObj?.uri;
-    const fileName = fileObj?.name;
-
-    if (!fileUri) return null;
-
-    if (fileName && fileObj?.state && fileObj.state !== 'ACTIVE') {
-      for (let i = 0; i < 15; i++) {
-        await new Promise(r => setTimeout(r, 2000));
-        const pollRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/${fileName}?key=${config.gemini.apiKey}`);
-        if (pollRes && pollRes.ok) {
-          const pollData = await pollRes.json();
-          if (pollData.state === 'ACTIVE') return fileUri;
-          if (pollData.state === 'FAILED') {
-            console.warn(`[Gemini File API] Video processing failed for ${fileName}`);
-            return null;
-          }
-        }
-      }
-    }
-
-    return fileUri;
-  } catch (err) {
-    console.warn('[Gemini File API] Upload exception:', err.message);
-    return null;
-  }
-}
-
-function looksNonEnglish(text) {
-  const s = String(text || '').trim();
-  if (!s) return false;
-  if (/[\u0900-\u097F\u0A00-\u0A7F\u0600-\u06FF\u00C0-\u017F]/.test(s)) return true;
-  if (/\b(el|la|los|las|está|están|pista|jaula|vidrio|luces|progreso|trabajo|instalación|completado|pendiente|cancha|malla|césped|habari|sawa|kazi|uwanja|vioo|chuma)\b/i.test(s)) {
-    return true;
-  }
-  return false;
-}
-
-async function translateTextToEnglish(text) {
-  const raw = String(text || '').trim();
-  if (!raw || !looksNonEnglish(raw) || !CONFIG.gemini.apiKey) return raw;
-
-  try {
-    const prompt = `Translate the following construction site status note into clear, concise, professional English for an executive client update and engineering ledger (if already English, return unchanged). Preserve all technical terms, URLs, numbers, and milestone references accurately. Output ONLY the translated English text with no preamble or quotes:\n\n${raw}`;
-    const res = await callGeminiResilient(CONFIG, {
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.0 }
-    }, true);
     if (res && res.ok) {
       const data = await res.json();
       const translated = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
@@ -2131,7 +1593,6 @@ async function completeSiteBindingFlow(selectedSite, worker, callerIdentity, dis
     console.error('[Context Binding Error]:', e.message);
   }
 }
-
 async function handleRemoteSiteCheckIn(rawSiteQuery, allSites, lookupMaps, worker, callerIdentity, dispatchTarget, speakerPhone, isAuthorized) {
   if (!isAuthorized) {
     return await whatsapp.sendWhatsAppMessage(
@@ -2152,7 +1613,541 @@ async function handleRemoteSiteCheckIn(rawSiteQuery, allSites, lookupMaps, worke
       `🏟️ Specify the court name to bind remotely—for example: *"Check into T10 Court 3"* or \`/checkin T10 Court 3\`.`
     );
   }
-  if (siteWrite?.success) {
+
+  const matchedSite = findMatchingSite(allSites, cleanQuery, null, lookupMaps);
+  if (!matchedSite) {
+    return await whatsapp.sendWhatsAppMessage(
+      CONFIG,
+      dispatchTarget,
+      `⚠️ Could not match "${cleanQuery}" to any court in the Sites ledger.`
+    );
+  }
+
+  let siteCoords = null;
+  try {
+    siteCoords = await whatsapp.resolveCoordinates(CONFIG, memoryCache, matchedSite, airtableWriteWithAutoDrop);
+  } catch (err) {
+    console.warn('[Remote Check-In] Coordinate lookup warning:', err.message);
+  }
+
+  let weatherStr = '';
+  if (siteCoords && siteCoords.lat && siteCoords.lon) {
+    try {
+      const weatherCheck = await evaluateWeatherTripwires(siteCoords.lat, siteCoords.lon, matchedSite);
+      if (weatherCheck.indoorBypass) {
+        weatherStr = '';
+      } else if (!weatherCheck.safe) {
+        weatherStr = `⚠️ *WEATHER HOLD*\n${weatherCheck.warnings.join('\n')}`;
+      } else if (weatherCheck.fallbackUsed) {
+        weatherStr = weatherCheck.warnings.join('\n');
+      } else if (weatherCheck.telemetry) {
+        weatherStr = `🟢 *Conditions Clear:* Wind (${weatherCheck.telemetry.wind_gusts_10m} km/h), Temp (${weatherCheck.telemetry.temperature_2m}°C).`;
+      }
+    } catch (wErr) {
+      console.warn('[Remote Check-In] Weather check skipped:', wErr.message);
+    }
+  }
+
+  hydrateUserSiteMap(speakerPhone, matchedSite.id);
+  if (matchedSite.fields) {
+    matchedSite.fields['Last Note'] = `[SITE BOUND] ${callerIdentity.name} checked in (0m — Executive Remote Bind).`;
+    matchedSite.fields['Last Report Time'] = new Date().toISOString();
+  }
+
+  await whatsapp.bindSiteContext(
+    CONFIG,
+    matchedSite,
+    worker,
+    callerIdentity,
+    dispatchTarget,
+    speakerPhone,
+    0,
+    siteCoords?.lat || null,
+    siteCoords?.lon || null,
+    airtableWriteWithAutoDrop,
+    fetchDadJoke,
+    weatherStr
+  );
+
+  await replayPendingUnboundMediaBatch(speakerPhone, matchedSite, dispatchTarget);
+}
+
+async function recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget) {
+  let boundId = whatsapp.getUserBoundSiteId
+    ? (whatsapp.getUserBoundSiteId(dispatchTarget) || whatsapp.getUserBoundSiteId(speakerPhone))
+    : null;
+
+  if (!boundId && whatsapp && typeof whatsapp.recoverDurableWorkerBinding === 'function') {
+    try {
+      const durableId = await whatsapp.recoverDurableWorkerBinding(CONFIG, speakerPhone || dispatchTarget);
+      if (durableId) {
+        boundId = durableId;
+        hydrateUserSiteMap(speakerPhone, boundId);
+        console.log(`[Session Recovery] Restored durable Supabase binding for ${callerIdentity?.name || speakerPhone} -> ${boundId}`);
+      }
+    } catch (err) {
+      console.warn('[Session Recovery] Durable Supabase binding lookup failed:', err.message);
+    }
+  }
+
+  if (!boundId && worker?.fields?.['Current Site Bound']) {
+    const persisted = worker.fields['Current Site Bound'];
+    const persistedId = Array.isArray(persisted) ? persisted[0] : persisted;
+    if (persistedId && typeof persistedId === 'string') {
+      boundId = persistedId;
+      hydrateUserSiteMap(speakerPhone, boundId);
+    }
+  }
+
+  if (!boundId && Array.isArray(allSites) && callerIdentity?.name) {
+    const escapedName = String(callerIdentity.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const checkInRegex = new RegExp(`\\[SITE BOUND\\]\\s*${escapedName}\\s+checked in`, 'i');
+    const matchingSites = allSites.filter(s => !isExecutiveOrOperationalSite(s) && checkInRegex.test(String(s.fields?.['Last Note'] || '')));
+
+    if (matchingSites.length > 0) {
+      matchingSites.sort((a, b) => {
+        const tA = new Date(a.fields?.['Last Report Time'] || a.createdTime || 0).getTime();
+        const tB = new Date(b.fields?.['Last Report Time'] || b.createdTime || 0).getTime();
+        return tB - tA;
+      });
+      boundId = matchingSites[0].id;
+      hydrateUserSiteMap(speakerPhone, boundId);
+      console.log(`[Session Recovery] Restored persisted site check-in for ${callerIdentity.name} -> ${getSiteDisplayName(matchingSites[0])}`);
+    }
+  }
+
+  return boundId;
+}
+// ====================================================================
+// 2C. SINGLE, BATCH & CONVERSATIONAL SUBSCRIBER ENGINE + LEDGER HEALER
+// ====================================================================
+
+function normalizeContactCardPhoneDigits(rawPhone) {
+  if (!rawPhone) return '';
+  const str = String(rawPhone).trim();
+  const hasPlus = str.startsWith('+');
+  let digits = str.replace(/\D/g, '');
+  if (!digits) return '';
+  if (!hasPlus && digits.length === 10) digits = `1${digits}`;
+  return digits;
+}
+
+function extractInboundWhatsAppContactCards(waMessage) {
+  try {
+    const contactsArr = Array.isArray(waMessage?.contacts) ? waMessage.contacts : [];
+    if (contactsArr.length === 0) return [];
+
+    const extracted = [];
+    for (const entry of contactsArr) {
+      if (!entry || typeof entry !== 'object') continue;
+      const nameObj = entry.name || {};
+      const fullName =
+        String(nameObj.formatted_name || '').trim() ||
+        [nameObj.first_name, nameObj.middle_name, nameObj.last_name]
+          .map(p => String(p || '').trim())
+          .filter(Boolean)
+          .join(' ') ||
+        'Subscriber';
+
+      const phonesArr = Array.isArray(entry.phones) ? entry.phones : [];
+      const primaryPhoneObj = phonesArr.find(p => p && (p.wa_id || p.phone)) || phonesArr[0] || {};
+      const rawPhone = String(primaryPhoneObj.wa_id || primaryPhoneObj.phone || '').trim();
+      const phoneE164 = normalizeContactCardPhoneDigits(rawPhone);
+
+      const emailsArr = Array.isArray(entry.emails) ? entry.emails : [];
+      const email = String(emailsArr[0]?.email || '').trim();
+      const orgName = String(entry.org?.company || '').trim();
+
+      extracted.push({ fullName, rawPhone, phoneE164, email, orgName });
+    }
+    return extracted;
+  } catch (err) {
+    console.warn('[Contact Card Extract Warning]:', err.message);
+    return [];
+  }
+}
+
+function normalizeVenueStemTokens(str) {
+  const stop = new Set([
+    'please', 'can', 'you', 'could', 'him', 'her', 'them', 'add', 'assign', 'set', 'link', 'put',
+    'these', 'those', 'this', 'subscriber', 'subscribers', 'subscribe', 'as', 'a', 'to', 'for',
+    'the', 'all', 'of', 'on', 'at', 'court', 'courts', 'site', 'sites', 'and', 'through', 'thru'
+  ]);
+  return String(str || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .map(w => (w.length > 4 && w.endsWith('s') ? w.slice(0, -1) : w))
+    .filter(w => w.length >= 3 && !stop.has(w) && !/^\d+$/.test(w));
+}
+
+function resolveMultipleSitesForSubscriberAssignment(allSites = [], instructionText = '', lookupMaps = null, excludePersonNames = []) {
+  const raw = String(instructionText || '').trim();
+  if (!raw || !Array.isArray(allSites) || allSites.length === 0) {
+    return [];
+  }
+
+  let cleanedRaw = raw;
+  for (const pName of excludePersonNames) {
+    const cleanP = String(pName || '').trim();
+    if (cleanP.length >= 3) {
+      const escaped = cleanP.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      cleanedRaw = cleanedRaw.replace(new RegExp(`\\b${escaped}\\b`, 'gi'), ' ');
+    }
+  }
+
+  const lowerRaw = cleanedRaw.toLowerCase();
+  const matchedById = new Map();
+  const validCustomerSites = allSites.filter(s => !isExecutiveOrOperationalSite(s));
+
+  // 1. Direct exact substring match on full court display names
+  for (const s of validCustomerSites) {
+    const sName = getSiteDisplayName(s);
+    if (sName && sName.length >= 3 && lowerRaw.includes(sName.toLowerCase())) {
+      matchedById.set(s.id, s);
+    }
+  }
+
+  // 2. Range expansion: "Fairgrounds Leaside Court 1 through Court 4" or "Courts 1 to 6"
+  const rangeRx = /([a-z0-9\s\-_']+?)\s*\bcourts?\s*(\d{1,2})\s*(?:to|through|thru|-|–)\s*(?:courts?\s*)?(\d{1,2})/gi;
+  let rm;
+  while ((rm = rangeRx.exec(cleanedRaw)) !== null) {
+    const basePrefix = rm[1]
+      .replace(/\b(please|can|you|him|her|them|assign|add|set|these|those|subscribers?|subscriber|as|a|to|for|the|all)\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const startN = parseInt(rm[2], 10);
+    const endN = parseInt(rm[3], 10);
+    if (Number.isFinite(startN) && Number.isFinite(endN) && endN >= startN && (endN - startN) <= 30) {
+      for (let n = startN; n <= endN; n++) {
+        const hit =
+          findMatchingSite(validCustomerSites, `${basePrefix} Court ${n}`, null, lookupMaps) ||
+          findMatchingSite(validCustomerSites, `${basePrefix} ${n}`, null, lookupMaps);
+        if (hit) matchedById.set(hit.id, hit);
+      }
+    }
+  }
+
+  // 3. Space-separated or comma/and-separated Court N expansion:
+  //    e.g., "Fairgrounds Leaside Court 1 Court 2 Court 3 and Court 4" or "Fairgrounds 1, 2, 3, and 4"
+  const explicitNumbers = [...cleanedRaw.matchAll(/\bcourt\s*(\d{1,2})\b/gi)].map(m => parseInt(m[1], 10));
+  if (explicitNumbers.length >= 2) {
+    const beforeFirstCourt = cleanedRaw.split(/\bcourt\s*\d{1,2}\b/i)[0] || '';
+    const venueTokens = normalizeVenueStemTokens(beforeFirstCourt);
+
+    if (venueTokens.length > 0) {
+      for (const num of explicitNumbers) {
+        const numberedCandidates = validCustomerSites.filter(s => {
+          const disp = getSiteDisplayName(s);
+          const numEndRx = new RegExp(`(?:\\bcourt\\s*0*${num}|\\b0*${num})\\b$`, 'i');
+          if (!numEndRx.test(disp.trim())) return false;
+          const siteStems = normalizeVenueStemTokens(disp);
+          return venueTokens.every(vt => siteStems.some(st => st.includes(vt) || vt.includes(st)));
+        });
+        numberedCandidates.forEach(s => matchedById.set(s.id, s));
+      }
+    }
+  }
+
+  // 4. Plural Venue Expansion ("Fairground Leaside courts", "all Burlington courts"):
+  //    If user says "courts" (plural) or "all ... courts" without specific court numbers, match ALL courts sharing that venue stem!
+  const mentionsPluralCourts = /\bcourts\b|\ball\s+[a-z0-9\s]+?\bsites\b/i.test(cleanedRaw);
+  const hasExplicitCourtNumber = /\bcourt\s*\d{1,2}\b|\b\d{1,2}\s*(?:to|through|thru|-)\s*\d{1,2}\b/i.test(cleanedRaw);
+  if (mentionsPluralCourts && !hasExplicitCourtNumber) {
+    const venueStems = normalizeVenueStemTokens(cleanedRaw);
+    if (venueStems.length > 0) {
+      const venueMatches = validCustomerSites.filter(s => {
+        const disp = getSiteDisplayName(s);
+        const parentVenue = String(s.fields?.['Parent Venue / Complex'] || '');
+        const siteStems = normalizeVenueStemTokens(`${disp} ${parentVenue}`);
+        return venueStems.every(vt => siteStems.some(st => st === vt || st.includes(vt) || vt.includes(st)));
+      });
+      if (venueMatches.length > 0) {
+        venueMatches.forEach(s => matchedById.set(s.id, s));
+      }
+    }
+  }
+
+  // 5. Standard clause-by-clause fallback (only if still empty or single court specified)
+  if (matchedById.size === 0) {
+    const normalizedSplits = cleanedRaw.replace(/\s+(?=\bcourt\s*\d{1,2}\b)/gi, ', ');
+    const clauses = normalizedSplits
+      .split(/[\n,;]+|\band\b/i)
+      .map(c => c.replace(/\b(please|can|you|him|her|them|assign|add|set|these|those|subscribers?|subscriber|as|a|to|the|for|site|sites)\b/gi, ' ').replace(/\s+/g, ' ').trim())
+      .filter(c => c.length >= 2);
+
+    let carryPrefix = '';
+    for (const clause of clauses) {
+      const prefixCapture = clause.match(/^(.+?)\s*\bcourt\s*\d{1,2}$/i);
+      if (prefixCapture && prefixCapture[1].trim().length >= 3) {
+        carryPrefix = prefixCapture[1].trim();
+      }
+
+      let effectiveClause = clause;
+      if (/^(?:court\s*)?\d{1,2}$/i.test(clause) && carryPrefix) {
+        const idxDigits = clause.replace(/\D/g, '');
+        effectiveClause = `${carryPrefix} ${idxDigits}`;
+      }
+
+      const hit = findMatchingSite(validCustomerSites, effectiveClause, null, lookupMaps);
+      if (hit) matchedById.set(hit.id, hit);
+    }
+  }
+
+  return Array.from(matchedById.values());
+}
+
+function mergeSubscriberPhonesIntoSiteField(existingRawValue, newPhoneDigitsList = []) {
+  const existingStr = Array.isArray(existingRawValue)
+    ? existingRawValue.join(', ')
+    : String(existingRawValue || '');
+
+  const existingTokens = existingStr
+    .split(/[,;\n]+/)
+    .map(t => t.trim())
+    .filter(Boolean);
+
+  const seenNormalized = new Set();
+  const finalTokens = [];
+
+  for (const tok of existingTokens) {
+    const norm = normalizeContactCardPhoneDigits(tok);
+    const key = norm.length >= 10 ? norm.slice(-10) : tok;
+    if (!seenNormalized.has(key)) {
+      seenNormalized.add(key);
+      finalTokens.push(tok);
+    }
+  }
+
+  let addedCount = 0;
+  for (const newDigits of newPhoneDigitsList) {
+    const clean = normalizeContactCardPhoneDigits(newDigits);
+    if (!clean) continue;
+    const key = clean.length >= 10 ? clean.slice(-10) : clean;
+    if (!seenNormalized.has(key)) {
+      seenNormalized.add(key);
+      finalTokens.push(`+${clean}`);
+      addedCount++;
+    }
+  }
+
+  return { mergedValue: finalTokens.join(', '), addedCount };
+}
+
+function detectConversationalSubscriberAssignment(rawText = '', speakerPhone = '', allContacts = []) {
+  const s = String(rawText || '').trim();
+  if (!s || s.startsWith('/')) return null;
+
+  const hasExplicitSubWord = /\b(subscriber|subscribers|subscribe|joy\s*cannon)\b/i.test(s);
+  const assignPattern = s.match(/^(?:can\s+you\s+|could\s+you\s+|please\s+)?(?:assign|add|subscribe|link)\s+([a-z][a-z\s.'-]{1,35}?)\s+(?:as\s+(?:a\s+)?subscribers?\s+)?(?:to|on|for)\s+(.+)$/i);
+  const pronounPattern = hasExplicitSubWord
+    ? s.match(/\b(him|her|them|that\s+contact|this\s+contact)\b.*?\b(?:to|on|for)\s+(.+?)(?:\s+as\s+a?\s*subscribers?)?$/i)
+    : null;
+
+  if (!hasExplicitSubWord && !assignPattern) return null;
+  if (/\b(worker|installer|crew|ticket|daily\s+assignment|hours|payout|bill|invoice|estimate)\b/i.test(s)) return null;
+
+  const recentMem = recentAssignedSubscriberCards.get(speakerPhone);
+  const recentValid = (recentMem && (Date.now() - recentMem.updatedAtMs <= RECENT_SUBSCRIBER_MEMORY_TTL_MS))
+    ? recentMem.contacts
+    : [];
+
+  if (pronounPattern && recentValid.length > 0) {
+    return {
+      contacts: recentValid,
+      targetInstruction: s,
+      excludeNames: recentValid.map(c => c.fullName)
+    };
+  }
+
+  if (assignPattern) {
+    const personQuery = assignPattern[1]
+      .replace(/\b(please|as|a|subscriber|subscribers)\b/gi, '')
+      .trim();
+    const targetCourtsPhrase = assignPattern[2].trim();
+
+    if (/^(him|her|them)$/i.test(personQuery) && recentValid.length > 0) {
+      return {
+        contacts: recentValid,
+        targetInstruction: targetCourtsPhrase,
+        excludeNames: recentValid.map(c => c.fullName)
+      };
+    }
+
+    const pLower = personQuery.toLowerCase();
+    // 1. Check recent contact card memory first (e.g., "Luis" -> "Luis Fairgrounds (+13053046492)")
+    const memMatches = recentValid.filter(c => {
+      const fLower = String(c.fullName || '').toLowerCase();
+      return fLower === pLower || fLower.split(/\s+/).includes(pLower) || fLower.includes(pLower);
+    });
+    if (memMatches.length > 0) {
+      return {
+        contacts: memMatches,
+        targetInstruction: targetCourtsPhrase,
+        excludeNames: [personQuery, ...memMatches.map(c => c.fullName)]
+      };
+    }
+
+    // 2. Check Airtable Contacts cache (so existing contacts can always be assigned to new courts by name!)
+    const contactMatches = (Array.isArray(allContacts) ? allContacts : []).filter(c => {
+      const f = c.fields || {};
+      const full = String(f['Full Name'] || f['Name'] || f['First Name'] || '').trim();
+      if (!full) return false;
+      const fullLower = full.toLowerCase();
+      return fullLower === pLower || fullLower.split(/\s+/).includes(pLower) || (pLower.length >= 4 && fullLower.includes(pLower));
+    });
+
+    if (contactMatches.length === 1 || (contactMatches.length > 1 && hasExplicitSubWord)) {
+      const chosen = contactMatches[0];
+      const cf = chosen.fields || {};
+      const rawP = cf['WhatsApp Number'] || cf['Phone'] || cf['Mobile'] || cf['Phone E164'] || '';
+      const phoneE164 = normalizeContactCardPhoneDigits(rawP);
+      if (phoneE164) {
+        const fullName = String(cf['Full Name'] || cf['Name'] || personQuery).trim();
+        return {
+          contacts: [{
+            fullName,
+            rawPhone: String(rawP),
+            phoneE164,
+            email: String(cf['Email'] || '').trim(),
+            orgName: '',
+            existingContactId: chosen.id
+          }],
+          targetInstruction: targetCourtsPhrase,
+          excludeNames: [personQuery, fullName]
+        };
+      }
+    }
+  }
+
+  return null;
+}
+
+async function handleContactCardSubscriberFlow({
+  waMessage = null,
+  instructionText = '',
+  speakerPhone,
+  dispatchTarget,
+  callerIdentity,
+  allSites = [],
+  allContacts = [],
+  lookupMaps = null,
+  isAuthorized = false
+}) {
+  try {
+    const now = Date.now();
+    const incomingCards = waMessage ? extractInboundWhatsAppContactCards(waMessage) : [];
+
+    let staged = [];
+    const existingBatch = pendingContactCardBatches.get(speakerPhone);
+    if (existingBatch && (now - existingBatch.updatedAtMs <= CONTACT_CARD_BUFFER_TTL_MS)) {
+      staged = Array.isArray(existingBatch.contacts) ? [...existingBatch.contacts] : [];
+    } else if (existingBatch) {
+      pendingContactCardBatches.delete(speakerPhone);
+    }
+
+    if (incomingCards.length > 0) {
+      if (!isAuthorized) {
+        return await whatsapp.sendWhatsAppMessage(
+          CONFIG,
+          dispatchTarget,
+          `🔒 Assigning court subscribers via contact card requires Supervisor, Sales, or Executive Leadership access.`
+        );
+      }
+
+      for (const card of incomingCards) {
+        const dup = staged.some(
+          c => (c.phoneE164 && card.phoneE164 && c.phoneE164 === card.phoneE164) ||
+               c.fullName.toLowerCase() === card.fullName.toLowerCase()
+        );
+        if (!dup) staged.push(card);
+      }
+
+      pendingContactCardBatches.set(speakerPhone, {
+        contacts: staged,
+        updatedAtMs: now
+      });
+    }
+
+    const cleanInstr = String(instructionText || '').trim();
+    const hasSubscriberIntent = /\b(subscriber|subscribers|subscribe|assign|joy\s*cannon)\b/i.test(cleanInstr);
+
+    let excludeNames = staged.map(c => c.fullName);
+    let effectiveInstr = cleanInstr;
+
+    if (staged.length === 0 && cleanInstr && isAuthorized) {
+      const convMatch = detectConversationalSubscriberAssignment(cleanInstr, speakerPhone, allContacts);
+      if (convMatch && convMatch.contacts.length > 0) {
+        staged = convMatch.contacts;
+        effectiveInstr = convMatch.targetInstruction || cleanInstr;
+        excludeNames = convMatch.excludeNames || [];
+      }
+    }
+
+    if (staged.length === 0) {
+      return { handled: false };
+    }
+
+    if (!effectiveInstr) {
+      const preview = staged
+        .map(c => `• *${c.fullName}*${c.phoneE164 ? ` (+${c.phoneE164})` : ' _(no phone on card)_'}`)
+        .join('\n');
+      await whatsapp.sendWhatsAppMessage(
+        CONFIG,
+        dispatchTarget,
+        `📇 *Staged ${staged.length} Contact Card${staged.length === 1 ? '' : 's'}:*\n${preview}\n\n` +
+        `Send a quick voice note or text with the court(s) to assign (e.g., *"Assign ${staged[0].fullName} to Fairgrounds Leaside courts"* or *"Fairgrounds Leaside Court 1 through Court 4"*).`
+      );
+      return { handled: true, stagedOnly: true };
+    }
+
+    if (/^(cancel|clear|discard|stop)$/i.test(effectiveInstr)) {
+      pendingContactCardBatches.delete(speakerPhone);
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🗑️ Cleared staged contact card(s).`);
+      return { handled: true, cancelled: true };
+    }
+
+    const matchedSites = resolveMultipleSitesForSubscriberAssignment(allSites, effectiveInstr, lookupMaps, excludeNames);
+    if (matchedSites.length === 0) {
+      if (!hasSubscriberIntent && !incomingCards.length && !pendingContactCardBatches.has(speakerPhone)) {
+        return { handled: false };
+      }
+      await whatsapp.sendWhatsAppMessage(
+        CONFIG,
+        dispatchTarget,
+        `⚠️ Couldn't match any court in \`Sites\` from:\n*"${effectiveInstr.slice(0, 160)}"*\n\nReply with the exact court or venue name (e.g., *"Fairgrounds Leaside Court 1 to 4"*), or reply *cancel* to clear.`
+      );
+      return { handled: true, missingSite: true };
+    }
+
+    const validPhoneCards = staged.filter(c => Boolean(c.phoneE164));
+    if (validPhoneCards.length === 0) {
+      pendingContactCardBatches.delete(speakerPhone);
+      await whatsapp.sendWhatsAppMessage(
+        CONFIG,
+        dispatchTarget,
+        `⚠️ None of the contact card(s) contained a valid phone number.`
+      );
+      return { handled: true, ok: false };
+    }
+
+    const newPhones = validPhoneCards.map(c => c.phoneE164);
+    const updatedSiteNames = [];
+    const matchedSiteIds = matchedSites.map(s => s.id);
+
+    for (const targetSite of matchedSites) {
+      const sName = getSiteDisplayName(targetSite);
+      const existingSubscribed = targetSite.fields?.['Subscribed Phones'] || '';
+      const { mergedValue } = mergeSubscriberPhonesIntoSiteField(existingSubscribed, newPhones);
+      const prevNote = String(targetSite.fields?.['Last Note'] || '');
+      const stamp = `[SUBSCRIBER ASSIGNED] ${callerIdentity?.name || 'Executive'} added ${validPhoneCards.map(c => `${c.fullName} (+${c.phoneE164})`).join(', ')}`;
+
+      const siteWrite = await airtableWriteWithAutoDrop('Sites', {
+        'Subscribed Phones': mergedValue,
+        'Last Note': prevNote ? `${stamp}\n${prevNote.slice(0, 750)}` : stamp
+      }, targetSite.id);
+
+      if (siteWrite?.success) {
         if (targetSite.fields) targetSite.fields['Subscribed Phones'] = mergedValue;
         updatedSiteNames.push(sName);
       }
@@ -2219,7 +2214,6 @@ async function handleRemoteSiteCheckIn(rawSiteQuery, allSites, lookupMaps, worke
     return { handled: true, ok: false };
   }
 }
-
 async function healOverwrittenSiteName(rawCommand, allSites, dispatchTarget) {
   try {
     const primaryField = airtableSchemaCache.sitesPrimaryField || 'Site Name';
@@ -2484,7 +2478,215 @@ async function handleRoleScopedReportRequest(config, rawQuery, callerIdentity, i
 // ====================================================================
 
 function buildRecordLookupMaps(sites = [], workers = [], contacts = []) {
-  async function handleCourtSpecsQuery(config, rawQuestion, siteHint, boundSite, dispatchTarget) {
+  const sitesById = new Map();
+  sites.forEach(s => sitesById.set(s.id, getSiteDisplayName(s)));
+
+  const workersById = new Map();
+  workers.forEach(w => {
+    const f = w.fields || {};
+    workersById.set(w.id, String(f['Full Name'] || f['Worker Name'] || f['Name'] || w.id).trim());
+  });
+
+  const contactsById = new Map();
+  contacts.forEach(c => {
+    const f = c.fields || {};
+    const label = String(f['Full Name'] || f['Contact Name'] || f['Name'] || f['Company'] || f['Email'] || c.id).trim();
+    contactsById.set(c.id, label);
+  });
+
+  return { sitesById, workersById, contactsById };
+}
+
+function enrichRecordFields(record, lookupMaps) {
+  const f = record?.fields || {};
+  const excludedKeys = new Set([
+    'WhatsApp Group ID',
+    'Client Whatsapp Group ID',
+    'Client WhatsApp Group ID',
+    'Subscribed Phones',
+    'Maintenance Subscribers',
+    'Summary (Subscribed Phones)',
+    'Headline (Subscribed Phones)',
+    'Map Cache'
+  ]);
+  const enriched = { record_id: record.id };
+
+  for (const [key, val] of Object.entries(f)) {
+    if (excludedKeys.has(key) || val === null || val === undefined || val === '') continue;
+
+    if (Array.isArray(val)) {
+      const resolvedArr = val.map(item => {
+        if (typeof item === 'string' && item.startsWith('rec')) {
+          return lookupMaps?.contactsById?.get(item) ||
+                 lookupMaps?.workersById?.get(item) ||
+                 lookupMaps?.sitesById?.get(item) ||
+                 item;
+        }
+        return item;
+      });
+      enriched[key] = resolvedArr;
+    } else if (typeof val === 'string' && val.startsWith('rec')) {
+      enriched[key] = lookupMaps?.contactsById?.get(val) ||
+                      lookupMaps?.workersById?.get(val) ||
+                      lookupMaps?.sitesById?.get(val) ||
+                      val;
+    } else {
+      enriched[key] = val;
+    }
+  }
+  return enriched;
+}
+
+function levenshteinDistance(a, b) {
+  const s = String(a || '');
+  const t = String(b || '');
+  if (!s.length) return t.length;
+  if (!t.length) return s.length;
+  const dp = Array.from({ length: s.length + 1 }, () => new Array(t.length + 1).fill(0));
+  for (let i = 0; i <= s.length; i++) dp[i][0] = i;
+  for (let j = 0; j <= t.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= s.length; i++) {
+    for (let j = 1; j <= t.length; j++) {
+      const cost = s[i - 1] === t[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+    }
+  }
+  return dp[s.length][t.length];
+}
+
+function normalizePhoneticToken(word) {
+  return String(word || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+    .replace(/^w/, 'v')
+    .replace(/ei|ie|ey|y/g, 'i')
+    .replace(/ck/g, 'k')
+    .replace(/ph/g, 'f')
+    .replace(/([a-z])\1+/g, '$1');
+}
+
+function findMatchingSite(allSites, queryText, fallbackBoundSite = null, lookupMaps = null) {
+  if (!Array.isArray(allSites) || allSites.length === 0) return fallbackBoundSite || null;
+
+  const rawQuery = String(queryText || '').trim();
+  if (!rawQuery || /^(none|null|n\/a|unknown|unbound)$/i.test(rawQuery)) return fallbackBoundSite || null;
+
+  const qClean = rawQuery
+    .toLowerCase()
+    .replace(/['’]s\b/g, '')
+    .replace(/[?!.,]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const stopWords = new Set([
+    'what', 'which', 'where', 'when', 'who', 'how', 'does', 'do', 'did', 'is', 'are', 'was', 'were',
+    'can', 'could', 'would', 'should', 'have', 'has', 'had', 'the', 'a', 'an', 'for', 'to', 'of',
+    'in', 'on', 'at', 'with', 'about', 'me', 'my', 'i', 'get', 'give', 'show', 'tell', 'please',
+    'court', 'courts', 'site', 'sites', 'details', 'detail', 'config', 'configuration', 'specs',
+    'specifications', 'directions', 'direction', 'location', 'map', 'lights', 'light', 'turf',
+    'steel', 'color', 'colour', 'supplier', 'manufacturer', 'status', 'gate', 'address', 'info',
+    'aframe', 'aframes', 'frame', 'frames', 'crate', 'crates', 'picked', 'picking', 'up', 'back', 'factory',
+    'assign', 'subscriber', 'subscribers'
+  ]);
+
+  const queryTokens = qClean
+    .split(/\s+/)
+    .filter(w => w.length >= 2 && !stopWords.has(w));
+
+  let bestSite = null;
+  let bestScore = 0;
+
+  for (const site of allSites) {
+    if (isExecutiveOrOperationalSite(site) && !qClean.includes('factory')) continue;
+
+    const enriched = enrichRecordFields(site, lookupMaps);
+    const primaryDisplayName = getSiteDisplayName(site).toLowerCase();
+
+    const searchableChunks = [];
+    for (const [k, v] of Object.entries(enriched)) {
+      if (k === 'record_id' || k === 'Last Note') continue;
+      if (typeof v === 'string' && !v.startsWith('http') && !v.startsWith('rec')) {
+        searchableChunks.push(v);
+      } else if (Array.isArray(v)) {
+        v.forEach(item => {
+          if (typeof item === 'string' && !item.startsWith('http') && !item.startsWith('rec')) {
+            searchableChunks.push(item);
+          }
+        });
+      }
+    }
+
+    const fullBlobLower = searchableChunks.join(' ').toLowerCase();
+    let score = 0;
+
+    if (primaryDisplayName && primaryDisplayName === qClean) score += 130;
+    else if (primaryDisplayName && primaryDisplayName.length >= 3 && (qClean.includes(primaryDisplayName) || primaryDisplayName.includes(qClean))) score += 95;
+
+    for (const chunk of searchableChunks) {
+      const cLower = chunk.toLowerCase().trim();
+      if (cLower.length >= 4 && (qClean.includes(cLower) || cLower.includes(qClean))) {
+        score += 80;
+        break;
+      }
+    }
+
+    const siteWords = fullBlobLower
+      .replace(/['’]s\b/g, '')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter(w => w.length >= 1 && !stopWords.has(w));
+
+    for (const qTok of queryTokens) {
+      if (qTok.length < 2) continue;
+
+      if (siteWords.includes(qTok)) {
+        score += 50;
+        continue;
+      }
+
+      if (qTok.length >= 4 && siteWords.some(sw => sw.includes(qTok) || qTok.includes(sw))) {
+        score += 35;
+        continue;
+      }
+
+      if (qTok.length >= 4) {
+        const qPhon = normalizePhoneticToken(qTok);
+        for (const sw of siteWords) {
+          if (sw.length < 4) continue;
+          const swPhon = normalizePhoneticToken(sw);
+          if (qPhon === swPhon) {
+            score += 42;
+            break;
+          }
+          const dist = levenshteinDistance(qTok, sw);
+          if (dist === 1 || (qTok.length >= 6 && dist <= 2)) {
+            score += 30;
+            break;
+          }
+        }
+      }
+    }
+
+    const qCourtIdx = qClean.match(/\bcourt\s*(\d{1,2})\b/i) || qClean.match(/\b(\d{1,2})$/);
+    const sCourtIdx = primaryDisplayName.match(/\bcourt\s*(\d{1,2})\b/i) || primaryDisplayName.match(/\b(\d{1,2})$/);
+    if (qCourtIdx && sCourtIdx) {
+      if (qCourtIdx[1] === sCourtIdx[1]) score += 45;
+      else score -= 40;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestSite = site;
+    }
+  }
+
+  if (bestScore >= 30) {
+    return bestSite;
+  }
+
+  return fallbackBoundSite || null;
+}
+async function handleCourtSpecsQuery(config, rawQuestion, siteHint, boundSite, dispatchTarget) {
   let [allSites, workers, contacts] = await Promise.all([
     getCachedSites(),
     getCachedWorkers(),
@@ -3024,6 +3226,7 @@ async function broadcastAssignableTicket(config, options = {}) {
     const pillLabel = isSales ? 'Sales' : 'Supervisor';
     const dateLine = effectiveDate !== todayIso ? `\n📅 *Scheduled:* ${effectiveDate}` : '';
     const photoLine = photoUrl ? `\n📸 *Media:* ${photoUrl}` : '';
+
     const cardText =
       `${headerBadge}\n` +
       `━━━━━━━━━━━━━━━━━━━━\n` +
@@ -3072,7 +3275,6 @@ async function broadcastAssignableTicket(config, options = {}) {
 }
 
 CONFIG.broadcastAssignableTicket = (opts) => broadcastAssignableTicket(CONFIG, opts);
-
 async function handleBroadcastAssignmentAction(interactiveButtonId, worker, callerIdentity, speakerPhone, dispatchTarget, allSites, allWorkers) {
   const isDone = interactiveButtonId.startsWith('DONE_ASSIGN_');
   const assignmentId = interactiveButtonId.replace(/^(?:CLAIM_ASSIGN_|DONE_ASSIGN_)/, '').trim();
@@ -3555,6 +3757,7 @@ ${rawText ? `Raw Text:\n"${rawText}"` : 'Process attached audio dictation.'}`;
     if (!res || !res.ok) throw new Error(`Gemini Draft failed: ${res ? res.status : 'Network timeout'}`);
     const data = await res.json();
     const draftedText = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+
     const updatedSession = {
       ...(existingSession || {}),
       active: false,
@@ -3594,7 +3797,6 @@ ${rawText ? `Raw Text:\n"${rawText}"` : 'Process attached audio dictation.'}`;
     await whatsapp.sendWhatsAppMessage(config, dispatchTarget, `⚠️ Failed to draft response: ${e.message}`);
   }
 }
-
 // ====================================================================
 // 3C. MULTIMODAL TWO-WAY CLIENT JOY CANNON CONCIERGE (SUPERVISOR & SALES BROADCAST)
 // ====================================================================
@@ -4083,7 +4285,6 @@ function startMonthEndBookkeepingInventoryCron() {
     }
   }, 6 * 60 * 60 * 1000);
 }
-
 async function dispatchExecutiveNewsletter() {
   console.log('[Newsletter Engine] Compiling Friday Executive Briefing (Executive Leadership Pill)...');
   const [sites, assignments, workers] = await Promise.all([
@@ -4091,6 +4292,7 @@ async function dispatchExecutiveNewsletter() {
     getCachedOpenAssignments(true),
     getCachedWorkers(true)
   ]);
+
   const customerSites = sites.filter(s => !isExecutiveOrOperationalSite(s));
   const activeBuilds = customerSites.filter(s => s.fields['Workflow Mode'] === 'INSTALLATION').length;
   const nominalMaintenance = customerSites.filter(s => s.fields['Workflow Mode'] === 'MAINTENANCE' && s.fields['Site Status'] !== 'WINTERIZED_CLOSED').length;
@@ -4636,6 +4838,7 @@ async function handleMetaTemplateDiagnosticOrTest(config, rawCommand, activeSite
         `_Run \`/joy-test +1XXXXXXXXXX\` to test firing \`${config.meta.clientTemplateName}\` directly._`
       );
     }
+
     const argPhoneRaw = trimmed.replace(/^\/joy-test\s*/i, '').trim();
     const targetDigits = whatsapp.normalizeE164Phone(argPhoneRaw || dispatchTarget);
     if (!targetDigits || targetDigits.length < 10) {
@@ -4763,7 +4966,6 @@ async function handleAmbientMentionRouting(config, rawText, callerIdentity, spea
 
 // V6.3.5 Lane 3: Proactive 14-Day & 3-Day Scheduled Maintenance Best-Practice Reminders (Skips Sales Leads)
 const sentProactiveMaintReminderKeys = new Set();
-
 async function checkAndDispatchScheduledMaintenanceReminders(config, forcePreviewTarget = null) {
   try {
     const [openAssignments, allSites, allWorkers] = await Promise.all([
@@ -5168,7 +5370,7 @@ async function handleReturnablesPickupFlow(triage, rawText, allSites, activeBoun
     return await dM(dispatchTarget, `⚠️ Returnables update error: ${err.message}`);
   }
 }
-  async function dispatchExecutiveClientReply(session, rawText, audioBuffer, mimeType, speakerPhone, dispatchTarget) {
+async function dispatchExecutiveClientReply(session, rawText, audioBuffer, mimeType, speakerPhone, dispatchTarget) {
   try {
     let finalReplyText = String(rawText || '').trim();
 
@@ -6666,71 +6868,6 @@ app.post('/webhook', async (req, res) => {
                 mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(rawLoc)}`;
                 satUrl = `_Satellite view unavailable for text addresses._`;
                 locDisp = `📍 *Address:* ${rawLoc}`;
-                // V6.3.5 Zero-UI Retroactive QBO Bill HST Amender (/amend-hst WK-1204-OLI or /amend-hst 14878 or "Add missing HST to Oli's bill")
-      if (
-        !interactiveButtonId &&
-        (
-          /^\/(?:amend-hst|fix-hst|add-hst)\b/i.test(lTxt) ||
-          (/\b(?:add|amend|fix|include)\b.*\bhst\b/i.test(lTxt) && /\b(bill|voucher|invoice|oli|jorly)\b/i.test(lTxt))
-        )
-      ) {
-        if (!hasPayrollAccess) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🔒 Amending QBO Supplier Bills requires the *Payroll* role pill.`);
-        }
-        let targetRef = txt;
-        if (!txt.startsWith('/')) {
-          const docMatch = txt.match(/\b(WK-[A-Z0-9-]+|\d{4,8}|oli|jorly)\b/i);
-          targetRef = docMatch ? docMatch[1] : txt;
-        }
-        if (finance && typeof finance.amendSubcontractorBillHst === 'function') {
-          return await finance.amendSubcontractorBillHst(
-            CONFIG,
-            targetRef,
-            dispatchTarget,
-            (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m)
-          );
-        }
-      }
-
-      // V6.3.5 Live WABA Template Inspector & One-Shot Cold Joy Cannon Tester (/templates & /joy-test)
-      if (!interactiveButtonId && (lTxt === '/templates' || lTxt === '/joy-test' || lTxt.startsWith('/joy-test '))) {
-        if (!canAssignSubscribers) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🔒 Template diagnostics require Executive Leadership, Supervisor, or Sales access.`);
-        }
-        return await handleMetaTemplateDiagnosticOrTest(CONFIG, txt, site, dispatchTarget);
-      }
-
-      // V6.3.5 Monthly RAG Health Pulse (/pulse or "Monthly health") & Proactive Maintenance Radar (/reminders)
-      if (!interactiveButtonId && (lTxt === '/pulse' || /\bmonthly\s+(?:health|pulse|rag)\b/i.test(lTxt))) {
-        if (!isMasterAdmin && !userRoles.some(r => r.includes('executive'))) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🔒 Monthly Health Pulse requires Executive Leadership.`);
-        }
-        const pulseCard = await buildMonthlyRagHealthPulse(CONFIG);
-        return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, pulseCard);
-      }
-
-      if (!interactiveButtonId && (lTxt === '/reminders' || lTxt === '/maint-reminders')) {
-        if (!canAssignSubscribers) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🔒 Restricted to Supervisor or Executive Leadership.`);
-        }
-        await checkAndDispatchScheduledMaintenanceReminders(CONFIG, dispatchTarget);
-        return;
-      }
-
-      // V6.3.5 Ambient @Worker & @team<site> Mention Routing
-      if (!interactiveButtonId && txt.includes('@')) {
-        const mentionOutcome = await handleAmbientMentionRouting(
-          CONFIG,
-          txt,
-          callerIdentity,
-          speakerPhone,
-          dispatchTarget,
-          allWorkers,
-          allSites,
-          lookupMaps
-        );
-        if (mentionOutcome?.handled) return;
-      }
               }
             }
 
