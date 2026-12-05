@@ -1076,33 +1076,32 @@ async function translateTextToEnglish(text) {
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       generationConfig: { temperature: 0.0 }
     }, true);
-    lastRes = res;
-      const status = res ? res.status : 'NET';
-      if (target.label === 'gemini-2.5-pro' && (status === 503 || status === 429 || status === 500 || status === 504)) {
-        serverProCircuitOpenUntil = Date.now() + PRO_CIRCUIT_COOLDOWN_MS;
-        console.warn(`[Server Circuit Breaker] ⚡ Tripped gemini-2.5-pro cooldown for 10m (HTTP ${status}). Failing over to gemini-2.5-flash.`);
-      } else {
-        console.warn(`[Server Gemini Cascade] ${target.label} returned HTTP ${status}. Failing over...`);
-      }
-    } catch (err) {
-      if (target.label === 'gemini-2.5-pro') {
-        serverProCircuitOpenUntil = Date.now() + PRO_CIRCUIT_COOLDOWN_MS;
-        console.warn(`[Server Circuit Breaker] ⚡ Tripped gemini-2.5-pro cooldown for 10m (${err.message}). Failing over to gemini-2.5-flash.`);
-      } else {
-        console.warn(`[Server Gemini Cascade] ${target.label} exception (${err.message}).`);
-      }
+
+    if (res && res.ok) {
+      const data = await res.json();
+      const translated = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+      if (translated) return translated;
     }
+  } catch (err) {
+    console.warn('[Multilingual Translator] Falling back to original text:', err.message);
   }
-  return lastRes;
+  return raw;
 }
 
-let airtableQueueTail = Promise.resolve();
-let lastAirtableRequestTime = 0;
-const AIRTABLE_MIN_SPACING_MS = 260;
+function formatAirtableMediaValue(rawMedia, fieldType) {
+  const urls = Array.isArray(rawMedia)
+    ? rawMedia.map(u => String(u).trim()).filter(u => u.startsWith('http'))
+    : String(rawMedia || '').split(/\s+/).map(u => u.trim()).filter(u => u.startsWith('http'));
 
-function scheduleAirtableRequest(fn) {
-  const run = async () => {
-    const elapsed = Date.now() - lastAirtableRequestTime;
+  if (urls.length === 0) return null;
+  if (fieldType === 'multipleAttachments') {
+    return urls.map(u => ({ url: u }));
+  }
+  if (fieldType === 'url') {
+    return urls[0];
+  }
+  return urls.join('\n');
+}
     if (elapsed < AIRTABLE_MIN_SPACING_MS) {
       await new Promise(r => setTimeout(r, AIRTABLE_MIN_SPACING_MS - elapsed));
     }
