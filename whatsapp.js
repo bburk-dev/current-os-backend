@@ -3,11 +3,11 @@
  *                   ASYNC 131047 AUTO-REPLAY & PHASE 1 SUPPLIER PIPELINE
  * Module: whatsapp.js (CHUNK 1 OF 3)
  * Purpose: Webhooks, 3.5s Burst Debouncing, Flash-First NLP Intent Routing,
- *          Supabase-Backed 24-Hour Customer Service Window State (`whatsapp_window_state`),
- *          Template-First Outbound Routing (`court_status_update`, `maintenance_reminder`,
- *          `titan_ops_alert`), Async Webhook Error 131047 Self-Healing Replay Queue,
- *          Node.js v26 Native HTTPS Binary Vault Transport (`Content-Length` deterministic),
- *          Phase 1 Supply Chain Vision & Audio Gate (`Shop -> JFab Paint -> Site`),
+ *          Supabase-Backed 24-Hour Customer Service Window State (whatsapp_window_state),
+ *          Template-First Outbound Routing (court_status_update, maintenance_reminder,
+ *          titan_ops_alert), Async Webhook Error 131047 Self-Healing Replay Queue,
+ *          Node.js v26 Native HTTPS Binary Vault Transport (Content-Length deterministic),
+ *          Phase 1 Supply Chain Vision & Audio Gate (Shop -> JFab Paint -> Site),
  *          Autonomous Spontaneous Maintenance Lifecycle, Voice-Aware Multi-Court Selection,
  *          Zero-UI Receipt Auto-Routing, Durable 3-Day Crew Pin Ledger,
  *          Adaptive 10-Min Pro->Flash Circuit Breaker, Indoor Weather Guard,
@@ -21,11 +21,23 @@ const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
 
+const ISO_DATE_RX = new RegExp('^\\d{4}-\\d{2}-\\d{2}\\x24');
+const TRAILING_SLASH_RX = new RegExp('/+\\x24');
+const JSON_FENCE_START_RX = new RegExp('^```json\\s*', 'i');
+const JSON_FENCE_END_RX = new RegExp('```\\s*\\x24', 'i');
+
+function stripJsonCodeFences(raw) {
+  return String(raw || '')
+    .replace(JSON_FENCE_START_RX, '')
+    .replace(JSON_FENCE_END_RX, '')
+    .trim();
+}
+
 // ====================================================================
 // 0. GLOBAL UTILITIES (BACKOFF, NATIVE HTTPS BUFFER, PRO/FLASH & E.164)
 // ====================================================================
 
-const PRO_CIRCUIT_COOLDOWN_MS = 10 * 60 * 1000; // 10-minute bypass on Pro 503/timeout brownouts
+const PRO_CIRCUIT_COOLDOWN_MS = 10 * 60 * 1000;
 let proCircuitOpenUntil = 0;
 
 function isProCircuitOpen() {
@@ -34,7 +46,7 @@ function isProCircuitOpen() {
 
 function tripProCircuit(reason) {
   proCircuitOpenUntil = Date.now() + PRO_CIRCUIT_COOLDOWN_MS;
-  console.warn(`[Gemini Circuit Breaker] ⚡ Tripped gemini-2.5-pro cooldown for 10m (${reason}). Routing directly to gemini-2.5-flash.`);
+  console.warn('[Gemini Circuit Breaker] Tripped gemini-2.5-pro cooldown for 10m (' + reason + '). Routing directly to gemini-2.5-flash.');
 }
 
 async function fetchWithExponentialBackoff(url, options = {}, retries = 2, timeoutMs = 45000) {
@@ -52,16 +64,17 @@ async function fetchWithExponentialBackoff(url, options = {}, retries = 2, timeo
       }
 
       if (attempt === retries) return res;
-      throw new Error(`HTTP ${res.status}`); } catch (err) { clearTimeout(timer); if (attempt === retries) throw err; const delay = 1000 * Math.pow(2, attempt); console.warn(`[Network Retry] Attempt ${attempt + 1} failed for ${safeUrl} (${err.message}). Retrying in ${delay}ms...`);
+      throw new Error('HTTP ' + res.status);
+    } catch (err) {
+      clearTimeout(timer);
+      if (attempt === retries) throw err;
+      const delay = 1000 * Math.pow(2, attempt);
+      console.warn('[Network Retry] Attempt ' + (attempt + 1) + ' failed for ' + safeUrl + ' (' + err.message + '). Retrying in ' + delay + 'ms...');
       await new Promise(r => setTimeout(r, delay));
     }
   }
 }
 
-/**
- * Deterministic Node.js v26 core HTTPS binary uploader.
- * Bypasses Undici fetch chunked Transfer-Encoding rejections by setting explicit Content-Length.
- */
 function postRawHttpsBuffer(targetUrl, headersObj = {}, bodyBuffer, timeoutMs = 35000) {
   return new Promise((resolve, reject) => {
     try {
@@ -80,7 +93,7 @@ function postRawHttpsBuffer(targetUrl, headersObj = {}, bodyBuffer, timeoutMs = 
           protocol: parsed.protocol,
           hostname: parsed.hostname,
           port: parsed.port || 443,
-          path: `${parsed.pathname}${parsed.search}`,
+          path: parsed.pathname + parsed.search,
           method: 'POST',
           headers: reqHeaders
         },
@@ -99,16 +112,98 @@ function postRawHttpsBuffer(targetUrl, headersObj = {}, bodyBuffer, timeoutMs = 
       );
 
       req.setTimeout(timeoutMs, () => {
-        req.destroy(new Error(`HTTPS upload timeout after ${timeoutMs}ms`)); }); req.on('error', (err) => reject(err)); req.write(payloadBuf); req.end(); } catch (err) { reject(err); } }); }  function buildGeminiCandidateUrls(config, retries, timeoutMs, preferFlash = false) { const apiKey = String(config?.gemini?.apiKey \vert{}\vert{} process.env.GEMINI_API_KEY \vert{}\vert{} '').trim(); const baseEndpoint = String(config?.gemini?.endpoint \vert{}\vert{} 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent').trim(); const proEndpoint = baseEndpoint; const flashEndpoint = baseEndpoint.includes('gemini-2.5-pro') ? baseEndpoint.replace('gemini-2.5-pro', 'gemini-2.5-flash') : baseEndpoint.replace(/gemini-[^:]+/, 'gemini-2.5-flash');  const proCandidate = { label: 'gemini-2.5-pro', url: `${proEndpoint}?key=${apiKey}`, retries: 0, timeoutMs: Math.min(timeoutMs, 18000) }; const flashCandidate = { label: 'gemini-2.5-flash', url: `${flashEndpoint}?key=${apiKey}`, retries: Math.max(1, retries), timeoutMs };  const candidates = [];  if (preferFlash) { candidates.push(flashCandidate); if (!isProCircuitOpen()) candidates.push(proCandidate); return candidates; }  if (!isProCircuitOpen()) { candidates.push(proCandidate); } candidates.push(flashCandidate); return candidates; }  async function callGeminiFastJson(config, payload, retries = 2, timeoutMs = 45000, preferFlash = true) { const cleanPayload = { ...payload, generationConfig: { ...(payload.generationConfig \vert{}\vert{} {}), temperature: 0.0, responseMimeType: 'application/json' } }; delete cleanPayload.generationConfig.thinkingConfig;  const bodyStr = JSON.stringify(cleanPayload); const candidates = buildGeminiCandidateUrls(config, retries, timeoutMs, preferFlash);  let lastRes = null; let lastErr = null;  for (const candidate of candidates) { try { const res = await fetchWithExponentialBackoff(candidate.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: bodyStr }, candidate.retries, candidate.timeoutMs);  if (res && res.ok) { if (candidate.label === 'gemini-2.5-pro' && proCircuitOpenUntil !== 0) { proCircuitOpenUntil = 0; } return res; }  lastRes = res; const status = res ? res.status : 'NET'; if (candidate.label === 'gemini-2.5-pro' && (status === 503 \vert{}\vert{} status === 429 \vert{}\vert{} status === 500 \vert{}\vert{} status === 504)) { tripProCircuit(`HTTP ${status}`);
+        req.destroy(new Error('HTTPS upload timeout after ' + timeoutMs + 'ms'));
+      });
+      req.on('error', (err) => reject(err));
+      req.write(payloadBuf);
+      req.end();
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+function buildGeminiCandidateUrls(config, retries, timeoutMs, preferFlash = false) {
+  const apiKey = String(config?.gemini?.apiKey || process.env.GEMINI_API_KEY || '').trim();
+  const baseEndpoint = String(config?.gemini?.endpoint || 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent').trim();
+  const proEndpoint = baseEndpoint;
+  const flashEndpoint = baseEndpoint.includes('gemini-2.5-pro')
+    ? baseEndpoint.replace('gemini-2.5-pro', 'gemini-2.5-flash')
+    : baseEndpoint.replace(/gemini-[^:]+/, 'gemini-2.5-flash');
+
+  const proCandidate = {
+    label: 'gemini-2.5-pro',
+    url: proEndpoint + '?key=' + apiKey,
+    retries: 0,
+    timeoutMs: Math.min(timeoutMs, 18000)
+  };
+  const flashCandidate = {
+    label: 'gemini-2.5-flash',
+    url: flashEndpoint + '?key=' + apiKey,
+    retries: Math.max(1, retries),
+    timeoutMs
+  };
+
+  const candidates = [];
+
+  if (preferFlash) {
+    candidates.push(flashCandidate);
+    if (!isProCircuitOpen()) candidates.push(proCandidate);
+    return candidates;
+  }
+
+  if (!isProCircuitOpen()) {
+    candidates.push(proCandidate);
+  }
+  candidates.push(flashCandidate);
+  return candidates;
+}
+
+async function callGeminiFastJson(config, payload, retries = 2, timeoutMs = 45000, preferFlash = true) {
+  const cleanPayload = {
+    ...payload,
+    generationConfig: {
+      ...(payload.generationConfig || {}),
+      temperature: 0.0,
+      responseMimeType: 'application/json'
+    }
+  };
+  delete cleanPayload.generationConfig.thinkingConfig;
+
+  const bodyStr = JSON.stringify(cleanPayload);
+  const candidates = buildGeminiCandidateUrls(config, retries, timeoutMs, preferFlash);
+
+  let lastRes = null;
+  let lastErr = null;
+
+  for (const candidate of candidates) {
+    try {
+      const res = await fetchWithExponentialBackoff(candidate.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: bodyStr
+      }, candidate.retries, candidate.timeoutMs);
+
+      if (res && res.ok) {
+        if (candidate.label === 'gemini-2.5-pro' && proCircuitOpenUntil !== 0) {
+          proCircuitOpenUntil = 0;
+        }
+        return res;
+      }
+
+      lastRes = res;
+      const status = res ? res.status : 'NET';
+      if (candidate.label === 'gemini-2.5-pro' && (status === 503 || status === 429 || status === 500 || status === 504)) {
+        tripProCircuit('HTTP ' + status);
       } else {
-        console.warn(`[Gemini FastJSON] ${candidate.label} returned HTTP${status}. Cascading to next model...`);
+        console.warn('[Gemini FastJSON] ' + candidate.label + ' returned HTTP ' + status + '. Cascading to next model...');
       }
     } catch (err) {
       lastErr = err;
       if (candidate.label === 'gemini-2.5-pro') {
         tripProCircuit(err.message || 'Timeout');
       } else {
-        console.warn(`[Gemini FastJSON] ${candidate.label} exception (${err.message}).`);
+        console.warn('[Gemini FastJSON] ' + candidate.label + ' exception (' + err.message + ').');
       }
     }
   }
@@ -116,6 +211,8 @@ function postRawHttpsBuffer(targetUrl, headersObj = {}, bodyBuffer, timeoutMs = 
   if (lastRes) return lastRes;
   throw lastErr || new Error('All Gemini endpoints unavailable');
 }
+
+const INTL_TRUNK_ZERO_RX = new RegExp('^(44|33|49|31|32|41|43|46|48|351|353|358)0(\\d{7,11})\\x24');
 
 function normalizeE164Phone(raw) {
   try {
@@ -133,7 +230,7 @@ function normalizeE164Phone(raw) {
       digits = digits.slice(2);
     }
 
-    digits = digits.replace(/^(44|33|49|31|32|41|43|46|48|351|353|358)0(\d{7,11})$/, '$1$2');
+    digits = digits.replace(INTL_TRUNK_ZERO_RX, (_, p1, p2) => p1 + p2);
 
     if (!hasExplicitPlus && !hasDoubleZeroPrefix && digits.length === 10) {
       digits = '1' + digits;
@@ -154,16 +251,15 @@ const DEBOUNCE_DELAY_MS = 3500;
 const lastDroppedCoordinates = new Map();
 const userActiveSiteMap = new Map();
 const dailyEasterEggTracker = new Map();
-const resolvedTemplateShapeCache = new Map(); // Key: templateName -> { language, includeImageHeader, textHeaderParamCount, paramCount }
-const siteCumulativeGatesMap = new Map(); // Key: siteId -> Set<canonicalGateInt>
+const resolvedTemplateShapeCache = new Map();
+const siteCumulativeGatesMap = new Map();
 
-// V6.4.0 Persistent 24-Hour Customer Service Window Tracking & Async 131047 Replay Buffer
-const lastInboundByPhone = new Map(); // Key: cleanE164Digits -> epoch ms
-const SAFE_24H_WINDOW_MS = 23 * 60 * 60 * 1000; // 23-hour conservative guard against clock skew
+const lastInboundByPhone = new Map();
+const SAFE_24H_WINDOW_MS = 23 * 60 * 60 * 1000;
 let windowStateHydrated = false;
 
-const recentOutboundByWamid = new Map(); // Key: wamid -> { to, title, details, allowReplay, createdAtMs, replayed }
-const RECENT_OUTBOUND_TTL_MS = 10 * 60 * 1000; // 10 minutes covers delayed Meta async status webhooks
+const recentOutboundByWamid = new Map();
+const RECENT_OUTBOUND_TTL_MS = 10 * 60 * 1000;
 
 function pruneRecentOutboundWamids() {
   const now = Date.now();
@@ -194,14 +290,34 @@ async function hydrateWindowStatesFromSupabase(config, force = false) {
   const tableName = config.supabase.tableWindowState || 'whatsapp_window_state';
   try {
     const cutoffIso = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
-    const url = `${config.supabase.url}/rest/v1/${tableName}?last_inbound_at=gte.${encodeURIComponent(cutoffIso)}&select=phone_e164,last_inbound_at&limit=500`; const res = await fetchWithExponentialBackoff(url, { headers: { 'apikey': config.supabase.serviceRoleKey, 'Authorization': `Bearer ${config.supabase.serviceRoleKey}`,
+    const url = config.supabase.url + '/rest/v1/' + tableName + '?last_inbound_at=gte.' + encodeURIComponent(cutoffIso) + '&select=phone_e164,last_inbound_at&limit=500';
+    const res = await fetchWithExponentialBackoff(url, {
+      headers: {
+        'apikey': config.supabase.serviceRoleKey,
+        'Authorization': 'Bearer ' + config.supabase.serviceRoleKey,
         'Accept': 'application/json'
       }
     }, 1, 10000);
 
     if (!res || !res.ok) {
       const errTxt = res ? await res.text().catch(() => '') : 'Network error';
-      console.warn(`[24h Window Hydrate] Supabase HTTP ${res ? res.status : 'NET'} on ${tableName}: ${errTxt.slice(0, 140)}`); return lastInboundByPhone.size; }  const rows = await res.json(); if (Array.isArray(rows)) { for (const row of rows) { const clean = normalizeE164Phone(row?.phone_e164); const ts = row?.last_inbound_at ? new Date(row.last_inbound_at).getTime() : NaN; if (clean && Number.isFinite(ts)) { const existing = lastInboundByPhone.get(clean) \vert{}\vert{} 0; if (ts > existing) lastInboundByPhone.set(clean, ts); } } } windowStateHydrated = true; console.log(`[24h Window Hydrate] ✅ Hydrated ${lastInboundByPhone.size} active WhatsApp window state(s) from Supabase.`);
+      console.warn('[24h Window Hydrate] Supabase HTTP ' + (res ? res.status : 'NET') + ' on ' + tableName + ': ' + errTxt.slice(0, 140));
+      return lastInboundByPhone.size;
+    }
+
+    const rows = await res.json();
+    if (Array.isArray(rows)) {
+      for (const row of rows) {
+        const clean = normalizeE164Phone(row?.phone_e164);
+        const ts = row?.last_inbound_at ? new Date(row.last_inbound_at).getTime() : NaN;
+        if (clean && Number.isFinite(ts)) {
+          const existing = lastInboundByPhone.get(clean) || 0;
+          if (ts > existing) lastInboundByPhone.set(clean, ts);
+        }
+      }
+    }
+    windowStateHydrated = true;
+    console.log('[24h Window Hydrate] Hydrated ' + lastInboundByPhone.size + ' active WhatsApp window state(s) from Supabase.');
     return lastInboundByPhone.size;
   } catch (err) {
     console.warn('[24h Window Hydrate] Warning:', err.message);
@@ -227,7 +343,11 @@ async function recordInboundWindowOpen(config, rawPhone, inboundTimestampMs = Da
   const isoTs = new Date(safeMs).toISOString();
 
   try {
-    const res = await fetch(`${config.supabase.url}/rest/v1/${tableName}?on_conflict=phone_e164`, { method: 'POST', headers: { 'apikey': config.supabase.serviceRoleKey, 'Authorization': `Bearer ${config.supabase.serviceRoleKey}`,
+    const res = await fetch(config.supabase.url + '/rest/v1/' + tableName + '?on_conflict=phone_e164', {
+      method: 'POST',
+      headers: {
+        'apikey': config.supabase.serviceRoleKey,
+        'Authorization': 'Bearer ' + config.supabase.serviceRoleKey,
         'Content-Type': 'application/json',
         'Prefer': 'resolution=merge-duplicates,return=minimal'
       },
@@ -239,7 +359,72 @@ async function recordInboundWindowOpen(config, rawPhone, inboundTimestampMs = Da
     });
     if (!res.ok) {
       const txt = await res.text().catch(() => '');
-      console.warn(`[24h Window Persist] HTTP ${res.status} on${tableName}: ${txt.slice(0, 120)}`); return false; } return true; } catch (err) { console.warn('[24h Window Persist] Exception:', err.message); return false; } }  function getLastInboundTimestampMs(rawPhone) { const cleanDigits = normalizeE164Phone(rawPhone); if (!cleanDigits) return 0; const direct = lastInboundByPhone.get(cleanDigits) \vert{}\vert{} 0; if (direct > 0) return direct; if (cleanDigits.length === 11 && cleanDigits.startsWith('1')) { return lastInboundByPhone.get(cleanDigits.slice(1)) \vert{}\vert{} 0; } return 0; }  function isWithin24hWindow(rawPhone, windowDurationMs = SAFE_24H_WINDOW_MS) { const lastTs = getLastInboundTimestampMs(rawPhone); if (!lastTs) return false; const ageMs = Date.now() - lastTs; return ageMs >= -60000 && ageMs < windowDurationMs; }  // V6.4.0 Live Meta WABA Template Introspection Cache (15-minute TTL + Auto WABA ID Discovery) const wabaTemplateSchemaCache = { discoveredWabaId: '', fetchedAtMs: 0, templates: [] // [{ name, language, status, category, hasImageHeader, hasTextHeader, textHeaderParamCount, bodyParamCount, namedParams }] }; const WABA_TEMPLATE_CACHE_TTL_MS = 15 * 60 * 1000;  // Crew Payout, Durable Binding & Maintenance Span Trackers const siteWorkerPinDaysMap = new Map(); // Key: siteId -> Map<workerId, Set<YYYY-MM-DD>> const workerMaintenanceArrivalMap = new Map(); // Key: `${workerId}_${siteId}` -> epoch ms const workerWeeklyMaintHoursMap = new Map(); // Key: `${workerId}_${isoWeekKey}` -> cumulative float hours  function getIsoWeekKey(dateObj = new Date()) { const d = new Date(Date.UTC(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate())); const dayNum = d.getUTCDay() \vert{}\vert{} 7; d.setUTCDate(d.getUTCDate() + 4 - dayNum); const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1)); const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7); return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`; }  async function persistWorkerBindingToSupabase(config, phone, siteId, workerId = null, pinDaysArr = []) { const cleanDigits = normalizeE164Phone(phone); if (cleanDigits && siteId) { userActiveSiteMap.set(cleanDigits, siteId); if (cleanDigits.length === 11 && cleanDigits.startsWith('1')) { userActiveSiteMap.set(cleanDigits.slice(1), siteId); } }  if (!config?.supabase?.url \vert{}\vert{} !config?.supabase?.serviceRoleKey \vert{}\vert{} !cleanDigits \vert{}\vert{} !siteId) return false;  const bindingTable = config.supabase.tableWorkerBindings \vert{}\vert{} 'worker_site_bindings'; try { const res = await fetch(`${config.supabase.url}/rest/v1/${bindingTable}?on_conflict=phone_e164`, { method: 'POST', headers: { 'apikey': config.supabase.serviceRoleKey, 'Authorization': `Bearer ${config.supabase.serviceRoleKey}`,
+      console.warn('[24h Window Persist] HTTP ' + res.status + ' on ' + tableName + ': ' + txt.slice(0, 120));
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn('[24h Window Persist] Exception:', err.message);
+    return false;
+  }
+}
+
+function getLastInboundTimestampMs(rawPhone) {
+  const cleanDigits = normalizeE164Phone(rawPhone);
+  if (!cleanDigits) return 0;
+  const direct = lastInboundByPhone.get(cleanDigits) || 0;
+  if (direct > 0) return direct;
+  if (cleanDigits.length === 11 && cleanDigits.startsWith('1')) {
+    return lastInboundByPhone.get(cleanDigits.slice(1)) || 0;
+  }
+  return 0;
+}
+
+function isWithin24hWindow(rawPhone, windowDurationMs = SAFE_24H_WINDOW_MS) {
+  const lastTs = getLastInboundTimestampMs(rawPhone);
+  if (!lastTs) return false;
+  const ageMs = Date.now() - lastTs;
+  return ageMs >= -60000 && ageMs < windowDurationMs;
+}
+
+const wabaTemplateSchemaCache = {
+  discoveredWabaId: '',
+  fetchedAtMs: 0,
+  templates: []
+};
+const WABA_TEMPLATE_CACHE_TTL_MS = 15 * 60 * 1000;
+
+const siteWorkerPinDaysMap = new Map();
+const workerMaintenanceArrivalMap = new Map();
+const workerWeeklyMaintHoursMap = new Map();
+
+function getIsoWeekKey(dateObj = new Date()) {
+  const d = new Date(Date.UTC(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+  return String(d.getUTCFullYear()) + '-W' + String(weekNo).padStart(2, '0');
+}
+
+async function persistWorkerBindingToSupabase(config, phone, siteId, workerId = null, pinDaysArr = []) {
+  const cleanDigits = normalizeE164Phone(phone);
+  if (cleanDigits && siteId) {
+    userActiveSiteMap.set(cleanDigits, siteId);
+    if (cleanDigits.length === 11 && cleanDigits.startsWith('1')) {
+      userActiveSiteMap.set(cleanDigits.slice(1), siteId);
+    }
+  }
+
+  if (!config?.supabase?.url || !config?.supabase?.serviceRoleKey || !cleanDigits || !siteId) return false;
+
+  const bindingTable = config.supabase.tableWorkerBindings || 'worker_site_bindings';
+  try {
+    const res = await fetch(config.supabase.url + '/rest/v1/' + bindingTable + '?on_conflict=phone_e164', {
+      method: 'POST',
+      headers: {
+        'apikey': config.supabase.serviceRoleKey,
+        'Authorization': 'Bearer ' + config.supabase.serviceRoleKey,
         'Content-Type': 'application/json',
         'Prefer': 'resolution=merge-duplicates,return=minimal'
       },
@@ -253,8 +438,37 @@ async function recordInboundWindowOpen(config, rawPhone, inboundTimestampMs = Da
     });
     if (!res.ok) {
       const txt = await res.text().catch(() => '');
-      console.warn(`[Durable Binding] Supabase upsert HTTP ${res.status} on${bindingTable}: ${txt.slice(0, 120)}`); return false; } return true; } catch (err) { console.warn('[Durable Binding] Supabase write exception:', err.message); return false; } }  async function recoverDurableWorkerBinding(config, phone) { const cleanDigits = normalizeE164Phone(phone); if (!cleanDigits) return null;  if (userActiveSiteMap.has(cleanDigits)) return userActiveSiteMap.get(cleanDigits); if (cleanDigits.length === 11 && cleanDigits.startsWith('1') && userActiveSiteMap.has(cleanDigits.slice(1))) { return userActiveSiteMap.get(cleanDigits.slice(1)); }  if (!config?.supabase?.url \vert{}\vert{} !config?.supabase?.serviceRoleKey) return null; const bindingTable = config.supabase.tableWorkerBindings \vert{}\vert{} 'worker_site_bindings';  try { const candidates = [cleanDigits]; if (cleanDigits.length === 11 && cleanDigits.startsWith('1')) candidates.push(cleanDigits.slice(1)); const inFilter = candidates.map(c => `"${c}"`).join(',');
-    const url = `${config.supabase.url}/rest/v1/${bindingTable}?phone_e164=in.(${encodeURIComponent(inFilter)})&select=site_id,worker_id,pin_days&order=updated_at.desc&limit=1`; const res = await fetch(url, { headers: { 'apikey': config.supabase.serviceRoleKey, 'Authorization': `Bearer ${config.supabase.serviceRoleKey}`,
+      console.warn('[Durable Binding] Supabase upsert HTTP ' + res.status + ' on ' + bindingTable + ': ' + txt.slice(0, 120));
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn('[Durable Binding] Supabase write exception:', err.message);
+    return false;
+  }
+}
+
+async function recoverDurableWorkerBinding(config, phone) {
+  const cleanDigits = normalizeE164Phone(phone);
+  if (!cleanDigits) return null;
+
+  if (userActiveSiteMap.has(cleanDigits)) return userActiveSiteMap.get(cleanDigits);
+  if (cleanDigits.length === 11 && cleanDigits.startsWith('1') && userActiveSiteMap.has(cleanDigits.slice(1))) {
+    return userActiveSiteMap.get(cleanDigits.slice(1));
+  }
+
+  if (!config?.supabase?.url || !config?.supabase?.serviceRoleKey) return null;
+  const bindingTable = config.supabase.tableWorkerBindings || 'worker_site_bindings';
+
+  try {
+    const candidates = [cleanDigits];
+    if (cleanDigits.length === 11 && cleanDigits.startsWith('1')) candidates.push(cleanDigits.slice(1));
+    const inFilter = candidates.map(c => '"' + c + '"').join(',');
+    const url = config.supabase.url + '/rest/v1/' + bindingTable + '?phone_e164=in.(' + encodeURIComponent(inFilter) + ')&select=site_id,worker_id,pin_days&order=updated_at.desc&limit=1';
+    const res = await fetch(url, {
+      headers: {
+        'apikey': config.supabase.serviceRoleKey,
+        'Authorization': 'Bearer ' + config.supabase.serviceRoleKey,
         'Accept': 'application/json'
       }
     });
@@ -267,7 +481,7 @@ async function recordInboundWindowOpen(config, rawPhone, inboundTimestampMs = Da
         if (!siteWorkerPinDaysMap.has(row.site_id)) siteWorkerPinDaysMap.set(row.site_id, new Map());
         const sMap = siteWorkerPinDaysMap.get(row.site_id);
         if (!sMap.has(row.worker_id)) sMap.set(row.worker_id, new Set());
-        row.pin_days.filter(d => /^\d{4}-\d{2}-\d{2}$/.test(String(d))).forEach(d => sMap.get(row.worker_id).add(String(d)));
+        row.pin_days.filter(d => ISO_DATE_RX.test(String(d))).forEach(d => sMap.get(row.worker_id).add(String(d)));
       }
       return row.site_id;
     }
@@ -285,7 +499,7 @@ function hydrateSitePinLedgerFromRecord(site) {
   const siteMap = siteWorkerPinDaysMap.get(site.id);
 
   try {
-    const rawBlob = `${site.fields?.['Notes'] \vert{}\vert{} ''}\n${site.fields?.['Last Note'] || ''}`;
+    const rawBlob = String(site.fields?.['Notes'] || '') + '\n' + String(site.fields?.['Last Note'] || '');
     const tagMatches = [...rawBlob.matchAll(/\[PIN_LEDGER:([^\]]+)\]/g)];
     for (const m of tagMatches) {
       const entries = String(m[1] || '').split(';').map(s => s.trim()).filter(Boolean);
@@ -294,7 +508,7 @@ function hydrateSitePinLedgerFromRecord(site) {
         if (!workerId || !datesCsv) continue;
         if (!siteMap.has(workerId)) siteMap.set(workerId, new Set());
         const setRef = siteMap.get(workerId);
-        datesCsv.split(',').map(d => d.trim()).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).forEach(d => setRef.add(d));
+        datesCsv.split(',').map(d => d.trim()).filter(d => ISO_DATE_RX.test(d)).forEach(d => setRef.add(d));
       }
     }
   } catch (err) {
@@ -311,9 +525,70 @@ function serializeSitePinLedgerTag(siteId) {
   for (const [workerId, dateSet] of siteMap.entries()) {
     if (!dateSet || dateSet.size === 0) continue;
     const sorted = [...dateSet].sort().slice(-14);
-    parts.push(`${workerId}=${sorted.join(',')}`);
+    parts.push(workerId + '=' + sorted.join(','));
   }
-  return parts.length > 0 ? `[PIN_LEDGER:${parts.join(';')}]` : ''; }  function recordWorkerSitePinDay(site, workerId, isoDate = null) { if (!site?.id \vert{}\vert{} !workerId) return 0; const siteMap = hydrateSitePinLedgerFromRecord(site); if (!siteMap.has(workerId)) { siteMap.set(workerId, new Set()); } const today = isoDate \vert{}\vert{} new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' }); siteMap.get(workerId).add(today); return siteMap.get(workerId).size; }  function getSitePinDaysPlainObject(site) { const siteMap = hydrateSitePinLedgerFromRecord(site); const out = {}; for (const [wId, setRef] of siteMap.entries()) { out[wId] = [...setRef]; } return out; }  function getWorkerWeeklyMaintHours(workerId) { if (!workerId) return 0; const key = `${workerId}_${getIsoWeekKey(new Date())}`; return Number((workerWeeklyMaintHoursMap.get(key) \vert{}\vert{} 0).toFixed(2)); }  function addWorkerWeeklyMaintHours(workerId, hoursDelta) { if (!workerId \vert{}\vert{} !Number.isFinite(hoursDelta) \vert{}\vert{} hoursDelta <= 0) return 0; const key = `${workerId}_${getIsoWeekKey(new Date())}`; const prev = workerWeeklyMaintHoursMap.get(key) \vert{}\vert{} 0; const updated = Number((prev + hoursDelta).toFixed(2)); workerWeeklyMaintHoursMap.set(key, updated); return updated; }  // ==================================================================== // 2. OUTBOUND MESSAGING, TEMPLATE-FIRST ROUTER & 131047 AUTO-REPLAY // ====================================================================  function cleanWabaId(config) { return String( wabaTemplateSchemaCache.discoveredWabaId \vert{}\vert{} config?.meta?.wabaId \vert{}\vert{} process.env.META_WABA_ID \vert{}\vert{} process.env.WHATSAPP_WABA_ID \vert{}\vert{} process.env.WABA_ID \vert{}\vert{} '' ).replace(/\s+/g, '').trim(); }  async function resolveWabaIdAutomatically(config) { const existing = cleanWabaId(config); if (existing) return existing; if (!config?.meta?.phoneNumberId \vert{}\vert{} !config?.meta?.accessToken) return '';  const graphBase = String(config.meta.graphApiUrl \vert{}\vert{} 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');  try { const debugUrl = `${graphBase}/debug_token?input_token=${encodeURIComponent(config.meta.accessToken)}&access_token=${encodeURIComponent(config.meta.accessToken)}`;
+  return parts.length > 0 ? '[PIN_LEDGER:' + parts.join(';') + ']' : '';
+}
+
+function recordWorkerSitePinDay(site, workerId, isoDate = null) {
+  if (!site?.id || !workerId) return 0;
+  const siteMap = hydrateSitePinLedgerFromRecord(site);
+  if (!siteMap.has(workerId)) {
+    siteMap.set(workerId, new Set());
+  }
+  const today = isoDate || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+  siteMap.get(workerId).add(today);
+  return siteMap.get(workerId).size;
+}
+
+function getSitePinDaysPlainObject(site) {
+  const siteMap = hydrateSitePinLedgerFromRecord(site);
+  const out = {};
+  for (const [wId, setRef] of siteMap.entries()) {
+    out[wId] = [...setRef];
+  }
+  return out;
+}
+
+function getWorkerWeeklyMaintHours(workerId) {
+  if (!workerId) return 0;
+  const key = workerId + '_' + getIsoWeekKey(new Date());
+  return Number((workerWeeklyMaintHoursMap.get(key) || 0).toFixed(2));
+}
+
+function addWorkerWeeklyMaintHours(workerId, hoursDelta) {
+  if (!workerId || !Number.isFinite(hoursDelta) || hoursDelta <= 0) return 0;
+  const key = workerId + '_' + getIsoWeekKey(new Date());
+  const prev = workerWeeklyMaintHoursMap.get(key) || 0;
+  const updated = Number((prev + hoursDelta).toFixed(2));
+  workerWeeklyMaintHoursMap.set(key, updated);
+  return updated;
+}
+
+// ====================================================================
+// 2. OUTBOUND MESSAGING, TEMPLATE-FIRST ROUTER & 131047 AUTO-REPLAY
+// ====================================================================
+
+function cleanWabaId(config) {
+  return String(
+    wabaTemplateSchemaCache.discoveredWabaId ||
+    config?.meta?.wabaId ||
+    process.env.META_WABA_ID ||
+    process.env.WHATSAPP_WABA_ID ||
+    process.env.WABA_ID ||
+    ''
+  ).replace(/\s+/g, '').trim();
+}
+
+async function resolveWabaIdAutomatically(config) {
+  const existing = cleanWabaId(config);
+  if (existing) return existing;
+  if (!config?.meta?.phoneNumberId || !config?.meta?.accessToken) return '';
+
+  const graphBase = String(config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(TRAILING_SLASH_RX, '');
+
+  try {
+    const debugUrl = graphBase + '/debug_token?input_token=' + encodeURIComponent(config.meta.accessToken) + '&access_token=' + encodeURIComponent(config.meta.accessToken);
     const dbgRes = await fetchWithExponentialBackoff(debugUrl, {}, 0, 8000);
     if (dbgRes && dbgRes.ok) {
       const dbgData = await dbgRes.json().catch(() => ({}));
@@ -325,7 +600,7 @@ function serializeSitePinLedgerTag(siteId) {
       );
       if (wabaScope?.target_ids?.[0]) {
         wabaTemplateSchemaCache.discoveredWabaId = String(wabaScope.target_ids[0]).trim();
-        console.log(`[WABA Auto-Discovery] Resolved WABA ID ${wabaTemplateSchemaCache.discoveredWabaId} via token granular_scopes.`);
+        console.log('[WABA Auto-Discovery] Resolved WABA ID ' + wabaTemplateSchemaCache.discoveredWabaId + ' via token granular_scopes.');
         return wabaTemplateSchemaCache.discoveredWabaId;
       }
     }
@@ -346,12 +621,73 @@ async function discoverApprovedWabaTemplates(config, force = false) {
   if (!wabaId || !config?.meta?.accessToken) return wabaTemplateSchemaCache.templates;
 
   try {
-    const graphBase = String(config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
-    const url = `${graphBase}/${wabaId}/message_templates?limit=50&fields=name,language,status,category,parameter_format,components`;
+    const graphBase = String(config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(TRAILING_SLASH_RX, '');
+    const url = graphBase + '/' + wabaId + '/message_templates?limit=50&fields=name,language,status,category,parameter_format,components';
     const res = await fetchWithExponentialBackoff(url, {
-      headers: { 'Authorization': `Bearer ${config.meta.accessToken}` } }, 1, 12000);  if (!res \vert{}\vert{} !res.ok) { const errTxt = res ? await res.text().catch(() => '') : 'Network error'; console.warn(`[WABA Template Discovery] HTTP ${res ? res.status : 'NET'} for WABA ${wabaId}: ${errTxt.slice(0, 180)}`); return wabaTemplateSchemaCache.templates; }  const data = await res.json(); const rawList = Array.isArray(data?.data) ? data.data : [];  const approved = rawList .filter(t => String(t.status \vert{}\vert{} '').toUpperCase().startsWith('APPROVED')) .map(t => { const comps = Array.isArray(t.components) ? t.components : []; const headerComp = comps.find(c => String(c.type \vert{}\vert{} '').toUpperCase() === 'HEADER'); const bodyComp = comps.find(c => String(c.type \vert{}\vert{} '').toUpperCase() === 'BODY'); const bodyText = String(bodyComp?.text \vert{}\vert{} ''); const headerText = String(headerComp?.text \vert{}\vert{} ''); const headerFormat = String(headerComp?.format \vert{}\vert{} '').toUpperCase();  const numericMatches = [...bodyText.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map(m => parseInt(m[1], 10)); const namedMatches = [...bodyText.matchAll(/\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g)].map(m => m[1]); const uniqueNamed = [...new Set(namedMatches)]; const bodyParamCount = numericMatches.length > 0 ? Math.max(...numericMatches) : uniqueNamed.length;  const headerNumMatches = [...headerText.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map(m => parseInt(m[1], 10)); const headerNamedMatches = [...headerText.matchAll(/\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g)].map(m => m[1]); const textHeaderParamCount = headerFormat === 'TEXT' ? (headerNumMatches.length > 0 ? Math.max(...headerNumMatches) : [...new Set(headerNamedMatches)].length) : 0;  const hasImageHeader = headerFormat === 'IMAGE'; const hasTextHeader = headerFormat === 'TEXT'; const hasUnsupportedMediaHeader = headerFormat === 'DOCUMENT' \vert{}\vert{} headerFormat === 'VIDEO'; const parameterFormat = String(t.parameter_format \vert{}\vert{} (uniqueNamed.length > 0 ? 'NAMED' : 'POSITIONAL')).toUpperCase();  return { name: String(t.name \vert{}\vert{} '').trim(), language: String(t.language \vert{}\vert{} 'en').trim(), category: String(t.category \vert{}\vert{} '').toUpperCase(), parameterFormat, namedParams: uniqueNamed, headerNamedParams: [...new Set(headerNamedMatches)], hasImageHeader, hasTextHeader, textHeaderParamCount, hasUnsupportedMediaHeader, bodyParamCount }; }) .filter(t => t.name && !t.hasUnsupportedMediaHeader);  if (approved.length > 0) { wabaTemplateSchemaCache.templates = approved; wabaTemplateSchemaCache.fetchedAtMs = now; console.log( `[WABA Template Discovery] ✅ Cached ${approved.length} APPROVED template(s): ` +
-        approved.map(t => `${t.name}[${t.language}|${t.category}\vert{}${t.parameterFormat}|${t.bodyParamCount}p${t.hasImageHeader ? '+imgHdr' : (t.hasTextHeader ? `+txtHdr(${t.textHeaderParamCount})` : '+noHdr')}]`).join(', ')
-      );
+      headers: { 'Authorization': 'Bearer ' + config.meta.accessToken }
+    }, 1, 12000);
+
+    if (!res || !res.ok) {
+      const errTxt = res ? await res.text().catch(() => '') : 'Network error';
+      console.warn('[WABA Template Discovery] HTTP ' + (res ? res.status : 'NET') + ' for WABA ' + wabaId + ': ' + errTxt.slice(0, 180));
+      return wabaTemplateSchemaCache.templates;
+    }
+
+    const data = await res.json();
+    const rawList = Array.isArray(data?.data) ? data.data : [];
+
+    const approved = rawList
+      .filter(t => String(t.status || '').toUpperCase().startsWith('APPROVED'))
+      .map(t => {
+        const comps = Array.isArray(t.components) ? t.components : [];
+        const headerComp = comps.find(c => String(c.type || '').toUpperCase() === 'HEADER');
+        const bodyComp = comps.find(c => String(c.type || '').toUpperCase() === 'BODY');
+        const bodyText = String(bodyComp?.text || '');
+        const headerText = String(headerComp?.text || '');
+        const headerFormat = String(headerComp?.format || '').toUpperCase();
+
+        const numericMatches = [...bodyText.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map(m => parseInt(m[1], 10));
+        const namedMatches = [...bodyText.matchAll(/\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g)].map(m => m[1]);
+        const uniqueNamed = [...new Set(namedMatches)];
+        const bodyParamCount = numericMatches.length > 0
+          ? Math.max(...numericMatches)
+          : uniqueNamed.length;
+
+        const headerNumMatches = [...headerText.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map(m => parseInt(m[1], 10));
+        const headerNamedMatches = [...headerText.matchAll(/\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g)].map(m => m[1]);
+        const textHeaderParamCount = headerFormat === 'TEXT'
+          ? (headerNumMatches.length > 0 ? Math.max(...headerNumMatches) : [...new Set(headerNamedMatches)].length)
+          : 0;
+
+        const hasImageHeader = headerFormat === 'IMAGE';
+        const hasTextHeader = headerFormat === 'TEXT';
+        const hasUnsupportedMediaHeader = headerFormat === 'DOCUMENT' || headerFormat === 'VIDEO';
+        const parameterFormat = String(t.parameter_format || (uniqueNamed.length > 0 ? 'NAMED' : 'POSITIONAL')).toUpperCase();
+
+        return {
+          name: String(t.name || '').trim(),
+          language: String(t.language || 'en').trim(),
+          category: String(t.category || '').toUpperCase(),
+          parameterFormat,
+          namedParams: uniqueNamed,
+          headerNamedParams: [...new Set(headerNamedMatches)],
+          hasImageHeader,
+          hasTextHeader,
+          textHeaderParamCount,
+          hasUnsupportedMediaHeader,
+          bodyParamCount
+        };
+      })
+      .filter(t => t.name && !t.hasUnsupportedMediaHeader);
+
+    if (approved.length > 0) {
+      wabaTemplateSchemaCache.templates = approved;
+      wabaTemplateSchemaCache.fetchedAtMs = now;
+      const summaryLog = approved.map(t => {
+        const hdrTag = t.hasImageHeader ? '+imgHdr' : (t.hasTextHeader ? '+txtHdr(' + t.textHeaderParamCount + ')' : '+noHdr');
+        return t.name + '[' + t.language + '|' + t.category + '|' + t.parameterFormat + '|' + t.bodyParamCount + 'p' + hdrTag + ']';
+      }).join(', ');
+      console.log('[WABA Template Discovery] Cached ' + approved.length + ' APPROVED template(s): ' + summaryLog);
     }
   } catch (err) {
     console.warn('[WABA Template Discovery] Lookup skipped:', err.message);
@@ -370,7 +706,6 @@ function sanitizeMetaTemplateParamText(val, fallback = 'Bounce Padel') {
 }
 
 function buildDynamicBodyParameters(paramCount, variablesObj, namedParams = []) {
-  // Exact positional array support for dedicated templates like `titan_ops_alert` (2p) & `maintenance_reminder` (3p)
   if (Array.isArray(variablesObj?.explicitParams) && variablesObj.explicitParams.length > 0 && (!Array.isArray(namedParams) || namedParams.length === 0)) {
     const cleanExplicit = variablesObj.explicitParams.map(v => sanitizeMetaTemplateParamText(v, 'Bounce Padel'));
     if (paramCount <= 0) return [];
@@ -379,7 +714,7 @@ function buildDynamicBodyParameters(paramCount, variablesObj, namedParams = []) 
     }
     if (cleanExplicit.length > paramCount) {
       const head = cleanExplicit.slice(0, paramCount - 1);
-      const tailJoined = sanitizeMetaTemplateParamText(cleanExplicit.slice(paramCount - 1).join(' — '), 'Bounce Padel');
+      const tailJoined = sanitizeMetaTemplateParamText(cleanExplicit.slice(paramCount - 1).join(' - '), 'Bounce Padel');
       return [...head, tailJoined].map(t => ({ type: 'text', text: t }));
     }
     const padded = [...cleanExplicit];
@@ -409,14 +744,103 @@ function buildDynamicBodyParameters(paramCount, variablesObj, namedParams = []) 
 
   if (paramCount <= 0) return [];
   if (paramCount === 1) {
-    return [{ type: 'text', text: `${proj} -${mile}: ${summ}`.slice(0, 900) }]; } if (paramCount === 2) { const firstParam = (mile && mile !== 'Court Update' && proj === 'Bounce Padel') ? mile : (mile && mile !== 'Court Update' ? `${proj} — ${mile}` : proj); return [ { type: 'text', text: firstParam.slice(0, 900) }, { type: 'text', text: summ } ]; } if (paramCount === 3) { return [ { type: 'text', text: proj }, { type: 'text', text: (prog && prog !== 'Ready for Play' ? `${mile} - ${prog}` : mile).trim().slice(0, 900) }, { type: 'text', text: summ } ]; } const baseFour = [ { type: 'text', text: proj }, { type: 'text', text: mile }, { type: 'text', text: prog }, { type: 'text', text: summ } ]; while (baseFour.length < paramCount) { baseFour.push({ type: 'text', text: 'Bounce Padel' }); } return baseFour.slice(0, paramCount); }  function getClientTemplateCascadeOrder(config, discoveredTemplates = [], allowHelloWorldWake = false) { const configuredPrimary = String( config?.meta?.clientTemplateName \vert{}\vert{} process.env.WA_CLIENT_TEMPLATE_NAME \vert{}\vert{} 'court_status_update' ).trim();  // Exclude internal operational templates (`titan_ops_alert`, `maintenance_reminder`) from client milestone primary slots const internalOnlySet = new Set(['hello_world', 'titan_ops_alert', 'maintenance_reminder']);  const utilityClientDiscovered = discoveredTemplates .filter(dt => dt.category === 'UTILITY' && !internalOnlySet.has(dt.name)) .map(dt => dt.name);  const preferredNames = [ configuredPrimary, 'court_status_update', ...utilityClientDiscovered, 'court_update', 'joy_cannon_update', 'maintenance_update', 'site_status_update' ].filter(Boolean);  for (const dt of discoveredTemplates) { if (dt.name === 'hello_world') continue; if (dt.category === 'AUTHENTICATION') continue; if (!preferredNames.includes(dt.name)) { preferredNames.push(dt.name); } }  if (allowHelloWorldWake && !preferredNames.includes('hello_world')) { preferredNames.push('hello_world'); }  return [...new Set(preferredNames)]; }  async function isInternalWorkerPhone(config, cleanDigits) { try { if (!cleanDigits \vert{}\vert{} typeof config?.getCachedWorkers !== 'function') return false; const workers = (await config.getCachedWorkers()) \vert{}\vert{} []; return workers.some(w => { if (!w?.fields \vert{}\vert{} w.fields['Active'] === false) return false; const raw = w.fields['WhatsApp Number'] \vert{}\vert{} w.fields['Phone E164'] \vert{}\vert{} w.fields['Phone'] \vert{}\vert{} w.fields['Mobile'] \vert{}\vert{} ''; const wDigits = normalizeE164Phone(raw); return wDigits && (wDigits === cleanDigits \vert{}\vert{} wDigits.slice(-10) === cleanDigits.slice(-10)); }); } catch (e) { return false; } }  function summarizeMessageForOpsTemplate(rawMessageBody, defaultTitle = 'Operations Update') { const lines = String(rawMessageBody \vert{}\vert{} '') .split(/\r?\n/) .map(l => l.replace(/[*_~`]+/g, '').replace(/^[─━\-=\s]+$/, '').trim())
+    return [{ type: 'text', text: (proj + ' - ' + mile + ': ' + summ).slice(0, 900) }];
+  }
+  if (paramCount === 2) {
+    const firstParam = (mile && mile !== 'Court Update' && proj === 'Bounce Padel')
+      ? mile
+      : (mile && mile !== 'Court Update' ? proj + ' - ' + mile : proj);
+    return [
+      { type: 'text', text: firstParam.slice(0, 900) },
+      { type: 'text', text: summ }
+    ];
+  }
+  if (paramCount === 3) {
+    const secondParam = (prog && prog !== 'Ready for Play' ? mile + ' - ' + prog : mile).trim().slice(0, 900);
+    return [
+      { type: 'text', text: proj },
+      { type: 'text', text: secondParam },
+      { type: 'text', text: summ }
+    ];
+  }
+  const baseFour = [
+    { type: 'text', text: proj },
+    { type: 'text', text: mile },
+    { type: 'text', text: prog },
+    { type: 'text', text: summ }
+  ];
+  while (baseFour.length < paramCount) {
+    baseFour.push({ type: 'text', text: 'Bounce Padel' });
+  }
+  return baseFour.slice(0, paramCount);
+}
+
+function getClientTemplateCascadeOrder(config, discoveredTemplates = [], allowHelloWorldWake = false) {
+  const configuredPrimary = String(
+    config?.meta?.clientTemplateName ||
+    process.env.WA_CLIENT_TEMPLATE_NAME ||
+    'court_status_update'
+  ).trim();
+
+  const internalOnlySet = new Set(['hello_world', 'titan_ops_alert', 'maintenance_reminder']);
+
+  const utilityClientDiscovered = discoveredTemplates
+    .filter(dt => dt.category === 'UTILITY' && !internalOnlySet.has(dt.name))
+    .map(dt => dt.name);
+
+  const preferredNames = [
+    configuredPrimary,
+    'court_status_update',
+    ...utilityClientDiscovered,
+    'court_update',
+    'joy_cannon_update',
+    'maintenance_update',
+    'site_status_update'
+  ].filter(Boolean);
+
+  for (const dt of discoveredTemplates) {
+    if (dt.name === 'hello_world') continue;
+    if (dt.category === 'AUTHENTICATION') continue;
+    if (!preferredNames.includes(dt.name)) {
+      preferredNames.push(dt.name);
+    }
+  }
+
+  if (allowHelloWorldWake && !preferredNames.includes('hello_world')) {
+    preferredNames.push('hello_world');
+  }
+
+  return [...new Set(preferredNames)];
+}
+
+async function isInternalWorkerPhone(config, cleanDigits) {
+  try {
+    if (!cleanDigits || typeof config?.getCachedWorkers !== 'function') return false;
+    const workers = (await config.getCachedWorkers()) || [];
+    return workers.some(w => {
+      if (!w?.fields || w.fields['Active'] === false) return false;
+      const raw = w.fields['WhatsApp Number'] || w.fields['Phone E164'] || w.fields['Phone'] || w.fields['Mobile'] || '';
+      const wDigits = normalizeE164Phone(raw);
+      return wDigits && (wDigits === cleanDigits || wDigits.slice(-10) === cleanDigits.slice(-10));
+    });
+  } catch (e) {
+    return false;
+  }
+}
+
+const DIVIDER_LINE_RX = new RegExp('^[─━\\-=\\s]+\\x24');
+
+function summarizeMessageForOpsTemplate(rawMessageBody, defaultTitle = 'Operations Update') {
+  const lines = String(rawMessageBody || '')
+    .split(/\r?\n/)
+    .map(l => l.replace(/[*_~`]+/g, '').replace(DIVIDER_LINE_RX, '').trim())
     .filter(Boolean);
 
   if (lines.length === 0) {
     return { title: defaultTitle, details: 'Please review the latest Bounce Padel update.' };
   }
 
-  let title = lines[0]
+  const title = lines[0]
     .replace(/^TITAN\s*OS\s*\|\s*/i, '')
     .replace(/^BOUNCE\s*PADEL\s*\|\s*/i, '')
     .trim()
@@ -427,1633 +851,947 @@ function buildDynamicBodyParameters(paramCount, variablesObj, namedParams = []) 
 
   return { title, details };
 }
-async function sendWhatsAppTemplateDetailed(config, toTarget, templateName, variablesObj, headerImageUrl = null, discoveredSchemas = []) {
-  if (!toTarget || !config?.meta?.phoneNumberId) {
-    return { ok: false, reason: 'Missing Meta phoneNumberId or target', wamid: null };
-  }
-
-  const cleanDestination = normalizeE164Phone(toTarget);
-  if (!cleanDestination) return { ok: false, reason: 'Invalid E.164 phone', wamid: null };
-
-  const buildComponents = ({
-    includeImageHeader = false,
-    textHeaderParamCount = 0,
-    headerNamedParams = [],
-    paramCount = 0,
-    namedParams = []
-  }) => {
-    const comps = [];
-    if (includeImageHeader && headerImageUrl) {
-      comps.push({
-        type: 'header',
-        parameters: [{ type: 'image', image: { link: headerImageUrl } }]
-      });
-    } else if (textHeaderParamCount > 0) {
-      const hdrProj = sanitizeMetaTemplateParamText(variablesObj?.projectName, 'Bounce Padel Court');
-      const hdrParams = [];
-      for (let i = 0; i < textHeaderParamCount; i++) {
-        const pObj = { type: 'text', text: hdrProj };
-        if (Array.isArray(headerNamedParams) && headerNamedParams[i]) {
-          pObj.parameter_name = headerNamedParams[i];
-        }
-        hdrParams.push(pObj);
-      }
-      comps.push({ type: 'header', parameters: hdrParams });
-    }
-
-    if (paramCount > 0 || (Array.isArray(namedParams) && namedParams.length > 0)) {
-      comps.push({
-        type: 'body',
-        parameters: buildDynamicBodyParameters(paramCount, variablesObj, namedParams)
-      });
-    }
-    return comps;
-  };
-
-  const graphBase = String(config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
-  const url = `${graphBase}/${config.meta.phoneNumberId}/messages`;
-  let lastErrorSummary = 'Template rejected by Meta';
-
-  // Auto-populate discovered schemas if caller didn't pass them
-  let activeSchemas = Array.isArray(discoveredSchemas) && discoveredSchemas.length > 0
-    ? discoveredSchemas
-    : [];
-  if (activeSchemas.length === 0) {
-    const allDiscovered = await discoverApprovedWabaTemplates(config);
-    activeSchemas = allDiscovered.filter(t => t.name === templateName);
-  }
-
-  // 0. CACHED WINNER FAST-PATH
-  const cachedShape = resolvedTemplateShapeCache.get(templateName);
-  if (cachedShape) {
-    const cachedComps = buildComponents({
-      includeImageHeader: cachedShape.includeImageHeader && Boolean(headerImageUrl),
-      textHeaderParamCount: cachedShape.textHeaderParamCount || 0,
-      paramCount: cachedShape.paramCount
-    });
-    try {
-      const cachedRes = await fetchWithExponentialBackoff(url, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${config.meta.accessToken}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          messaging_product: 'whatsapp',
-          recipient_type: 'individual',
-          to: cleanDestination,
-          type: 'template',
-          template: {
-            name: templateName,
-            language: { code: cachedShape.language },
-            ...(cachedComps.length > 0 ? { components: cachedComps } : {})
-          }
-        })
-      }, 1, 15000);
-
-      if (cachedRes && cachedRes.ok) {
-        const resJson = await cachedRes.json().catch(() => ({}));
-        const wamid = resJson?.messages?.[0]?.id || null;
-        console.log(`[Template Engine] ✅ Fired cached winning template (${templateName} [${cachedShape.language} | ${cachedShape.paramCount}p]) to ${cleanDestination}.`);
-        return { ok: true, reason: null, wamid };
-      }
-    } catch (e) {}
-  }
-
-  // 1. INTROSPECTED EXACT SCHEMA FAST-PATH
-  if (Array.isArray(activeSchemas) && activeSchemas.length > 0) {
-    for (const schema of activeSchemas) {
-      const comps = buildComponents({
-        includeImageHeader: schema.hasImageHeader && Boolean(headerImageUrl),
-        textHeaderParamCount: schema.textHeaderParamCount || 0,
-        headerNamedParams: schema.headerNamedParams || [],
-        paramCount: schema.bodyParamCount,
-        namedParams: schema.parameterFormat === 'NAMED' ? (schema.namedParams || []) : []
-      });
-
-      const exactPayload = {
-        messaging_product: 'whatsapp',
-        recipient_type: 'individual',
-        to: cleanDestination,
-        type: 'template',
-        template: {
-          name: templateName,
-          language: { code: schema.language },
-          ...(comps.length > 0 ? { components: comps } : {})
-        }
-      };
-
-      try {
-        const exactRes = await fetchWithExponentialBackoff(url, {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${config.meta.accessToken}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify(exactPayload)
-        }, 1, 20000);
-
-        if (exactRes && exactRes.ok) {
-          const resJson = await exactRes.json().catch(() => ({}));
-          const wamid = resJson?.messages?.[0]?.id || null;
-          resolvedTemplateShapeCache.set(templateName, {
-            language: schema.language,
-            includeImageHeader: schema.hasImageHeader,
-            textHeaderParamCount: schema.textHeaderParamCount || 0,
-            paramCount: schema.bodyParamCount
-          });
-          console.log(`[Template Engine] ✅ Fired WABA-introspected template (${templateName} [${schema.language} | ${schema.bodyParamCount}p]) to ${cleanDestination}.`);
-          return { ok: true, reason: null, wamid };
-        }
-
-        const exactErrTxt = exactRes ? await exactRes.text().catch(() => '') : 'Network error';
-        console.warn(`[Template Engine] Introspected send warning for ${templateName}[${schema.language}]: ${exactErrTxt.slice(0, 220)}`);
-      } catch (e) {
-        console.warn(`[Template Engine] Introspected exception for ${templateName}:`, e.message);
-      }
-    }
-  }
-
-  // 2. MULTI-LOCALE x MULTI-SHAPE SELF-HEALING CASCADE
-  const isHelloWorld = templateName === 'hello_world';
-  const langCandidates = isHelloWorld ? ['en_US', 'en'] : ['en', 'en_US', 'en_CA', 'en_GB'];
-
-  const explicitLen = Array.isArray(variablesObj?.explicitParams) ? variablesObj.explicitParams.length : 0;
-  const baseShapes = isHelloWorld
-    ? [{ includeImageHeader: false, textHeaderParamCount: 0, paramCount: 0, label: 'hello_world static' }]
-    : [
-        ...(explicitLen > 0 ? [{ includeImageHeader: false, textHeaderParamCount: 0, paramCount: explicitLen, label: `body-only ${explicitLen}p (explicit)` }] : []),
-        { includeImageHeader: Boolean(headerImageUrl), textHeaderParamCount: 0, paramCount: 4, label: 'img-hdr + 4p' },
-        { includeImageHeader: false, textHeaderParamCount: 0, paramCount: 4, label: 'body-only 4p' },
-        { includeImageHeader: false, textHeaderParamCount: 0, paramCount: 3, label: 'body-only 3p' },
-        { includeImageHeader: Boolean(headerImageUrl), textHeaderParamCount: 0, paramCount: 3, label: 'img-hdr + 3p' },
-        { includeImageHeader: false, textHeaderParamCount: 0, paramCount: 2, label: 'body-only 2p' },
-        { includeImageHeader: Boolean(headerImageUrl), textHeaderParamCount: 0, paramCount: 2, label: 'img-hdr + 2p' },
-        { includeImageHeader: false, textHeaderParamCount: 1, paramCount: 3, label: 'txt-hdr(1) + 3p' },
-        { includeImageHeader: false, textHeaderParamCount: 1, paramCount: 4, label: 'txt-hdr(1) + 4p' },
-        { includeImageHeader: false, textHeaderParamCount: 0, paramCount: 1, label: 'body-only 1p' },
-        { includeImageHeader: false, textHeaderParamCount: 0, paramCount: 5, label: 'body-only 5p' },
-        { includeImageHeader: false, textHeaderParamCount: 0, paramCount: 0, label: 'body-only 0p' }
-      ];
-
-  for (const langCode of langCandidates) {
-    let localeMissing = false;
-
-    for (const shape of baseShapes) {
-      if (shape.includeImageHeader && !headerImageUrl) continue;
-
-      const comps = buildComponents(shape);
-      const payload = {
-        messaging_product: 'whatsapp',
-        recipient_type: 'individual',
-        to: cleanDestination,
-        type: 'template',
-        template: {
-          name: templateName,
-          language: { code: langCode },
-          ...(comps.length > 0 ? { components: comps } : {})
-        }
-      };
-
-      try {
-        const res = await fetchWithExponentialBackoff(url, {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${config.meta.accessToken}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify(payload)
-        }, 0, 15000);
-
-        if (res && res.ok) {
-          const resJson = await res.json().catch(() => ({}));
-          const wamid = resJson?.messages?.[0]?.id || null;
-          resolvedTemplateShapeCache.set(templateName, {
-            language: langCode,
-            includeImageHeader: shape.includeImageHeader,
-            textHeaderParamCount: shape.textHeaderParamCount || 0,
-            paramCount: shape.paramCount
-          });
-          console.log(`[Template Engine] ✅ Fired Meta template "${templateName}" [${langCode} | ${shape.label}] to ${cleanDestination}!`);
-          return { ok: true, reason: null, wamid };
-        }
-
-        const errData = res ? await res.text().catch(() => '') : 'Network failure';
-        let errCode = 0;
-        try {
-          const parsedErr = JSON.parse(errData);
-          const mErr = parsedErr?.error;
-          errCode = Number(mErr?.code || 0);
-          lastErrorSummary = mErr
-            ? `Code ${mErr.code}: ${mErr.error_data?.details || mErr.error_user_msg || mErr.message}`
-            : errData.slice(0, 180);
-        } catch (e) {
-          lastErrorSummary = errData.slice(0, 180);
-        }
-
-        console.warn(`[Template Probe] "${templateName}" [${langCode} | ${shape.label}] -> ${lastErrorSummary}`);
-
-        if (errCode === 132001 || errData.includes('132001')) {
-          localeMissing = true;
-          break;
-        }
-        if (errCode === 132015 || errCode === 132016 || errData.includes('132015') || errData.includes('132016')) {
-          return { ok: false, reason: lastErrorSummary, wamid: null };
-        }
-        if (errCode === 190 || errCode === 131030) {
-          return { ok: false, reason: lastErrorSummary, wamid: null };
-        }
-      } catch (err) {
-        lastErrorSummary = err.message;
-        console.warn(`[Template Probe Exception] "${templateName}" [${langCode} | ${shape.label}]:`, err.message);
-      }
-    }
-
-    if (localeMissing) continue;
-  }
-
-  console.error(`[Template Engine] ❌ All locales & shapes exhausted for "${templateName}" to ${cleanDestination}. Last error: ${lastErrorSummary}`);
-  return { ok: false, reason: lastErrorSummary, wamid: null };
-}
-
 /**
- * Fires universal Utility template `titan_ops_alert` ({{1}} = Title, {{2}} = Details).
- * Falls back cleanly to `court_status_update` if `titan_ops_alert` is still pending Meta approval.
+ * TITAN OS V6.4.0 — ENTERPRISE WHATSAPP TRANSPORT, PERSISTENT 24H WINDOW ENGINE,
+ *                   ASYNC 131047 AUTO-REPLAY & PHASE 1 SUPPLIER PIPELINE
+ * Module: whatsapp.js (CHUNK 1 OF 3)
+ * Purpose: Webhooks, 3.5s Burst Debouncing, Flash-First NLP Intent Routing,
+ *          Supabase-Backed 24-Hour Customer Service Window State (whatsapp_window_state),
+ *          Template-First Outbound Routing (court_status_update, maintenance_reminder,
+ *          titan_ops_alert), Async Webhook Error 131047 Self-Healing Replay Queue,
+ *          Node.js v26 Native HTTPS Binary Vault Transport (Content-Length deterministic),
+ *          Phase 1 Supply Chain Vision & Audio Gate (Shop -> JFab Paint -> Site),
+ *          Autonomous Spontaneous Maintenance Lifecycle, Voice-Aware Multi-Court Selection,
+ *          Zero-UI Receipt Auto-Routing, Durable 3-Day Crew Pin Ledger,
+ *          Adaptive 10-Min Pro->Flash Circuit Breaker, Indoor Weather Guard,
+ *          Keyframe Splicer, and Thread-Aware Inbound Email Gatekeeper.
  */
-async function sendOpsAlertTemplate(config, toTarget, alertTitle, alertDetails, fallbackImageUrl = null) {
-  const cleanDestination = normalizeE164Phone(toTarget);
-  if (!cleanDestination) return { ok: false, reason: 'Invalid E.164 phone', templateUsed: null };
 
-  const safeTitle = sanitizeMetaTemplateParamText(alertTitle, 'Operations Update');
-  const safeDetails = sanitizeMetaTemplateParamText(alertDetails, 'New operational update available.');
-
-  const opsTemplateName = String(
-    config?.meta?.opsAlertTemplateName ||
-    process.env.WA_OPS_ALERT_TEMPLATE_NAME ||
-    'titan_ops_alert'
-  ).trim();
-
-  const discovered = await discoverApprovedWabaTemplates(config);
-  const opsSchemas = discovered.filter(t => t.name === opsTemplateName);
-
-  const primaryRes = await sendWhatsAppTemplateDetailed(
-    config,
-    cleanDestination,
-    opsTemplateName,
-    {
-      explicitParams: [safeTitle, safeDetails],
-      projectName: 'Bounce Padel',
-      milestoneTitle: safeTitle,
-      progressStr: 'Action / Update',
-      summary: safeDetails
-    },
-    null,
-    opsSchemas
-  );
-
-  if (primaryRes.ok) {
-    return { ok: true, reason: null, templateUsed: opsTemplateName, wamid: primaryRes.wamid };
-  }
-
-  // Seamless fallback to approved `court_status_update` Utility template if `titan_ops_alert` isn't approved yet
-  const defaultImg = fallbackImageUrl || 'https://images.unsplash.com/photo-1698246479704-aebc2fdfbc02?q=80&w=600&auto=format&fit=crop';
-  const cascadeRes = await dispatchPriorityTemplateCascade(
-    config,
-    cleanDestination,
-    {
-      projectName: 'Bounce Padel Ops',
-      milestoneTitle: safeTitle,
-      progressStr: 'Update',
-      summary: safeDetails
-    },
-    defaultImg,
-    false
-  );
-  return cascadeRes;
-}
-
-/**
- * Template-First 8 AM Scheduled Maintenance Reminder (`maintenance_reminder`: {{1}} Court, {{2}} Date, {{3}} Scope).
- * Falls back cleanly to free-form if warm or `titan_ops_alert` / `court_status_update` if template pending.
- */
-async function sendMaintenanceReminderSmart(config, toTarget, { courtName, scheduledLabel, scopeText, fullFallbackCard }) {
-  const cleanDestination = normalizeE164Phone(toTarget);
-  if (!cleanDestination) return { ok: false, reason: 'Invalid E.164 phone' };
-
-  const maintTemplateName = String(
-    config?.meta?.maintenanceReminderTemplateName ||
-    process.env.WA_MAINT_REMINDER_TEMPLATE_NAME ||
-    'maintenance_reminder'
-  ).trim();
-
-  const safeCourt = sanitizeMetaTemplateParamText(courtName, 'Scheduled Court');
-  const safeDate = sanitizeMetaTemplateParamText(scheduledLabel, 'Upcoming');
-  const safeScope = sanitizeMetaTemplateParamText(scopeText, 'Scheduled court maintenance & readiness inspection');
-
-  const discovered = await discoverApprovedWabaTemplates(config);
-  const maintSchemas = discovered.filter(t => t.name === maintTemplateName);
-
-  // 1. Always try dedicated `maintenance_reminder` Utility template first (pierces >24h cold windows cleanly)
-  const tplRes = await sendWhatsAppTemplateDetailed(
-    config,
-    cleanDestination,
-    maintTemplateName,
-    {
-      explicitParams: [safeCourt, safeDate, safeScope],
-      projectName: safeCourt,
-      milestoneTitle: `Scheduled: ${safeDate}`,
-      progressStr: 'Maintenance Reminder',
-      summary: safeScope
-    },
-    null,
-    maintSchemas
-  );
-
-  if (tplRes.ok) {
-    return { ok: true, method: maintTemplateName };
-  }
-
-  // 2. If recipient has a warm <23h window, deliver full rich reminder card directly
-  if (isWithin24hWindow(cleanDestination)) {
-    const sent = await sendWhatsAppMessage(config, cleanDestination, fullFallbackCard || `${safeCourt} (${safeDate}): ${safeScope}`, 1, true);
-    if (sent) return { ok: true, method: 'warm_text' };
-  }
-
-  // 3. Cold fallback to `titan_ops_alert` / `court_status_update`
-  const opsRes = await sendOpsAlertTemplate(
-    config,
-    cleanDestination,
-    `Scheduled Maintenance — ${safeCourt}`,
-    `Scheduled: ${safeDate} | Scope: ${safeScope}`
-  );
-  return { ok: opsRes.ok, method: opsRes.templateUsed || 'ops_fallback', reason: opsRes.reason };
-}
-
-/**
- * Async Webhook Status Error 131047 / 131026 Self-Healing Replay Handler.
- * Invoked from `server.js` whenever Meta's webhook reports `status: "failed"`.
- */
-async function handleAsyncDeliveryFailureReplay(config, statusEvent) {
-  try {
-    if (!statusEvent || String(statusEvent.status || '').toLowerCase() !== 'failed') {
-      return { replayed: false, reason: 'Not a failed status' };
-    }
-
-    const errors = Array.isArray(statusEvent.errors) ? statusEvent.errors : [];
-    const isColdWindowError = errors.some(e => {
-      const code = Number(e?.code || 0);
-      const msg = `${e?.title || ''} ${e?.message || ''} ${e?.error_data?.details || ''}`;
-      return code === 131047 || code === 131026 || /131047|re-engagement|24\s*hour/i.test(msg);
-    });
-
-    if (!isColdWindowError) {
-      return { replayed: false, reason: 'Error is not 131047 cold-window' };
-    }
-
-    const wamid = String(statusEvent.id || '').trim();
-    const cached = wamid ? recentOutboundByWamid.get(wamid) : null;
-    const recipientDigits = normalizeE164Phone(statusEvent.recipient_id || cached?.to || '');
-
-    // Invalidate any stale optimistic 24h timestamp in RAM immediately so subsequent sends know this phone is cold
-    if (recipientDigits) {
-      lastInboundByPhone.delete(recipientDigits);
-      if (recipientDigits.length === 11 && recipientDigits.startsWith('1')) {
-        lastInboundByPhone.delete(recipientDigits.slice(1));
-      }
-    }
-
-    if (!cached || !cached.allowReplay || cached.replayed) {
-      return { replayed: false, reason: cached?.replayed ? 'Already replayed once' : 'No replayable payload cached for wamid' };
-    }
-
-    cached.replayed = true;
-    console.warn(`[131047 Auto-Replay] ♻️ Intercepted async Meta 131047 on ${wamid} for +${recipientDigits}. Replaying via Utility template in 1s...`);
-
-    await new Promise(r => setTimeout(r, 1000));
-    const replayRes = await sendOpsAlertTemplate(
-      config,
-      recipientDigits,
-      cached.title || 'Operations Update',
-      cached.details || 'New Bounce Padel update available.'
-    );
-
-    if (replayRes.ok) {
-      console.log(`[131047 Auto-Replay] ✅ Self-healed delivery to +${recipientDigits} via "${replayRes.templateUsed}".`);
-    } else {
-      console.error(`[131047 Auto-Replay] ❌ Template replay also failed for +${recipientDigits}: ${replayRes.reason}`);
-    }
-
-    return { replayed: replayRes.ok, templateUsed: replayRes.templateUsed || null, reason: replayRes.reason || null };
-  } catch (err) {
-    console.error('[131047 Auto-Replay Exception]:', err.message);
-    return { replayed: false, reason: err.message };
-  }
-}
-
-async function dispatchPriorityTemplateCascade(config, toTarget, variablesObj, headerImageUrl = null, allowHelloWorldWake = false) {
-  const discovered = await discoverApprovedWabaTemplates(config);
-  const candidates = getClientTemplateCascadeOrder(config, discovered, allowHelloWorldWake);
-  let lastResult = { ok: false, reason: 'No template candidates configured', templateUsed: null };
-
-  for (const tplName of candidates) {
-    const matchedSchemas = discovered.filter(t => t.name === tplName);
-    const res = await sendWhatsAppTemplateDetailed(config, toTarget, tplName, variablesObj, headerImageUrl, matchedSchemas);
-    if (res.ok) {
-      return { ok: true, reason: null, templateUsed: tplName, wamid: res.wamid };
-    }
-    lastResult = { ok: false, reason: res.reason, templateUsed: tplName };
-    console.warn(`[Template Cascade] "${tplName}" unavailable for ${toTarget} (${res.reason}). Cascading...`);
-  }
-
-  return lastResult;
-}
-
-async function sendWhatsAppReaction(config, toTarget, messageId, emoji = '⚡') {
-  if (!toTarget || !messageId || !config?.meta?.phoneNumberId) return false;
-  const cleanDestination = normalizeE164Phone(toTarget);
-  if (!cleanDestination) return false;
-
-  const payload = {
-    messaging_product: 'whatsapp',
-    recipient_type: 'individual',
-    to: cleanDestination,
-    type: 'reaction',
-    reaction: { message_id: messageId, emoji: emoji }
-  };
-
-  try {
-    const graphBase = String(config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
-    const res = await fetchWithExponentialBackoff(`${graphBase}/${config.meta.phoneNumberId}/messages`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${config.meta.accessToken}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(payload)
-    }, 2, 15000);
-    return Boolean(res && res.ok);
-  } catch (err) {
-    return false;
-  }
-}
-
-async function sendWhatsAppMessage(config, toTarget, messageBody, retries = 2, allowTemplateFallback = true) {
-  if (!toTarget || !config?.meta?.phoneNumberId) {
-    console.warn(`[Meta Outbound] Aborted: Target missing.`);
-    return false;
-  }
-
-  const cleanDestination = normalizeE164Phone(toTarget);
-  if (!cleanDestination) return false;
-
-  // Ensure Supabase 24h window cache is hydrated once per boot
-  if (!windowStateHydrated) {
-    await hydrateWindowStatesFromSupabase(config).catch(() => {});
-  }
-
-  const { title: opsTitle, details: opsDetails } = summarizeMessageForOpsTemplate(messageBody, 'Operations Update');
-
-  // PROACTIVE 24H COLD-WINDOW GUARD: If window is cold (<23h check fails) and template fallback is allowed,
-  // bypass Meta's async 200 OK trap and fire `titan_ops_alert` Utility template immediately!
-  if (allowTemplateFallback && windowStateHydrated && !isWithin24hWindow(cleanDestination)) {
-    console.log(`[24h Proactive Router] +${cleanDestination} is outside 23h inbound window. Routing directly via Utility template...`);
-    const proactiveRes = await sendOpsAlertTemplate(config, cleanDestination, opsTitle, opsDetails);
-    if (proactiveRes.ok) return true;
-    console.warn(`[24h Proactive Router] Utility template unavailable (${proactiveRes.reason}). Attempting direct text dispatch as fallback...`);
-  }
-
-  const payload = {
-    messaging_product: 'whatsapp',
-    recipient_type: 'individual',
-    to: cleanDestination,
-    type: 'text',
-    text: { body: messageBody }
-  };
-
-  const graphBase = String(config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
-  const url = `${graphBase}/${config.meta.phoneNumberId}/messages`;
-
-  try {
-    const res = await fetchWithExponentialBackoff(url, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${config.meta.accessToken}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(payload)
-    }, retries, 15000);
-
-    if (!res || !res.ok) {
-      const errData = res ? await res.text() : 'Network failure';
-
-      if (allowTemplateFallback && (errData.includes('131047') || errData.includes('131026'))) {
-        console.warn(`[Meta 24h Sync Guard] Window closed for ${cleanDestination}. Routing via sendOpsAlertTemplate...`);
-        const tplRes = await sendOpsAlertTemplate(config, cleanDestination, opsTitle, opsDetails);
-        return tplRes.ok;
-      }
-
-      console.error(`WhatsApp dispatch failed to ${cleanDestination}: ${errData}`);
-      return false;
-    }
-
-    const resData = await res.json().catch(() => ({}));
-    const wamid = resData?.messages?.[0]?.id || null;
-    if (wamid && allowTemplateFallback) {
-      registerOutboundWamidForReplay(wamid, cleanDestination, opsTitle, opsDetails, true);
-    }
-    return true;
-  } catch (err) {
-    console.error(`WhatsApp dispatch exception to ${cleanDestination}:`, err.message);
-    return false;
-  }
-}
-
-async function sendWhatsAppImageDetailed(config, toTarget, imageUrl, captionText = '', retries = 2, allowTextFallback = true) {
-  if (!toTarget || !imageUrl || !config?.meta?.phoneNumberId) {
-    return { ok: false, windowClosed: false, error: 'Missing target or URL' };
-  }
-
-  const cleanDestination = normalizeE164Phone(toTarget);
-  if (!cleanDestination) return { ok: false, windowClosed: false, error: 'Invalid phone' };
-
-  if (!windowStateHydrated) {
-    await hydrateWindowStatesFromSupabase(config).catch(() => {});
-  }
-
-  // Guard against Meta's async 200 OK failure on free-form images when recipient's 24h window is cold
-  if (windowStateHydrated && !isWithin24hWindow(cleanDestination)) {
-    if (!allowTextFallback) {
-      return { ok: false, windowClosed: true, error: 'Recipient outside 23h inbound window (proactive guard)' };
-    }
-    const { title: opsTitle, details: opsDetails } = summarizeMessageForOpsTemplate(
-      `${captionText}\nPhoto: ${imageUrl}`,
-      'Court Photo Update'
-    );
-    const tplRes = await sendOpsAlertTemplate(config, cleanDestination, opsTitle, opsDetails, imageUrl);
-    return { ok: tplRes.ok, windowClosed: !tplRes.ok, error: tplRes.ok ? null : tplRes.reason };
-  }
-
-  const payload = {
-    messaging_product: 'whatsapp',
-    recipient_type: 'individual',
-    to: cleanDestination,
-    type: 'image',
-    image: {
-      link: imageUrl,
-      caption: String(captionText || '').slice(0, 1020)
-    }
-  };
-
-  const graphBase = String(config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
-  const url = `${graphBase}/${config.meta.phoneNumberId}/messages`;
-
-  try {
-    const res = await fetchWithExponentialBackoff(url, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${config.meta.accessToken}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(payload)
-    }, retries, 20000);
-
-    if (res && res.ok) {
-      const resData = await res.json().catch(() => ({}));
-      const wamid = resData?.messages?.[0]?.id || null;
-      if (wamid && allowTextFallback) {
-        const { title: opsTitle, details: opsDetails } = summarizeMessageForOpsTemplate(captionText, 'Photo Update');
-        registerOutboundWamidForReplay(wamid, cleanDestination, opsTitle, `${opsDetails} | Photo: ${imageUrl}`, true);
-      }
-      return { ok: true, windowClosed: false, error: null };
-    }
-
-    const errData = res ? await res.text() : 'Network failure';
-    const isWindowClosed = errData.includes('131047') || errData.includes('131026');
-    console.error(`WhatsApp Media dispatch failed to ${cleanDestination}: ${errData}`);
-
-    if (isWindowClosed || !allowTextFallback) {
-      return { ok: false, windowClosed: isWindowClosed, error: errData };
-    }
-
-    const fallbackText = `${captionText}\n\n📸 *Asset Link:*\n${imageUrl}`;
-    const textSent = await sendWhatsAppMessage(config, cleanDestination, fallbackText, retries, false);
-    return { ok: textSent, windowClosed: false, error: textSent ? null : errData };
-  } catch (err) {
-    console.error(`WhatsApp Media dispatch exception to ${cleanDestination}:`, err.message);
-    return { ok: false, windowClosed: false, error: err.message };
-  }
-}
-
-async function sendWhatsAppImage(config, toTarget, imageUrl, captionText = '', retries = 2) {
-  const result = await sendWhatsAppImageDetailed(config, toTarget, imageUrl, captionText, retries, true);
-  return result.ok;
-}
-
-async function sendWhatsAppButtons(config, toTarget, textBody, buttons = []) {
-  if (!toTarget || !buttons || buttons.length === 0 || !config?.meta?.phoneNumberId) return false;
-
-  const cleanDestination = normalizeE164Phone(toTarget);
-  if (!cleanDestination) return false;
-
-  if (!windowStateHydrated) {
-    await hydrateWindowStatesFromSupabase(config).catch(() => {});
-  }
-
-  const safeBodyText = String(textBody || '').slice(0, 1020);
-  const buttonLabels = buttons.slice(0, 3).map(b => String(b.title || 'Select').trim()).join(' / ');
-  const { title: opsTitle, details: opsDetails } = summarizeMessageForOpsTemplate(
-    `${safeBodyText}\nActions: ${buttonLabels}`,
-    'Actionable Dispatch'
-  );
-
-  // PROACTIVE 24H COLD-WINDOW GUARD FOR INTERACTIVE BUTTONS:
-  // Interactive buttons strictly require an active 24h window. If recipient is cold, fire `titan_ops_alert` immediately!
-  if (windowStateHydrated && !isWithin24hWindow(cleanDestination)) {
-    console.log(`[24h Proactive Buttons Router] +${cleanDestination} is cold (>23h). Delivering via Utility template...`);
-    const coldBtnRes = await sendOpsAlertTemplate(config, cleanDestination, opsTitle, opsDetails);
-    if (coldBtnRes.ok) return true;
-  }
-
-  const actionButtons = buttons.slice(0, 3).map((btn, idx) => {
-    let safeTitle = String(btn.title || 'Select').trim();
-    if (safeTitle.length > 20) {
-      safeTitle = safeTitle.substring(0, 20).trim();
-    }
-    return {
-      type: 'reply',
-      reply: {
-        id: btn.id || `btn_${idx}_${Date.now()}`,
-        title: safeTitle
-      }
-    };
-  });
-
-  const payload = {
-    messaging_product: 'whatsapp',
-    recipient_type: 'individual',
-    to: cleanDestination,
-    type: 'interactive',
-    interactive: {
-      type: 'button',
-      body: { text: safeBodyText },
-      action: { buttons: actionButtons }
-    }
-  };
-
-  const graphBase = String(config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
-  const url = `${graphBase}/${config.meta.phoneNumberId}/messages`;
-
-  try {
-    const res = await fetchWithExponentialBackoff(url, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${config.meta.accessToken}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(payload)
-    }, 2, 15000);
-
-    if (!res || !res.ok) {
-      const errTxt = res ? await res.text() : 'Network failure';
-
-      if (errTxt.includes('131047') || errTxt.includes('131026')) {
-        console.warn(`[Meta 24h Sync Guard] Interactive button window closed for ${cleanDestination}. Routing via sendOpsAlertTemplate...`);
-        const tplRes = await sendOpsAlertTemplate(config, cleanDestination, opsTitle, opsDetails);
-        return tplRes.ok;
-      }
-
-      console.warn(`[Meta Buttons] Rejected: ${errTxt}. Falling back to text.`);
-      const fallbackText = `${safeBodyText}\n\n` + buttons.map(b => `• ${b.title}`).join('\n');
-      return await sendWhatsAppMessage(config, cleanDestination, fallbackText);
-    }
-
-    const resData = await res.json().catch(() => ({}));
-    const wamid = resData?.messages?.[0]?.id || null;
-    if (wamid) {
-      registerOutboundWamidForReplay(wamid, cleanDestination, opsTitle, opsDetails, true);
-    }
-    return true;
-  } catch (err) {
-    const fallbackText = `${safeBodyText}\n\n` + buttons.map(b => `• ${b.title}`).join('\n');
-    return await sendWhatsAppMessage(config, cleanDestination, fallbackText);
-  }
-}
-
-async function sendWhatsAppTemplate(config, toTarget, templateName, variablesObj, headerImageUrl = null) {
-  const res = await sendWhatsAppTemplateDetailed(config, toTarget, templateName, variablesObj, headerImageUrl);
-  return res.ok;
-}
-
-/**
- * V6.4.0 TEMPLATE-FIRST JOY CANNON FAN-OUT
- * Always fires `court_status_update` Utility template first for ALL external & cold subscribers
- * (zero async 200 OK -> 131047 silent drops!). Only uses native warm image card for HQ when HQ is warm (<23h).
- */
-async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText, imageUrl = null, siteRecord = null, airtableWriteWithAutoDrop = null) {
-  if (!phoneNumbersData) return { deliveredCount: 0, fallbackCount: 0, blockedCount: 0 };
-
-  if (!windowStateHydrated) {
-    await hydrateWindowStatesFromSupabase(config).catch(() => {});
-  }
-
-  let rawNumbers = [];
-  if (Array.isArray(phoneNumbersData)) {
-    rawNumbers = phoneNumbersData;
-  } else if (typeof phoneNumbersData === 'string') {
-    rawNumbers = phoneNumbersData.split(/[,;\n]+/);
-  } else {
-    return { deliveredCount: 0, fallbackCount: 0, blockedCount: 0 };
-  }
-
-  const cleanNumbers = rawNumbers
-    .map(n => normalizeE164Phone(n))
-    .filter(n => n.length >= 10 && n.length <= 15);
-
-  const uniqueTargets = [...new Set(cleanNumbers)];
-
-  if (uniqueTargets.length === 0) {
-    console.log(`[Joy Cannon] No valid E164 subscriber numbers found.`);
-    return { deliveredCount: 0, fallbackCount: 0, blockedCount: 0 };
-  }
-
-  if (typeof variablesObjOrText === 'string') {
-    for (const target of uniqueTargets) {
-      await sendWhatsAppMessage(config, target, variablesObjOrText);
-    }
-    return { deliveredCount: uniqueTargets.length, fallbackCount: 0, blockedCount: 0 };
-  }
-
-  console.log(`[Joy Cannon] Broadcasting Template-First milestone to ${uniqueTargets.length} subscriber(s): [${uniqueTargets.join(', ')}]`);
-
-  const isSafeImageUrl = typeof imageUrl === 'string' && /^https?:\/\//i.test(imageUrl) && !/\.mp4(\?|$)/i.test(imageUrl);
-  const headerMedia = isSafeImageUrl
-    ? imageUrl
-    : 'https://images.unsplash.com/photo-1698246479704-aebc2fdfbc02?q=80&w=600&auto=format&fit=crop';
-
-  const blockedDiagnostics = [];
-  const adminPhone = normalizeE164Phone(config?.meta?.targetVerifiedPhone || '');
-  let deliveredCount = 0;
-  let fallbackCount = 0;
-
-  for (const target of uniqueTargets) {
-    try {
-      const targetIsWarm = isWithin24hWindow(target);
-
-      // 1. HQ Warm Convenience: Only send free-form image card to Bob if his 23h window is confirmed warm
-      if (target === adminPhone && targetIsWarm) {
-        const hqCaption =
-          `🎾 *BOUNCE PADEL | COURT STATUS UPDATE*\n` +
-          `━━━━━━━━━━━━━━━━━━━━\n` +
-          `🏟️ *Project:* ${variablesObjOrText.projectName || 'Active Court'}\n` +
-          `🏁 *Milestone:* ${variablesObjOrText.milestoneTitle || 'Milestone Reached'}\n` +
-          `📊 *Progress:* ${variablesObjOrText.progressStr || '[██████████] Ready'}\n` +
-          `━━━━━━━━━━━━━━━━━━━━\n` +
-          `${variablesObjOrText.summary || 'Court maintenance & inspection complete.'}`;
-        const hqImgRes = await sendWhatsAppImageDetailed(config, target, headerMedia, hqCaption, 1, false);
-        if (hqImgRes.ok) {
-          deliveredCount++;
-          continue;
-        }
-      }
-
-      // 2. TEMPLATE-FIRST FOR EVERYONE ELSE (Clients, Rob, Morris, Partner Subscribers — 100% immune to 131047!)
-      const tplResult = await dispatchPriorityTemplateCascade(config, target, variablesObjOrText, headerMedia, false);
-      if (tplResult.ok) {
-        deliveredCount++;
-        const usedShape = tplResult.templateUsed ? resolvedTemplateShapeCache.get(tplResult.templateUsed) : null;
-        if (usedShape && !usedShape.includeImageHeader && isSafeImageUrl && targetIsWarm) {
-          sendWhatsAppImageDetailed(
-            config,
-            target,
-            headerMedia,
-            `📸 *${variablesObjOrText.projectName || 'Court'} — Latest Photo*`,
-            0,
-            false
-          ).catch(() => {});
-        }
-        continue;
-      }
-
-      // 3. Warm Native Fallback ONLY if recipient has a verified warm <23h window
-      if (targetIsWarm) {
-        const fallbackCaption =
-          `🎾 *BOUNCE PADEL | COURT STATUS UPDATE*\n` +
-          `━━━━━━━━━━━━━━━━━━━━\n` +
-          `🏟️ *Project:* ${variablesObjOrText.projectName || 'Active Court'}\n` +
-          `🏁 *Milestone:* ${variablesObjOrText.milestoneTitle || 'Milestone Reached'}\n` +
-          `📊 *Progress:* ${variablesObjOrText.progressStr || '[██████████] Ready'}\n` +
-          `━━━━━━━━━━━━━━━━━━━━\n` +
-          `${variablesObjOrText.summary || 'Court maintenance & inspection complete.'}`;
-
-        const imgResult = await sendWhatsAppImageDetailed(config, target, headerMedia, fallbackCaption, 1, false);
-        if (imgResult.ok) {
-          fallbackCount++;
-          continue;
-        }
-      }
-
-      if (target !== adminPhone) {
-        const isTeammate = await isInternalWorkerPhone(config, target);
-        blockedDiagnostics.push({
-          phone: `+${target}`,
-          isTeammate,
-          templateReason: tplResult.reason || 'Template unavailable'
-        });
-      }
-    } catch (err) {
-      console.error(`[Joy Cannon] Subscriber dispatch error for ${target}:`, err.message);
-    }
-  }
-
-  if (blockedDiagnostics.length > 0 && adminPhone && isWithin24hWindow(adminPhone)) {
-    const lines = blockedDiagnostics.map(d =>
-      `• *${d.phone}*${d.isTeammate ? ' _(Team)_' : ' _(Client)_'} — Template Error: _${d.templateReason}_`
-    );
-    const diagMsg =
-      `⚠️ *JOY CANNON DELIVERY DIAGNOSTIC (${variablesObjOrText.projectName || 'Court'})*\n` +
-      `──────────────────────────────\n` +
-      `${lines.join('\n')}`;
-    await sendWhatsAppMessage(config, adminPhone, diagMsg, 1, false);
-
-    if (siteRecord?.id && typeof airtableWriteWithAutoDrop === 'function') {
-      const prevNote = String(siteRecord.fields?.['Last Note'] || '').slice(0, 500);
-      const fbBreadcrumb = `[JOY_CANNON_DIAG ${new Date().toISOString()}] ${blockedDiagnostics.map(d => `${d.phone}:${d.templateReason}`).join(', ')}`;
-      airtableWriteWithAutoDrop('Sites', {
-        'Last Intent': 'JOY_CANNON_FALLBACK',
-        'Last Note': prevNote ? `${fbBreadcrumb}\n${prevNote}` : fbBreadcrumb
-      }, siteRecord.id).catch(() => {});
-    }
-  }
-
-  return { deliveredCount, fallbackCount, blockedCount: blockedDiagnostics.length };
-}
-
-// ====================================================================
-// 3. GEOSPATIAL, METEOROLOGICAL & RETURNABLES TELEMETRY
-// ====================================================================
-
-function isIndoorSite(site) {
-  if (!site) return false;
-  const fields = site.fields || site;
-  const candidates = [
-    fields['Model Type'],
-    fields['Indoor / Outdoor'],
-    fields['Indoor/Outdoor'],
-    fields['Environment'],
-    fields['Court Classification'],
-    fields['Site Type'],
-    fields['Type'],
-    fields['Foundation Type'],
-    fields['Site Name'],
-    fields['Notes'],
-    fields['Last Note']
-  ];
-  return candidates.some(v => String(v || '').toLowerCase().includes('indoor'));
-}
-
-function isOperationalOrExecutiveSite(site) {
-  if (!site) return false;
-  const fields = site.fields || site;
-  const mode = String(fields['Workflow Mode'] || '').trim().toUpperCase();
-  const readiness = String(fields['Build Readiness Gate'] || '').toUpperCase();
-  const name = String(fields['Site Name'] || '').trim().toLowerCase();
-  return mode === 'EXECUTIVE' || readiness.includes('OPERATIONAL') || name === 'factory';
-}
-
-function buildReturnablesTrackerCard(sites = []) {
-  try {
-    const safeSites = Array.isArray(sites) ? sites.filter(Boolean) : [];
-    const priorityPickup = [];
-    const activeStaging = [];
-
-    for (const site of safeSites) {
-      if (isOperationalOrExecutiveSite(site)) continue;
-      const f = site.fields || {};
-      const name = String(f['Site Name'] || 'Unnamed Court').trim();
-      const hasAFrames = String(f['A-Frames On Site'] || '').trim().toLowerCase() === 'yes';
-      const hasCrates = String(f['Steel Crates On Site'] || '').trim().toLowerCase() === 'yes';
-
-      if (!hasAFrames && !hasCrates) continue;
-
-      const tags = [];
-      if (hasAFrames) tags.push('A-Frame');
-      if (hasCrates) tags.push('Steel Crates');
-
-      const mode = String(f['Workflow Mode'] || '').trim().toUpperCase();
-      const status = String(f['Site Status'] || '').trim().toUpperCase();
-      const gateStr = String(f['Current Gate'] || '').toLowerCase();
-
-      const isReadyOrMaint =
-        mode === 'MAINTENANCE' ||
-        status === 'OPEN_FOR_PLAY' ||
-        (gateStr.includes('ready for play') && mode !== 'INSTALLATION');
-
-      const line = `• *${name}:* ${tags.join(' + ')}`;
-      if (isReadyOrMaint) {
-        priorityPickup.push(line);
-      } else {
-        activeStaging.push(line);
-      }
-    }
-
-    if (priorityPickup.length === 0 && activeStaging.length === 0) {
-      return (
-        `🏗️ *TITAN OS | A-FRAMES & STEEL CRATES*\n` +
-        `──────────────────────────────\n` +
-        `🟢 Zero A-frames or steel crates currently flagged on-site across the fleet.\n\n` +
-        `_Note: Courts automatically flag A-Frames & Crates = Yes on their first installation check-in._`
-      );
-    }
-
-    let card = `🏗️ *TITAN OS | RETURNABLES TRACKER*\n──────────────────────────────\n`;
-
-    if (priorityPickup.length > 0) {
-      card += `🚨 *READY FOR PLAY — PICKUP NEEDED (${priorityPickup.length}):*\n${priorityPickup.join('\n')}\n\n`;
-    } else {
-      card += `🟢 *Forgotten / Ready-to-Play Courts:* None\n\n`;
-    }
-
-    if (activeStaging.length > 0) {
-      card += `🚧 *ACTIVE INSTALLATIONS (${activeStaging.length}):*\n${activeStaging.join('\n')}\n\n`;
-    }
-
-    card += `──────────────────────────────\n_Drop a pin on pickup & voice: "Picked up A-frames and crates, heading to factory"_`;
-    return card.trim();
-  } catch (err) {
-    console.error('[Returnables Card Error]:', err?.message || err);
-    return `⚠️ Could not generate A-Frames & Steel Crates summary.`;
-  }
-}
-
-async function executeReturnablesPickup(config, site, workerName, rawNotes, airtableWriteWithAutoDrop) {
-  if (!site || !site.id || typeof airtableWriteWithAutoDrop !== 'function') return false;
-  try {
-    const text = String(rawNotes || '').toLowerCase();
-    const mentionsOnlyAFrame = /a[-\s]?frame/i.test(text) && !/crate/i.test(text);
-    const mentionsOnlyCrates = /crate/i.test(text) && !/a[-\s]?frame/i.test(text);
-
-    const patch = {
-      'Last Note': `[RETURNABLES PICKUP] ${workerName || 'Crew'} retrieved ${
-        mentionsOnlyAFrame ? 'A-Frame' : (mentionsOnlyCrates ? 'Steel Crates' : 'A-Frame & Steel Crates')
-      } on ${new Date().toLocaleDateString('en-CA')}.`
-    };
-
-    if (!mentionsOnlyCrates) {
-      patch['A-Frames On Site'] = 'No';
-      patch['A-Frames Retrieved'] = true;
-    }
-    if (!mentionsOnlyAFrame) {
-      patch['Steel Crates On Site'] = 'No';
-    }
-
-    const res = await airtableWriteWithAutoDrop('Sites', patch, site.id);
-    return Boolean(res === undefined || res === null || res?.success !== false);
-  } catch (err) {
-    console.error('[Returnables Pickup Error]:', err?.message || err);
-    return false;
-  }
-}
-
-async function geocodeAddressWithGoogle(config, addressString) {
-  const apiKey = config?.google?.apiKey || process.env.GOOGLE_MAPS_API_KEY || process.env.GOOGLE_GEO_KEY;
-  if (!apiKey || !addressString) return null;
-  try {
-    const cleanAddress = addressString.replace(/-{2,}/g, '-').replace(/[^\w\s,#.-]/gi, '').trim();
-    const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(cleanAddress)}&key=${apiKey}`;
-    const res = await fetchWithExponentialBackoff(url, {}, 2, 10000);
-    if (!res || !res.ok) return null;
-    const data = await res.json();
-
-    if (data.status === 'OK' && data.results && data.results.length > 0) {
-      const loc = data.results[0].geometry.location;
-      return { lat: loc.lat, lon: loc.lng, formattedAddress: data.results[0].formatted_address };
-    }
-    return null;
-  } catch (err) {
-    return null;
-  }
-}
-
-function getGoogleMapsLinks(lat, lon) {
-  return {
-    directions: `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`,
-    satellite: `https://www.google.com/maps/@?api=1&map_action=map&center=${lat},${lon}&zoom=20&basemap=satellite`
-  };
-}
-
-function haversineDistanceKm(lat1, lon1, lat2, lon2) {
-  try {
-    const R = 6371;
-    const dLat = (lat2 - lat1) * Math.PI / 180;
-    const dLon = (lon2 - lon1) * Math.PI / 180;
-    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return R * c;
-  } catch (err) {
-    console.warn('[Geo] Haversine km fallback:', err?.message || err);
-    return Infinity;
-  }
-}
-
-async function getHyperlocalWeather(lat, lon) {
-  try {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,dew_point_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m&hourly=precipitation_probability,weather_code&forecast_hours=6`;
-    const res = await fetchWithExponentialBackoff(url, {}, 2, 8000);
-    if (!res || !res.ok) return null;
-    const data = await res.json();
-
-    const maxPrecipProb = Math.max(...(data.hourly?.precipitation_probability || [0]));
-    const currentCode = data.current?.weather_code ?? 0;
-    const isRainingOrStorm = (currentCode >= 51 && currentCode <= 67) || (currentCode >= 80 && currentCode <= 82) || (currentCode >= 95 && currentCode <= 99);
-
-    return {
-      temp: data.current?.temperature_2m || 0,
-      dewPoint: data.current?.dew_point_2m || 0,
-      humidity: data.current?.relative_humidity_2m || 0,
-      precip: data.current?.precipitation || 0,
-      weatherCode: currentCode,
-      isRainingOrStorm,
-      windSpeed: data.current?.wind_speed_10m || 0,
-      windGusts: data.current?.wind_gusts_10m || 0,
-      precipProbability4h: maxPrecipProb
-    };
-  } catch (err) {
-    return null;
-  }
-}
-
-function evaluateWeatherTripwires(weather) {
-  if (!weather) return { criticalAlerts: [], holds: [], warnings: [], nominal: true, fallbackUsed: true, summaryText: '\n⚠️ *WEATHER_TELEMETRY_FALLBACK:* Open-Meteo unavailable; verify site weather visually before adhesive/glass work.' };
-
-  const criticalAlerts = [];
-  const holds = [];
-  const warnings = [];
-  const dewDelta = weather.temp - weather.dewPoint;
-
-  if (weather.weatherCode >= 95 && weather.weatherCode <= 99) {
-    criticalAlerts.push(`⛈️ *SEVERE WEATHER / LIGHTNING:* Evacuate court frame. Immediate safety stand-down.`);
-  }
-  if (weather.windGusts > 60) {
-    criticalAlerts.push(`🌪️ *EXTREME WIND HAZARD (${weather.windGusts} km/h):* Secure all loose materials. Frame and glass hazard.`);
-  }
-  if (weather.temp < 10) {
-    criticalAlerts.push(`❄️ *TURF GLUE CURE HOLD (${weather.temp}°C):* Polyurethane adhesive failure risk. Do not glue turf seams.`);
-  }
-
-  if (weather.windGusts > 37 && weather.windGusts <= 60) {
-    holds.push(`⛔ *WIND HOLD (${weather.windGusts} km/h):* Suction cup glass installation prohibited.`);
-  } else if (weather.windGusts > 28) {
-    warnings.push(`💨 *WIND WARNING (${weather.windGusts} km/h):* Approach glass seating with caution.`);
-  }
-
-  if (weather.humidity > 85 || dewDelta <= 2.5) {
-    holds.push(`💧 *CONDENSATION HOLD:* Dew delta is ${dewDelta.toFixed(1)}°C (Humidity: ${weather.humidity}%). Pad/carpet moisture will ruin adhesive bond.`);
-  }
-
-  if (weather.isRainingOrStorm || weather.precip > 0) {
-    holds.push(`🌧️ *RAIN HOLD:* Active rain detected. Hold outdoor gluing, glass, and mesh.`);
-  } else if (weather.precipProbability4h > 40) {
-    warnings.push(`🌦️ *RAIN PROBABILITY (${weather.precipProbability4h}% in 4h):* Keep blue tarps staged over open turf rolls.`);
-  }
-
-  if (weather.isRainingOrStorm || weather.precip > 0 || weather.humidity > 90) {
-    holds.push(`⏳ *SAND INFILL HOLD:* Wet conditions detected. Silica sand must strictly be applied to dry turf.`);
-  }
-
-  if (weather.temp > 35) {
-    warnings.push(`☀️ *HIGH HEAT ALERT (${weather.temp}°C):* Adhesive pot-life drops to <5 minutes. Mandatory crew shade rest cycles.`);
-  }
-
-  const isNominal = holds.length === 0 && criticalAlerts.length === 0 && warnings.length === 0;
-  let summaryText = '';
-
-  if (criticalAlerts.length > 0) summaryText += `\n` + criticalAlerts.join('\n');
-  if (holds.length > 0) summaryText += `\n` + holds.join('\n');
-  if (warnings.length > 0) summaryText += `\n` + warnings.join('\n');
-  if (isNominal) summaryText += `\n🟢 *Conditions Clear:* Wind (${weather.windSpeed} km/h), Temp (${weather.temp}°C), and moisture clear for work.`;
-
-  return { criticalAlerts, holds, warnings, nominal: isNominal, fallbackUsed: false, summaryText };
-}
-
-// ====================================================================
-// 4. IDENTITY, VOICE-AWARE MULTI-COURT SELECTION & DURABLE PIN LEDGER
-// ====================================================================
-
-function parseCoordinatePair(rawVal) {
-  if (rawVal === null || rawVal === undefined) return null;
-
-  if (Array.isArray(rawVal)) {
-    if (rawVal.length === 0) return null;
-    return parseCoordinatePair(rawVal[0]);
-  }
-
-  if (typeof rawVal === 'object') {
-    const objLat = rawVal.lat ?? rawVal.latitude;
-    const objLon = rawVal.lng ?? rawVal.lon ?? rawVal.longitude;
-    if (objLat !== undefined && objLon !== undefined) {
-      const lat = parseFloat(objLat);
-      const lon = parseFloat(objLon);
-      if (!isNaN(lat) && !isNaN(lon)) return { lat, lon };
-    }
-    return null;
-  }
-
-  const cleaned = String(rawVal)
-    .replace(/Location:\s*/i, '')
-    .replace(/[\u2212\u2013\u2014]/g, '-')
+const crypto = require('crypto');
+const fs = require('fs');
+const https = require('https');
+const os = require('os');
+const path = require('path');
+const { execFile } = require('child_process');
+
+const ISO_DATE_RX = new RegExp('^\\d{4}-\\d{2}-\\d{2}\\x24');
+const TRAILING_SLASH_RX = new RegExp('/+\\x24');
+const JSON_FENCE_START_RX = new RegExp('^```json\\s*', 'i');
+const JSON_FENCE_END_RX = new RegExp('```\\s*\\x24', 'i');
+
+function stripJsonCodeFences(raw) {
+  return String(raw || '')
+    .replace(JSON_FENCE_START_RX, '')
+    .replace(JSON_FENCE_END_RX, '')
     .trim();
-
-  const urlMatch = cleaned.match(/(?:@|[?&](?:q|query|ll|center|destination)=)(-?\d{1,3}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/i);
-  if (urlMatch) {
-    const lat = parseFloat(urlMatch[1]);
-    const lon = parseFloat(urlMatch[2]);
-    if (!isNaN(lat) && !isNaN(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
-      return { lat, lon };
-    }
-  }
-
-  const match = cleaned.match(/(-?\d{1,3}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
-  if (match) {
-    const lat = parseFloat(match[1]);
-    const lon = parseFloat(match[2]);
-    if (!isNaN(lat) && !isNaN(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
-      return { lat, lon };
-    }
-  }
-
-  return null;
 }
 
-async function resolveCoordinates(config, memoryCache, rawLocationOrSite, airtableWriteWithAutoDrop, autoPersistSiteId = null) {
-  let rawValue = rawLocationOrSite;
-  let siteId = autoPersistSiteId;
-  let siteName = null;
+// ====================================================================
+// 0. GLOBAL UTILITIES (BACKOFF, NATIVE HTTPS BUFFER, PRO/FLASH & E.164)
+// ====================================================================
 
-  if (typeof rawLocationOrSite === 'object' && rawLocationOrSite !== null) {
-    if (isOperationalOrExecutiveSite(rawLocationOrSite)) {
-      return null;
-    }
+const PRO_CIRCUIT_COOLDOWN_MS = 10 * 60 * 1000;
+let proCircuitOpenUntil = 0;
 
-    const fields = rawLocationOrSite.fields || rawLocationOrSite;
-    siteId = rawLocationOrSite.id || autoPersistSiteId;
-    siteName = fields['Site Name'] ? String(fields['Site Name']).trim() : null;
-
-    const siteLocationKey = Object.keys(fields).find(
-      k => k.trim().toLowerCase() === 'site location'
-    );
-    rawValue = siteLocationKey ? fields[siteLocationKey] : undefined;
-
-    const directCoords = parseCoordinatePair(rawValue);
-    if (directCoords) return directCoords;
-
-    const explicitLat = fields['Latitude'] ?? fields['Lat'];
-    const explicitLon = fields['Longitude'] ?? fields['Lon'] ?? fields['Lng'];
-    if (explicitLat !== undefined && explicitLon !== undefined && explicitLat !== '' && explicitLon !== '') {
-      const lat = parseFloat(explicitLat);
-      const lon = parseFloat(explicitLon);
-      if (!isNaN(lat) && !isNaN(lon)) return { lat, lon };
-    }
-  } else {
-    const directCoords = parseCoordinatePair(rawValue);
-    if (directCoords) return directCoords;
-  }
-
-  const addressStr = Array.isArray(rawValue) ? String(rawValue[0] || '').trim() : String(rawValue || '').trim();
-  if (addressStr.length > 5 && addressStr !== '[object Object]') {
-    if (memoryCache?.coordinates?.has(addressStr)) {
-      return memoryCache.coordinates.get(addressStr);
-    }
-
-    const googleResult = await geocodeAddressWithGoogle(config, addressStr);
-    if (googleResult) {
-      const coords = { lat: googleResult.lat, lon: googleResult.lon };
-      memoryCache?.coordinates?.set(addressStr, coords);
-      if (siteId && airtableWriteWithAutoDrop) {
-        const coordString = `${googleResult.lat.toFixed(6)}, ${googleResult.lon.toFixed(6)}`;
-        airtableWriteWithAutoDrop('Sites', { 'Site location': coordString }, siteId).catch(() => {});
-      }
-      return coords;
-    }
-  }
-
-  if (siteName && siteName.length > 3) {
-    if (memoryCache?.coordinates?.has(siteName)) {
-      return memoryCache.coordinates.get(siteName);
-    }
-    const googleResult = await geocodeAddressWithGoogle(config, siteName);
-    if (googleResult) {
-      const coords = { lat: googleResult.lat, lon: googleResult.lon };
-      memoryCache?.coordinates?.set(siteName, coords);
-      if (siteId && airtableWriteWithAutoDrop) {
-        const coordString = `${googleResult.lat.toFixed(6)}, ${googleResult.lon.toFixed(6)}`;
-        airtableWriteWithAutoDrop('Sites', { 'Site location': coordString }, siteId).catch(() => {});
-      }
-      return coords;
-    }
-  }
-
-  return null;
+function isProCircuitOpen() {
+  return Date.now() < proCircuitOpenUntil;
 }
 
-function buildMultiCourtPrompt(candidates = [], radiusMeters = 800) {
-  try {
-    const safeCandidates = Array.isArray(candidates)
-      ? candidates.filter(s => s && !isOperationalOrExecutiveSite(s))
-      : [];
-    if (safeCandidates.length === 0) {
-      return `No courts found within ${radiusMeters}m. Reply with the exact court name or drop a WhatsApp location pin on-site.`;
-    }
-
-    const lines = safeCandidates.map((site, idx) => {
-      const name = String(site?.fields?.['Site Name'] || site?.siteName || site?.name || site?.id || `Court ${idx + 1}`).trim();
-      const rawDist = site?.distanceMeters ?? (typeof site?.distanceKm === 'number' ? site.distanceKm * 1000 : null);
-      const dist = Number.isFinite(Number(rawDist)) ? ` (${Math.round(Number(rawDist))}m)` : '';
-      return `${idx + 1}. ${name}${dist}`;
-    });
-
-    return [
-      `📍 Multiple courts found within ${radiusMeters}m. Reply or speak the number or court name:`,
-      ...lines
-    ].join('\n');
-  } catch (err) {
-    console.error('[Multi-Court Prompt] Failed building prompt:', err?.message || err);
-    return 'Multiple courts nearby. Reply or speak the court number or name to set your active site.';
-  }
+function tripProCircuit(reason) {
+  proCircuitOpenUntil = Date.now() + PRO_CIRCUIT_COOLDOWN_MS;
+  console.warn('[Gemini Circuit Breaker] Tripped gemini-2.5-pro cooldown for 10m (' + reason + '). Routing directly to gemini-2.5-flash.');
 }
 
-function resolveCourtSelection(replyText, candidates = []) {
-  try {
-    const raw = String(replyText || '').trim();
-    const list = Array.isArray(candidates) ? candidates.filter(Boolean) : [];
-    if (!raw || list.length === 0) return null;
-
-    const normalizedReply = raw
-      .toLowerCase()
-      .replace(/[.,!?]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-
-    const exactMatch = list.find((site) => {
-      const candidateName = String(site?.fields?.['Site Name'] || site?.siteName || site?.name || '')
-        .trim()
-        .toLowerCase()
-        .replace(/\s+/g, ' ');
-      return candidateName && candidateName === normalizedReply;
-    });
-    if (exactMatch) return exactMatch;
-
-    const partialMatches = list.filter((site) => {
-      const candidateName = String(site?.fields?.['Site Name'] || site?.siteName || site?.name || '')
-        .trim()
-        .toLowerCase()
-        .replace(/\s+/g, ' ');
-      return candidateName && (candidateName.includes(normalizedReply) || normalizedReply.includes(candidateName));
-    });
-    if (partialMatches.length === 1) return partialMatches[0];
-
-    const wordToNum = {
-      one: 1, first: 1, uno: 1, primera: 1,
-      two: 2, second: 2, dos: 2, segunda: 2,
-      three: 3, third: 3, tres: 3, tercera: 3,
-      four: 4, fourth: 4, cuatro: 4, cuarta: 4,
-      five: 5, fifth: 5, cinco: 5,
-      six: 6, sixth: 6, seis: 6,
-      seven: 7, seventh: 7, siete: 7,
-      eight: 8, eighth: 8, ocho: 8,
-      nine: 9, ninth: 9, nueve: 9,
-      ten: 10, tenth: 10, diez: 10
-    };
-
-    let selectedNum = null;
-    const directNumMatch = normalizedReply.match(/^(?:#|number\s+|option\s+|court\s+|cancha\s+|pista\s+)?(\d{1,2})$/i);
-    if (directNumMatch) {
-      selectedNum = Number(directNumMatch[1]);
-    } else {
-      const embeddedCourtMatch = normalizedReply.match(/\b(?:court|cancha|pista|number|option|#)\s*(\d{1,2})\b/i);
-      if (embeddedCourtMatch) {
-        selectedNum = Number(embeddedCourtMatch[1]);
-      } else {
-        for (const [word, val] of Object.entries(wordToNum)) {
-          if (new RegExp(`\\b${word}\\b`, 'i').test(normalizedReply)) {
-            selectedNum = val;
-            break;
-          }
-        }
-      }
-    }
-
-    if (selectedNum !== null) {
-      const courtNamedCandidate = list.filter((site) => {
-        const candidateName = String(site?.fields?.['Site Name'] || site?.siteName || site?.name || '');
-        return new RegExp(`\\b(?:court|cancha|#)?\\s*0*${selectedNum}\\b$`, 'i').test(candidateName.trim());
-      });
-      if (courtNamedCandidate.length === 1) return courtNamedCandidate[0];
-
-      if (selectedNum >= 1 && selectedNum <= list.length) {
-        return list[selectedNum - 1];
-      }
-    }
-
-    return null;
-  } catch (err) {
-    console.error('[Multi-Court Selection] Failed resolving reply:', err?.message || err);
-    return null;
-  }
-}
-
-async function bindSiteContext(config, site, worker, callerIdentity, dispatchTarget, fromPhone, distanceMeters, userLat, userLon, airtableWriteWithAutoDrop, generateMorningEasterEgg, overriddenWeatherStr = '') {
-  const workerName = worker?.fields?.['Full Name'] || callerIdentity.name || 'Tech';
-  const cleanDigits = normalizeE164Phone(fromPhone);
-  if (cleanDigits) {
-    userActiveSiteMap.set(cleanDigits, site.id);
-    if (cleanDigits.length === 11 && cleanDigits.startsWith('1')) {
-      userActiveSiteMap.set(cleanDigits.slice(1), site.id);
-    }
-  }
-
-  let distinctPinDaysCount = 0;
-  let workerPinDatesArr = [];
-  if (worker?.id && site?.id) {
-    distinctPinDaysCount = recordWorkerSitePinDay(site, worker.id);
-    workerMaintenanceArrivalMap.set(`${worker.id}_${site.id}`, Date.now());
-    const siteMap = siteWorkerPinDaysMap.get(site.id);
-    workerPinDatesArr = siteMap?.get(worker.id) ? [...siteMap.get(worker.id)].sort() : [];
-  }
-
-  if (cleanDigits && site?.id) {
-    persistWorkerBindingToSupabase(config, cleanDigits, site.id, worker?.id || null, workerPinDatesArr).catch(() => {});
-  }
-
-  if (worker && worker.id) {
+async function fetchWithExponentialBackoff(url, options = {}, retries = 2, timeoutMs = 45000) {
+  const safeUrl = String(url).split('?')[0];
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      await airtableWriteWithAutoDrop('Workers', { 'Current Site Bound': [site.id] }, worker.id);
-    } catch (e) {
-      console.warn(`[Airtable Auto-Healer] [${new Date().toISOString()}] Ignored missing 'Current Site Bound' field for worker ${worker.id}`);
-    }
-  }
+      const res = await fetch(url, { ...options, signal: controller.signal });
+      clearTimeout(timer);
+      if (res.ok) return res;
 
-  const indoor = isIndoorSite(site);
-  let arrivalWeather = indoor ? '' : overriddenWeatherStr;
-  let hasActiveOutdoorHold = Boolean(!indoor && overriddenWeatherStr && /HOLD|HAZARD|LIGHTNING/i.test(overriddenWeatherStr));
-  let weatherFallbackUsed = false;
-
-  if (!indoor && userLat && userLon && !arrivalWeather) {
-    const weather = await getHyperlocalWeather(userLat, userLon);
-    const evaluated = evaluateWeatherTripwires(weather);
-    arrivalWeather = evaluated.summaryText;
-    weatherFallbackUsed = Boolean(evaluated.fallbackUsed);
-    if (evaluated.criticalAlerts.length > 0 || evaluated.holds.length > 0) {
-      hasActiveOutdoorHold = true;
-    }
-  }
-
-  const cleanHoldSummary = hasActiveOutdoorHold
-    ? ` | Weather Hold: ${String(arrivalWeather).replace(/[\r\n*]+/g, ' ').trim().slice(0, 220)}`
-    : (weatherFallbackUsed ? ' | [WEATHER_TELEMETRY_FALLBACK]' : '');
-
-  const pinLedgerTag = serializeSitePinLedgerTag(site.id);
-  const existingSiteNotes = String(site.fields?.['Notes'] || '').replace(/\[PIN_LEDGER:[^\]]*\]/g, '').trim();
-  const updatedSiteNotes = pinLedgerTag
-    ? (existingSiteNotes ? `${existingSiteNotes}\n${pinLedgerTag}` : pinLedgerTag)
-    : existingSiteNotes;
-
-  const siteBindPatch = {
-    'Last Note': `[SITE BOUND] ${workerName} checked in (${Math.round(distanceMeters)}m from court).${cleanHoldSummary}${pinLedgerTag ? ` ${pinLedgerTag}` : ''}`,
-    'Last Intent': hasActiveOutdoorHold
-      ? 'WEATHER_HOLD_OBSERVED'
-      : (weatherFallbackUsed ? 'WEATHER_TELEMETRY_FALLBACK' : 'PRESENCE_VERIFIED')
-  };
-  if (pinLedgerTag) {
-    siteBindPatch['Notes'] = updatedSiteNotes;
-  }
-
-  airtableWriteWithAutoDrop('Sites', siteBindPatch, site.id).catch(() => {});
-
-  const isMaintenance = site.fields['Workflow Mode'] === 'MAINTENANCE';
-  const statusLine = isMaintenance
-    ? `🛠️ *Mode:* Maintenance`
-    : `📊 *Gate Status:* ${site.fields['Current Gate'] || 'Active'}`;
-
-  const pinDayBadge = (!isMaintenance && distinctPinDaysCount > 0)
-    ? `\n📅 *Crew Check-In Days Logged:* Day ${distinctPinDaysCount}`
-    : '';
-
-  const environmentLine = indoor ? `\n🏢 *Environment:* Indoor Climate-Controlled (Weather Holds Bypassed)` : '';
-
-  let checkinCard = `📍 *TITAN OS | SITE CONTEXT BOUND*\n` +
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `🏟️ *Court:* ${String(site.fields['Site Name'] || '').trim()}\n` +
-    `👤 *Technician:* ${workerName}\n` +
-    `📏 *Distance:* ${Math.round(distanceMeters)}m from court pin\n` +
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `${statusLine}${pinDayBadge}${environmentLine}\n` +
-    (arrivalWeather ? `\n🌤️ *Site Telemetry:*\n${arrivalWeather}\n` : '') +
-    `\n👉 Ready for pre-work sweep, punch list updates, or supply requests.`;
-
-  const prefLang = worker?.fields?.['Language'] || 'English';
-  const todayStr = new Date().toISOString().split('T')[0];
-
-  if (dailyEasterEggTracker.get(fromPhone) !== todayStr && typeof generateMorningEasterEgg === 'function') {
-    const egg = await generateMorningEasterEgg(config, prefLang);
-    checkinCard += egg;
-    dailyEasterEggTracker.set(fromPhone, todayStr);
-  }
-
-  await sendWhatsAppMessage(config, dispatchTarget, checkinCard);
-}
-
-function getUserBoundSiteId(fromPhone) {
-  if (!fromPhone) return null;
-  const cleanDigits = normalizeE164Phone(fromPhone);
-  if (!cleanDigits) return null;
-  if (userActiveSiteMap.has(cleanDigits)) return userActiveSiteMap.get(cleanDigits);
-  if (cleanDigits.length === 11 && cleanDigits.startsWith('1') && userActiveSiteMap.has(cleanDigits.slice(1))) {
-    return userActiveSiteMap.get(cleanDigits.slice(1));
-  }
-  return null;
-}
-
-function updateSessionContext(fromPhone, update) {
-  if (!getUserBoundSiteId(fromPhone)) return;
-  console.log(`[Session State] Updated context for ${fromPhone}:`, update);
-}
-
-// ====================================================================
-// 5. NLP INTENT CLASSIFICATION (WITH PHASE 1 SUPPLIER PIPELINE INTENTS)
-// ====================================================================
-
-async function triageSpokenOrTextNLP(config, rawInput, activeSitesList, isAudio = false, audioItems = [], fromPhone, boundSite = null) {
-  const siteListStr = activeSitesList.map(s => String(s || '').trim()).join(', ');
-  const boundSiteName = boundSite ? String(boundSite.fields?.['Site Name'] || 'Bound Site').trim() : 'None Bound';
-  const boundSiteMode = boundSite ? (boundSite.fields?.['Workflow Mode'] || 'UNKNOWN') : 'NONE';
-  const now = new Date();
-  const currentIsoDate = now.toISOString().split('T')[0];
-  const currentDayOfWeek = now.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'America/New_York' });
-
-  const intentPrompt = `You are the Titan OS Ambient Intelligence Scribe. Classify the intent of the message (supports English, Swahili, Spanish, Punjabi, Hindi, and multilingual voice notes).
-Current Date: ${currentIsoDate} (${currentDayOfWeek})
-Active Registry: [${siteListStr}]
-Currently Bound Site: ${boundSiteName}
-Currently Bound Site Mode: ${boundSiteMode}
-
-Input: "${typeof rawInput === 'string' ? rawInput : 'Spoken Voice Memo'}"
-
-Respond STRICTLY with JSON:
-{
-  "intent": "WEEKLY_HOURS_LOG|SUPPLIER_STEEL_DISPATCH|SUPPLIER_CRATE_READY|CREATE_MAINTENANCE_TICKET|CREATE_ESTIMATE|CONVERT_ESTIMATE|CREATE_INVOICE|CHANGE_ORDER|AR_LOOKUP|ORACLE_QUERY|INVENTORY_QUERY|INVENTORY_UPDATE|EQUIPMENT_QUERY|EQUIPMENT_UPDATE|RETURNABLES_QUERY|RETURNABLES_PICKUP|READINESS_QUERY|NAVIGATION_QUERY|COURT_SPECS_QUERY|DYNAMIC_SITE_UPDATE|LOGISTICS_DISPATCH|LEDGER_QUERY|UNKNOWN",
-  "referenced_site_name": "string (extract the exact site name, kit ID, or street address if explicitly mentioned, else null)",
-  "scheduled_date": "YYYY-MM-DD or null (resolve relative dates like 'this coming Wednesday', 'tomorrow', or 'next Monday' using Current Date)",
-  "reported_hours": number or null (extract numeric weekly/total hours worked if intent is WEEKLY_HOURS_LOG, else null),
-  "qbo_customer_name": "string (extract the client name if mentioned for finance)",
-  "transcript_en": "string (the english translation of the text or audio)",
-  "structured_payload": {}
-}
-
-Rules:
-- If the user sends a command without explicit update data, DO NOT extract null values inside structured_payload. Return an empty JSON object {} for structured_payload.
-- SUPPLIER PIPELINE ("Be Water" Shop -> JFab Paint -> Site):
-  1. SUPPLIER_STEEL_DISPATCH: If a driver/worker states they are loading, taking, hauling, or sending raw steel / a court kit to John, JFab, Bruce County, or the paint shop (e.g., "Taking Kit 14 to John for black paint", "Steel loaded and heading to JFab", "En route to paint shop with two black courts"), classify strictly as SUPPLIER_STEEL_DISPATCH. Extract any site/kit ID into referenced_site_name and put {"kit_label": "string", "paint_color": "string or Unspecified", "supplier": "JFab", "notes": "any missing/galvanizing notes"} into structured_payload.
-  2. SUPPLIER_CRATE_READY: If the paint shop / fabricator (e.g., John / JFab) or worker reports that painted steel / a court crate is finished, painted, crated, or ready for pickup at the paint shop (e.g., "Black court Kit 14 is painted and crated, ready for pickup", "Court steel is done at JFab, still waiting on galvanized entrance plates"), classify strictly as SUPPLIER_CRATE_READY. Put {"kit_label": "string", "paint_color": "string", "missing_caveats": "string or None"} into structured_payload.
-- WEEKLY_HOURS_LOG ("Be Water" Crew Timesheets):
-  - If a worker reports their weekly or total hours worked via text or voice (e.g., "52 this week", "Evening total hours 56 Thankyou", "Hello boss...67 hrs this week", "I worked 44.5 hours"), MUST classify strictly as WEEKLY_HOURS_LOG, extract the numeric hours into reported_hours, and set structured_payload to {"reported_hours": number}.
-- A-FRAMES & STEEL CRATES ("Be Water" Returnables):
-  1. RETURNABLES_QUERY: If the user asks where the A-frames or steel crates are across sites, classify strictly as RETURNABLES_QUERY and set structured_payload to {"returnables_lookup": true}.
-  2. RETURNABLES_PICKUP: If the user says they are picking up, retrieving, clearing, or taking empty A-frames and/or steel crates from a court site back to the factory/yard, classify strictly as RETURNABLES_PICKUP and extract referenced_site_name if mentioned.
-  3. Leaving Returnables Explicitly: If the user explicitly states they dropped off or left A-frames or crates at a specific site, classify as DYNAMIC_SITE_UPDATE and set structured_payload to {"A-Frames On Site": "Yes", "Steel Crates On Site": "Yes"}.
-- CREATE_MAINTENANCE_TICKET:
-  1. Explicit Scheduling / Rescheduling: If the user asks to create, log, schedule, move, or reschedule a maintenance ticket, service ticket, or daily assignment for court maintenance or glass/turf work (e.g., "Move maintenance to next Wednesday", "Schedule maintenance at RCOR for turf seam grooming"), MUST classify as CREATE_MAINTENANCE_TICKET. Extract the explicit site into referenced_site_name, resolve any date into scheduled_date (YYYY-MM-DD), and put {"item": "maintenance scope"} into structured_payload.
-  2. On-Site Natural Narration ("Be Water"): If Currently Bound Site Mode is "MAINTENANCE" and the technician speaks or texts naturally about arriving on-site, starting a shift, or performing maintenance work on the court, MUST classify as CREATE_MAINTENANCE_TICKET.
-  - DO NOT classify maintenance tickets, supplier paint runs, weekly hours, or A-frame pickups as LOGISTICS_DISPATCH.
-- LOGISTICS_DISPATCH: Only classify as LOGISTICS_DISPATCH when field crew actively need urgent parts/materials delivered to a build site or report missing kit hardware on an active install (e.g., "We're missing silicone", "Missing bolts", "Entrance plates didn't come with the installation kit"). Put {"item": "what is needed"} in structured_payload.
-- COURT_SPECS_QUERY: If the user asks about a specific site's court details, configuration, specifications, lights, turf color, steel color, glass, manufacturer, gate, status, or address, classify as COURT_SPECS_QUERY and extract the site name or street address into referenced_site_name.
-- NAVIGATION_QUERY: If the user asks for directions, a map, pin, or address to drive to a site, classify as NAVIGATION_QUERY.
-- LEDGER_QUERY: If the user asks analytical questions across the fleet or database, classify as LEDGER_QUERY.
-- DYNAMIC_SITE_UPDATE: If the user asks to update site fields or set maintenance subscribers, classify as DYNAMIC_SITE_UPDATE.
-- EQUIPMENT_QUERY / EQUIPMENT_UPDATE: For serialized fleet trailers, glass movers, and forklifts (NOT A-frames or steel crates).
-- INVENTORY_QUERY / INVENTORY_UPDATE: If the user asks for their inventory list, weekly count, low stock, checks stock levels, or reports yard counts/usage.
-- ORACLE_QUERY: If the user asks engineering, blueprint, concrete slab thickness, anchor bolt torque, hurricane wind-load, BOM counts, or lighting specification questions from technical manuals.
-- READINESS_QUERY: Only classify as READINESS_QUERY if they explicitly ask if a site is ready to mobilize or build.`;
-
-  const contentParts = [{ text: intentPrompt }];
-
-  if (isAudio && audioItems.length > 0) {
-    for (const item of audioItems) {
-      if (item.uri) {
-        contentParts.push({ file_data: { mime_type: item.mimeType, file_uri: item.uri } });
-      } else if (item.buffer) {
-        contentParts.push({
-          inline_data: {
-            mime_type: item.mimeType,
-            data: item.buffer.toString('base64')
-          }
-        });
+      if (res.status >= 400 && res.status < 500 && res.status !== 429) {
+        return res;
       }
+
+      if (attempt === retries) return res;
+      throw new Error('HTTP ' + res.status);
+    } catch (err) {
+      clearTimeout(timer);
+      if (attempt === retries) throw err;
+      const delay = 1000 * Math.pow(2, attempt);
+      console.warn('[Network Retry] Attempt ' + (attempt + 1) + ' failed for ' + safeUrl + ' (' + err.message + '). Retrying in ' + delay + 'ms...');
+      await new Promise(r => setTimeout(r, delay));
     }
   }
+}
 
-  const payload = {
-    contents: [{ parts: contentParts }],
+function postRawHttpsBuffer(targetUrl, headersObj = {}, bodyBuffer, timeoutMs = 35000) {
+  return new Promise((resolve, reject) => {
+    try {
+      const parsed = new URL(targetUrl);
+      const payloadBuf = Buffer.isBuffer(bodyBuffer)
+        ? bodyBuffer
+        : Buffer.from(bodyBuffer || '');
+
+      const reqHeaders = {
+        ...headersObj,
+        'Content-Length': payloadBuf.length
+      };
+
+      const req = https.request(
+        {
+          protocol: parsed.protocol,
+          hostname: parsed.hostname,
+          port: parsed.port || 443,
+          path: parsed.pathname + parsed.search,
+          method: 'POST',
+          headers: reqHeaders
+        },
+        (res) => {
+          const chunks = [];
+          res.on('data', (chunk) => chunks.push(chunk));
+          res.on('end', () => {
+            const text = Buffer.concat(chunks).toString('utf8');
+            resolve({
+              ok: res.statusCode >= 200 && res.statusCode < 300,
+              status: res.statusCode || 0,
+              bodyText: text
+            });
+          });
+        }
+      );
+
+      req.setTimeout(timeoutMs, () => {
+        req.destroy(new Error('HTTPS upload timeout after ' + timeoutMs + 'ms'));
+      });
+      req.on('error', (err) => reject(err));
+      req.write(payloadBuf);
+      req.end();
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+function buildGeminiCandidateUrls(config, retries, timeoutMs, preferFlash = false) {
+  const apiKey = String(config?.gemini?.apiKey || process.env.GEMINI_API_KEY || '').trim();
+  const baseEndpoint = String(config?.gemini?.endpoint || 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent').trim();
+  const proEndpoint = baseEndpoint;
+  const flashEndpoint = baseEndpoint.includes('gemini-2.5-pro')
+    ? baseEndpoint.replace('gemini-2.5-pro', 'gemini-2.5-flash')
+    : baseEndpoint.replace(/gemini-[^:]+/, 'gemini-2.5-flash');
+
+  const proCandidate = {
+    label: 'gemini-2.5-pro',
+    url: proEndpoint + '?key=' + apiKey,
+    retries: 0,
+    timeoutMs: Math.min(timeoutMs, 18000)
+  };
+  const flashCandidate = {
+    label: 'gemini-2.5-flash',
+    url: flashEndpoint + '?key=' + apiKey,
+    retries: Math.max(1, retries),
+    timeoutMs
+  };
+
+  const candidates = [];
+
+  if (preferFlash) {
+    candidates.push(flashCandidate);
+    if (!isProCircuitOpen()) candidates.push(proCandidate);
+    return candidates;
+  }
+
+  if (!isProCircuitOpen()) {
+    candidates.push(proCandidate);
+  }
+  candidates.push(flashCandidate);
+  return candidates;
+}
+
+async function callGeminiFastJson(config, payload, retries = 2, timeoutMs = 45000, preferFlash = true) {
+  const cleanPayload = {
+    ...payload,
     generationConfig: {
+      ...(payload.generationConfig || {}),
       temperature: 0.0,
       responseMimeType: 'application/json'
     }
   };
+  delete cleanPayload.generationConfig.thinkingConfig;
 
-  const res = await callGeminiFastJson(config, payload, 2, 35000, true);
+  const bodyStr = JSON.stringify(cleanPayload);
+  const candidates = buildGeminiCandidateUrls(config, retries, timeoutMs, preferFlash);
 
-  if (!res || !res.ok) {
-    const errorText = res ? await res.text() : 'Network timeout';
-    throw new Error(`Gemini NLP failed: ${errorText}`);
+  let lastRes = null;
+  let lastErr = null;
+
+  for (const candidate of candidates) {
+    try {
+      const res = await fetchWithExponentialBackoff(candidate.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: bodyStr
+      }, candidate.retries, candidate.timeoutMs);
+
+      if (res && res.ok) {
+        if (candidate.label === 'gemini-2.5-pro' && proCircuitOpenUntil !== 0) {
+          proCircuitOpenUntil = 0;
+        }
+        return res;
+      }
+
+      lastRes = res;
+      const status = res ? res.status : 'NET';
+      if (candidate.label === 'gemini-2.5-pro' && (status === 503 || status === 429 || status === 500 || status === 504)) {
+        tripProCircuit('HTTP ' + status);
+      } else {
+        console.warn('[Gemini FastJSON] ' + candidate.label + ' returned HTTP ' + status + '. Cascading to next model...');
+      }
+    } catch (err) {
+      lastErr = err;
+      if (candidate.label === 'gemini-2.5-pro') {
+        tripProCircuit(err.message || 'Timeout');
+      } else {
+        console.warn('[Gemini FastJSON] ' + candidate.label + ' exception (' + err.message + ').');
+      }
+    }
   }
 
-  const data = await res.json();
-  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!rawText) return null;
+  if (lastRes) return lastRes;
+  throw lastErr || new Error('All Gemini endpoints unavailable');
+}
 
-  return JSON.parse(rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
+const INTL_TRUNK_ZERO_RX = new RegExp('^(44|33|49|31|32|41|43|46|48|351|353|358)0(\\d{7,11})\\x24');
+
+function normalizeE164Phone(raw) {
+  try {
+    if (raw === null || raw === undefined) return '';
+    const str = String(raw).trim();
+    if (!str) return '';
+
+    const hasExplicitPlus = str.startsWith('+');
+    const hasDoubleZeroPrefix = !hasExplicitPlus && str.startsWith('00');
+
+    let digits = str.replace(/\D/g, '');
+    if (!digits) return '';
+
+    if (hasDoubleZeroPrefix && digits.startsWith('00')) {
+      digits = digits.slice(2);
+    }
+
+    digits = digits.replace(INTL_TRUNK_ZERO_RX, (_, p1, p2) => p1 + p2);
+
+    if (!hasExplicitPlus && !hasDoubleZeroPrefix && digits.length === 10) {
+      digits = '1' + digits;
+    }
+
+    return digits;
+  } catch (err) {
+    console.warn('[Phone Normalizer] Fallback on invalid input:', err?.message || err);
+    return '';
+  }
+}
+
+// ====================================================================
+// 1. IN-MEMORY DEBOUNCERS, 24H WINDOW STATE, REPLAY QUEUE & PIN LEDGERS
+// ====================================================================
+const mediaDebounceQueues = new Map();
+const DEBOUNCE_DELAY_MS = 3500;
+const lastDroppedCoordinates = new Map();
+const userActiveSiteMap = new Map();
+const dailyEasterEggTracker = new Map();
+const resolvedTemplateShapeCache = new Map();
+const siteCumulativeGatesMap = new Map();
+
+const lastInboundByPhone = new Map();
+const SAFE_24H_WINDOW_MS = 23 * 60 * 60 * 1000;
+let windowStateHydrated = false;
+
+const recentOutboundByWamid = new Map();
+const RECENT_OUTBOUND_TTL_MS = 10 * 60 * 1000;
+
+function pruneRecentOutboundWamids() {
+  const now = Date.now();
+  for (const [wamid, entry] of recentOutboundByWamid.entries()) {
+    if (now - (entry.createdAtMs || 0) > RECENT_OUTBOUND_TTL_MS) {
+      recentOutboundByWamid.delete(wamid);
+    }
+  }
+}
+
+function registerOutboundWamidForReplay(wamid, toPhone, title, details, allowReplay = true) {
+  if (!wamid || !toPhone) return;
+  pruneRecentOutboundWamids();
+  recentOutboundByWamid.set(String(wamid).trim(), {
+    to: normalizeE164Phone(toPhone),
+    title: String(title || 'Operations Update').trim().slice(0, 140),
+    details: String(details || '').replace(/[\r\n\t]+/g, ' | ').replace(/\s{2,}/g, ' ').trim().slice(0, 820),
+    allowReplay: Boolean(allowReplay),
+    replayed: false,
+    createdAtMs: Date.now()
+  });
+}
+
+async function hydrateWindowStatesFromSupabase(config, force = false) {
+  if (windowStateHydrated && !force) return lastInboundByPhone.size;
+  if (!config?.supabase?.url || !config?.supabase?.serviceRoleKey) return 0;
+
+  const tableName = config.supabase.tableWindowState || 'whatsapp_window_state';
+  try {
+    const cutoffIso = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+    const url = config.supabase.url + '/rest/v1/' + tableName + '?last_inbound_at=gte.' + encodeURIComponent(cutoffIso) + '&select=phone_e164,last_inbound_at&limit=500';
+    const res = await fetchWithExponentialBackoff(url, {
+      headers: {
+        'apikey': config.supabase.serviceRoleKey,
+        'Authorization': 'Bearer ' + config.supabase.serviceRoleKey,
+        'Accept': 'application/json'
+      }
+    }, 1, 10000);
+
+    if (!res || !res.ok) {
+      const errTxt = res ? await res.text().catch(() => '') : 'Network error';
+      console.warn('[24h Window Hydrate] Supabase HTTP ' + (res ? res.status : 'NET') + ' on ' + tableName + ': ' + errTxt.slice(0, 140));
+      return lastInboundByPhone.size;
+    }
+
+    const rows = await res.json();
+    if (Array.isArray(rows)) {
+      for (const row of rows) {
+        const clean = normalizeE164Phone(row?.phone_e164);
+        const ts = row?.last_inbound_at ? new Date(row.last_inbound_at).getTime() : NaN;
+        if (clean && Number.isFinite(ts)) {
+          const existing = lastInboundByPhone.get(clean) || 0;
+          if (ts > existing) lastInboundByPhone.set(clean, ts);
+        }
+      }
+    }
+    windowStateHydrated = true;
+    console.log('[24h Window Hydrate] Hydrated ' + lastInboundByPhone.size + ' active WhatsApp window state(s) from Supabase.');
+    return lastInboundByPhone.size;
+  } catch (err) {
+    console.warn('[24h Window Hydrate] Warning:', err.message);
+    return lastInboundByPhone.size;
+  }
+}
+
+async function recordInboundWindowOpen(config, rawPhone, inboundTimestampMs = Date.now()) {
+  const cleanDigits = normalizeE164Phone(rawPhone);
+  if (!cleanDigits) return false;
+
+  const safeMs = Number.isFinite(Number(inboundTimestampMs)) && Number(inboundTimestampMs) > 0
+    ? Number(inboundTimestampMs)
+    : Date.now();
+
+  lastInboundByPhone.set(cleanDigits, safeMs);
+  if (cleanDigits.length === 11 && cleanDigits.startsWith('1')) {
+    lastInboundByPhone.set(cleanDigits.slice(1), safeMs);
+  }
+
+  if (!config?.supabase?.url || !config?.supabase?.serviceRoleKey) return true;
+  const tableName = config.supabase.tableWindowState || 'whatsapp_window_state';
+  const isoTs = new Date(safeMs).toISOString();
+
+  try {
+    const res = await fetch(config.supabase.url + '/rest/v1/' + tableName + '?on_conflict=phone_e164', {
+      method: 'POST',
+      headers: {
+        'apikey': config.supabase.serviceRoleKey,
+        'Authorization': 'Bearer ' + config.supabase.serviceRoleKey,
+        'Content-Type': 'application/json',
+        'Prefer': 'resolution=merge-duplicates,return=minimal'
+      },
+      body: JSON.stringify({
+        phone_e164: cleanDigits,
+        last_inbound_at: isoTs,
+        updated_at: new Date().toISOString()
+      })
+    });
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      console.warn('[24h Window Persist] HTTP ' + res.status + ' on ' + tableName + ': ' + txt.slice(0, 120));
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn('[24h Window Persist] Exception:', err.message);
+    return false;
+  }
+}
+
+function getLastInboundTimestampMs(rawPhone) {
+  const cleanDigits = normalizeE164Phone(rawPhone);
+  if (!cleanDigits) return 0;
+  const direct = lastInboundByPhone.get(cleanDigits) || 0;
+  if (direct > 0) return direct;
+  if (cleanDigits.length === 11 && cleanDigits.startsWith('1')) {
+    return lastInboundByPhone.get(cleanDigits.slice(1)) || 0;
+  }
+  return 0;
+}
+
+function isWithin24hWindow(rawPhone, windowDurationMs = SAFE_24H_WINDOW_MS) {
+  const lastTs = getLastInboundTimestampMs(rawPhone);
+  if (!lastTs) return false;
+  const ageMs = Date.now() - lastTs;
+  return ageMs >= -60000 && ageMs < windowDurationMs;
+}
+
+const wabaTemplateSchemaCache = {
+  discoveredWabaId: '',
+  fetchedAtMs: 0,
+  templates: []
+};
+const WABA_TEMPLATE_CACHE_TTL_MS = 15 * 60 * 1000;
+
+const siteWorkerPinDaysMap = new Map();
+const workerMaintenanceArrivalMap = new Map();
+const workerWeeklyMaintHoursMap = new Map();
+
+function getIsoWeekKey(dateObj = new Date()) {
+  const d = new Date(Date.UTC(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+  return String(d.getUTCFullYear()) + '-W' + String(weekNo).padStart(2, '0');
+}
+
+async function persistWorkerBindingToSupabase(config, phone, siteId, workerId = null, pinDaysArr = []) {
+  const cleanDigits = normalizeE164Phone(phone);
+  if (cleanDigits && siteId) {
+    userActiveSiteMap.set(cleanDigits, siteId);
+    if (cleanDigits.length === 11 && cleanDigits.startsWith('1')) {
+      userActiveSiteMap.set(cleanDigits.slice(1), siteId);
+    }
+  }
+
+  if (!config?.supabase?.url || !config?.supabase?.serviceRoleKey || !cleanDigits || !siteId) return false;
+
+  const bindingTable = config.supabase.tableWorkerBindings || 'worker_site_bindings';
+  try {
+    const res = await fetch(config.supabase.url + '/rest/v1/' + bindingTable + '?on_conflict=phone_e164', {
+      method: 'POST',
+      headers: {
+        'apikey': config.supabase.serviceRoleKey,
+        'Authorization': 'Bearer ' + config.supabase.serviceRoleKey,
+        'Content-Type': 'application/json',
+        'Prefer': 'resolution=merge-duplicates,return=minimal'
+      },
+      body: JSON.stringify({
+        phone_e164: cleanDigits,
+        site_id: siteId,
+        worker_id: workerId || null,
+        pin_days: Array.isArray(pinDaysArr) ? pinDaysArr : [],
+        updated_at: new Date().toISOString()
+      })
+    });
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      console.warn('[Durable Binding] Supabase upsert HTTP ' + res.status + ' on ' + bindingTable + ': ' + txt.slice(0, 120));
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn('[Durable Binding] Supabase write exception:', err.message);
+    return false;
+  }
+}
+
+async function recoverDurableWorkerBinding(config, phone) {
+  const cleanDigits = normalizeE164Phone(phone);
+  if (!cleanDigits) return null;
+
+  if (userActiveSiteMap.has(cleanDigits)) return userActiveSiteMap.get(cleanDigits);
+  if (cleanDigits.length === 11 && cleanDigits.startsWith('1') && userActiveSiteMap.has(cleanDigits.slice(1))) {
+    return userActiveSiteMap.get(cleanDigits.slice(1));
+  }
+
+  if (!config?.supabase?.url || !config?.supabase?.serviceRoleKey) return null;
+  const bindingTable = config.supabase.tableWorkerBindings || 'worker_site_bindings';
+
+  try {
+    const candidates = [cleanDigits];
+    if (cleanDigits.length === 11 && cleanDigits.startsWith('1')) candidates.push(cleanDigits.slice(1));
+    const inFilter = candidates.map(c => '"' + c + '"').join(',');
+    const url = config.supabase.url + '/rest/v1/' + bindingTable + '?phone_e164=in.(' + encodeURIComponent(inFilter) + ')&select=site_id,worker_id,pin_days&order=updated_at.desc&limit=1';
+    const res = await fetch(url, {
+      headers: {
+        'apikey': config.supabase.serviceRoleKey,
+        'Authorization': 'Bearer ' + config.supabase.serviceRoleKey,
+        'Accept': 'application/json'
+      }
+    });
+    if (!res.ok) return null;
+    const rows = await res.json();
+    const row = Array.isArray(rows) ? rows[0] : null;
+    if (row?.site_id) {
+      userActiveSiteMap.set(cleanDigits, row.site_id);
+      if (row.worker_id && Array.isArray(row.pin_days) && row.pin_days.length > 0) {
+        if (!siteWorkerPinDaysMap.has(row.site_id)) siteWorkerPinDaysMap.set(row.site_id, new Map());
+        const sMap = siteWorkerPinDaysMap.get(row.site_id);
+        if (!sMap.has(row.worker_id)) sMap.set(row.worker_id, new Set());
+        row.pin_days.filter(d => ISO_DATE_RX.test(String(d))).forEach(d => sMap.get(row.worker_id).add(String(d)));
+      }
+      return row.site_id;
+    }
+  } catch (err) {
+    console.warn('[Durable Binding] Supabase recovery warning:', err.message);
+  }
+  return null;
+}
+
+function hydrateSitePinLedgerFromRecord(site) {
+  if (!site || !site.id) return new Map();
+  if (!siteWorkerPinDaysMap.has(site.id)) {
+    siteWorkerPinDaysMap.set(site.id, new Map());
+  }
+  const siteMap = siteWorkerPinDaysMap.get(site.id);
+
+  try {
+    const rawBlob = String(site.fields?.['Notes'] || '') + '\n' + String(site.fields?.['Last Note'] || '');
+    const tagMatches = [...rawBlob.matchAll(/\[PIN_LEDGER:([^\]]+)\]/g)];
+    for (const m of tagMatches) {
+      const entries = String(m[1] || '').split(';').map(s => s.trim()).filter(Boolean);
+      for (const entry of entries) {
+        const [workerId, datesCsv] = entry.split('=');
+        if (!workerId || !datesCsv) continue;
+        if (!siteMap.has(workerId)) siteMap.set(workerId, new Set());
+        const setRef = siteMap.get(workerId);
+        datesCsv.split(',').map(d => d.trim()).filter(d => ISO_DATE_RX.test(d)).forEach(d => setRef.add(d));
+      }
+    }
+  } catch (err) {
+    console.warn('[Pin Ledger Hydrate Warning]:', err.message);
+  }
+
+  return siteMap;
+}
+
+function serializeSitePinLedgerTag(siteId) {
+  const siteMap = siteWorkerPinDaysMap.get(siteId);
+  if (!siteMap || siteMap.size === 0) return '';
+  const parts = [];
+  for (const [workerId, dateSet] of siteMap.entries()) {
+    if (!dateSet || dateSet.size === 0) continue;
+    const sorted = [...dateSet].sort().slice(-14);
+    parts.push(workerId + '=' + sorted.join(','));
+  }
+  return parts.length > 0 ? '[PIN_LEDGER:' + parts.join(';') + ']' : '';
+}
+
+function recordWorkerSitePinDay(site, workerId, isoDate = null) {
+  if (!site?.id || !workerId) return 0;
+  const siteMap = hydrateSitePinLedgerFromRecord(site);
+  if (!siteMap.has(workerId)) {
+    siteMap.set(workerId, new Set());
+  }
+  const today = isoDate || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+  siteMap.get(workerId).add(today);
+  return siteMap.get(workerId).size;
+}
+
+function getSitePinDaysPlainObject(site) {
+  const siteMap = hydrateSitePinLedgerFromRecord(site);
+  const out = {};
+  for (const [wId, setRef] of siteMap.entries()) {
+    out[wId] = [...setRef];
+  }
+  return out;
+}
+
+function getWorkerWeeklyMaintHours(workerId) {
+  if (!workerId) return 0;
+  const key = workerId + '_' + getIsoWeekKey(new Date());
+  return Number((workerWeeklyMaintHoursMap.get(key) || 0).toFixed(2));
+}
+
+function addWorkerWeeklyMaintHours(workerId, hoursDelta) {
+  if (!workerId || !Number.isFinite(hoursDelta) || hoursDelta <= 0) return 0;
+  const key = workerId + '_' + getIsoWeekKey(new Date());
+  const prev = workerWeeklyMaintHoursMap.get(key) || 0;
+  const updated = Number((prev + hoursDelta).toFixed(2));
+  workerWeeklyMaintHoursMap.set(key, updated);
+  return updated;
+}
+
+// ====================================================================
+// 2. OUTBOUND MESSAGING, TEMPLATE-FIRST ROUTER & 131047 AUTO-REPLAY
+// ====================================================================
+
+function cleanWabaId(config) {
+  return String(
+    wabaTemplateSchemaCache.discoveredWabaId ||
+    config?.meta?.wabaId ||
+    process.env.META_WABA_ID ||
+    process.env.WHATSAPP_WABA_ID ||
+    process.env.WABA_ID ||
+    ''
+  ).replace(/\s+/g, '').trim();
+}
+
+async function resolveWabaIdAutomatically(config) {
+  const existing = cleanWabaId(config);
+  if (existing) return existing;
+  if (!config?.meta?.phoneNumberId || !config?.meta?.accessToken) return '';
+
+  const graphBase = String(config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(TRAILING_SLASH_RX, '');
+
+  try {
+    const debugUrl = graphBase + '/debug_token?input_token=' + encodeURIComponent(config.meta.accessToken) + '&access_token=' + encodeURIComponent(config.meta.accessToken);
+    const dbgRes = await fetchWithExponentialBackoff(debugUrl, {}, 0, 8000);
+    if (dbgRes && dbgRes.ok) {
+      const dbgData = await dbgRes.json().catch(() => ({}));
+      const scopes = Array.isArray(dbgData?.data?.granular_scopes) ? dbgData.data.granular_scopes : [];
+      const wabaScope = scopes.find(s =>
+        (s.scope === 'whatsapp_business_management' || s.scope === 'whatsapp_business_messaging') &&
+        Array.isArray(s.target_ids) &&
+        s.target_ids.length > 0
+      );
+      if (wabaScope?.target_ids?.[0]) {
+        wabaTemplateSchemaCache.discoveredWabaId = String(wabaScope.target_ids[0]).trim();
+        console.log('[WABA Auto-Discovery] Resolved WABA ID ' + wabaTemplateSchemaCache.discoveredWabaId + ' via token granular_scopes.');
+        return wabaTemplateSchemaCache.discoveredWabaId;
+      }
+    }
+  } catch (err) {
+    console.warn('[WABA Auto-Discovery] debug_token lookup skipped:', err.message);
+  }
+
+  return '';
+}
+
+async function discoverApprovedWabaTemplates(config, force = false) {
+  const now = Date.now();
+  if (!force && wabaTemplateSchemaCache.templates.length > 0 && (now - wabaTemplateSchemaCache.fetchedAtMs < WABA_TEMPLATE_CACHE_TTL_MS)) {
+    return wabaTemplateSchemaCache.templates;
+  }
+
+  const wabaId = await resolveWabaIdAutomatically(config);
+  if (!wabaId || !config?.meta?.accessToken) return wabaTemplateSchemaCache.templates;
+
+  try {
+    const graphBase = String(config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(TRAILING_SLASH_RX, '');
+    const url = graphBase + '/' + wabaId + '/message_templates?limit=50&fields=name,language,status,category,parameter_format,components';
+    const res = await fetchWithExponentialBackoff(url, {
+      headers: { 'Authorization': 'Bearer ' + config.meta.accessToken }
+    }, 1, 12000);
+
+    if (!res || !res.ok) {
+      const errTxt = res ? await res.text().catch(() => '') : 'Network error';
+      console.warn('[WABA Template Discovery] HTTP ' + (res ? res.status : 'NET') + ' for WABA ' + wabaId + ': ' + errTxt.slice(0, 180));
+      return wabaTemplateSchemaCache.templates;
+    }
+
+    const data = await res.json();
+    const rawList = Array.isArray(data?.data) ? data.data : [];
+
+    const approved = rawList
+      .filter(t => String(t.status || '').toUpperCase().startsWith('APPROVED'))
+      .map(t => {
+        const comps = Array.isArray(t.components) ? t.components : [];
+        const headerComp = comps.find(c => String(c.type || '').toUpperCase() === 'HEADER');
+        const bodyComp = comps.find(c => String(c.type || '').toUpperCase() === 'BODY');
+        const bodyText = String(bodyComp?.text || '');
+        const headerText = String(headerComp?.text || '');
+        const headerFormat = String(headerComp?.format || '').toUpperCase();
+
+        const numericMatches = [...bodyText.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map(m => parseInt(m[1], 10));
+        const namedMatches = [...bodyText.matchAll(/\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g)].map(m => m[1]);
+        const uniqueNamed = [...new Set(namedMatches)];
+        const bodyParamCount = numericMatches.length > 0
+          ? Math.max(...numericMatches)
+          : uniqueNamed.length;
+
+        const headerNumMatches = [...headerText.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map(m => parseInt(m[1], 10));
+        const headerNamedMatches = [...headerText.matchAll(/\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g)].map(m => m[1]);
+        const textHeaderParamCount = headerFormat === 'TEXT'
+          ? (headerNumMatches.length > 0 ? Math.max(...headerNumMatches) : [...new Set(headerNamedMatches)].length)
+          : 0;
+
+        const hasImageHeader = headerFormat === 'IMAGE';
+        const hasTextHeader = headerFormat === 'TEXT';
+        const hasUnsupportedMediaHeader = headerFormat === 'DOCUMENT' || headerFormat === 'VIDEO';
+        const parameterFormat = String(t.parameter_format || (uniqueNamed.length > 0 ? 'NAMED' : 'POSITIONAL')).toUpperCase();
+
+        return {
+          name: String(t.name || '').trim(),
+          language: String(t.language || 'en').trim(),
+          category: String(t.category || '').toUpperCase(),
+          parameterFormat,
+          namedParams: uniqueNamed,
+          headerNamedParams: [...new Set(headerNamedMatches)],
+          hasImageHeader,
+          hasTextHeader,
+          textHeaderParamCount,
+          hasUnsupportedMediaHeader,
+          bodyParamCount
+        };
+      })
+      .filter(t => t.name && !t.hasUnsupportedMediaHeader);
+
+    if (approved.length > 0) {
+      wabaTemplateSchemaCache.templates = approved;
+      wabaTemplateSchemaCache.fetchedAtMs = now;
+      const summaryLog = approved.map(t => {
+        const hdrTag = t.hasImageHeader ? '+imgHdr' : (t.hasTextHeader ? '+txtHdr(' + t.textHeaderParamCount + ')' : '+noHdr');
+        return t.name + '[' + t.language + '|' + t.category + '|' + t.parameterFormat + '|' + t.bodyParamCount + 'p' + hdrTag + ']';
+      }).join(', ');
+      console.log('[WABA Template Discovery] Cached ' + approved.length + ' APPROVED template(s): ' + summaryLog);
+    }
+  } catch (err) {
+    console.warn('[WABA Template Discovery] Lookup skipped:', err.message);
+  }
+
+  return wabaTemplateSchemaCache.templates;
+}
+
+function sanitizeMetaTemplateParamText(val, fallback = 'Bounce Padel') {
+  const cleaned = String(val || fallback)
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, 900);
+  return cleaned || fallback;
+}
+
+function buildDynamicBodyParameters(paramCount, variablesObj, namedParams = []) {
+  if (Array.isArray(variablesObj?.explicitParams) && variablesObj.explicitParams.length > 0 && (!Array.isArray(namedParams) || namedParams.length === 0)) {
+    const cleanExplicit = variablesObj.explicitParams.map(v => sanitizeMetaTemplateParamText(v, 'Bounce Padel'));
+    if (paramCount <= 0) return [];
+    if (cleanExplicit.length === paramCount) {
+      return cleanExplicit.map(t => ({ type: 'text', text: t }));
+    }
+    if (cleanExplicit.length > paramCount) {
+      const head = cleanExplicit.slice(0, paramCount - 1);
+      const tailJoined = sanitizeMetaTemplateParamText(cleanExplicit.slice(paramCount - 1).join(' - '), 'Bounce Padel');
+      return [...head, tailJoined].map(t => ({ type: 'text', text: t }));
+    }
+    const padded = [...cleanExplicit];
+    while (padded.length < paramCount) padded.push('Bounce Padel');
+    return padded.map(t => ({ type: 'text', text: t }));
+  }
+
+  const proj = sanitizeMetaTemplateParamText(variablesObj?.projectName, 'Bounce Padel Court');
+  const mile = sanitizeMetaTemplateParamText(variablesObj?.milestoneTitle, 'Court Update');
+  const prog = sanitizeMetaTemplateParamText(variablesObj?.progressStr, 'Ready for Play');
+  const summ = sanitizeMetaTemplateParamText(variablesObj?.summary, 'Scheduled court maintenance is complete and ready for play.');
+
+  if (Array.isArray(namedParams) && namedParams.length > 0) {
+    return namedParams.map((pName, idx) => {
+      const lower = String(pName || '').toLowerCase();
+      let textVal = summ;
+      if (/project|site|court|club|venue|location|name/.test(lower)) textVal = proj;
+      else if (/milestone|stage|gate|phase|task|status|date|sched/.test(lower) && idx <= 1) textVal = mile;
+      else if (/progress|readiness|percent|bar/.test(lower)) textVal = prog;
+      else if (/summary|detail|note|update|message|description|scope/.test(lower)) textVal = summ;
+      else if (idx === 0) textVal = proj;
+      else if (idx === 1) textVal = mile;
+      else if (idx === 2) textVal = prog;
+      return { type: 'text', parameter_name: pName, text: textVal };
+    });
+  }
+
+  if (paramCount <= 0) return [];
+  if (paramCount === 1) {
+    return [{ type: 'text', text: (proj + ' - ' + mile + ': ' + summ).slice(0, 900) }];
+  }
+  if (paramCount === 2) {
+    const firstParam = (mile && mile !== 'Court Update' && proj === 'Bounce Padel')
+      ? mile
+      : (mile && mile !== 'Court Update' ? proj + ' - ' + mile : proj);
+    return [
+      { type: 'text', text: firstParam.slice(0, 900) },
+      { type: 'text', text: summ }
+    ];
+  }
+  if (paramCount === 3) {
+    const secondParam = (prog && prog !== 'Ready for Play' ? mile + ' - ' + prog : mile).trim().slice(0, 900);
+    return [
+      { type: 'text', text: proj },
+      { type: 'text', text: secondParam },
+      { type: 'text', text: summ }
+    ];
+  }
+  const baseFour = [
+    { type: 'text', text: proj },
+    { type: 'text', text: mile },
+    { type: 'text', text: prog },
+    { type: 'text', text: summ }
+  ];
+  while (baseFour.length < paramCount) {
+    baseFour.push({ type: 'text', text: 'Bounce Padel' });
+  }
+  return baseFour.slice(0, paramCount);
+}
+
+function getClientTemplateCascadeOrder(config, discoveredTemplates = [], allowHelloWorldWake = false) {
+  const configuredPrimary = String(
+    config?.meta?.clientTemplateName ||
+    process.env.WA_CLIENT_TEMPLATE_NAME ||
+    'court_status_update'
+  ).trim();
+
+  const internalOnlySet = new Set(['hello_world', 'titan_ops_alert', 'maintenance_reminder']);
+
+  const utilityClientDiscovered = discoveredTemplates
+    .filter(dt => dt.category === 'UTILITY' && !internalOnlySet.has(dt.name))
+    .map(dt => dt.name);
+
+  const preferredNames = [
+    configuredPrimary,
+    'court_status_update',
+    ...utilityClientDiscovered,
+    'court_update',
+    'joy_cannon_update',
+    'maintenance_update',
+    'site_status_update'
+  ].filter(Boolean);
+
+  for (const dt of discoveredTemplates) {
+    if (dt.name === 'hello_world') continue;
+    if (dt.category === 'AUTHENTICATION') continue;
+    if (!preferredNames.includes(dt.name)) {
+      preferredNames.push(dt.name);
+    }
+  }
+
+  if (allowHelloWorldWake && !preferredNames.includes('hello_world')) {
+    preferredNames.push('hello_world');
+  }
+
+  return [...new Set(preferredNames)];
+}
+
+async function isInternalWorkerPhone(config, cleanDigits) {
+  try {
+    if (!cleanDigits || typeof config?.getCachedWorkers !== 'function') return false;
+    const workers = (await config.getCachedWorkers()) || [];
+    return workers.some(w => {
+      if (!w?.fields || w.fields['Active'] === false) return false;
+      const raw = w.fields['WhatsApp Number'] || w.fields['Phone E164'] || w.fields['Phone'] || w.fields['Mobile'] || '';
+      const wDigits = normalizeE164Phone(raw);
+      return wDigits && (wDigits === cleanDigits || wDigits.slice(-10) === cleanDigits.slice(-10));
+    });
+  } catch (e) {
+    return false;
+  }
+}
+
+const DIVIDER_LINE_RX = new RegExp('^[─━\\-=\\s]+\\x24');
+
+function summarizeMessageForOpsTemplate(rawMessageBody, defaultTitle = 'Operations Update') {
+  const lines = String(rawMessageBody || '')
+    .split(/\r?\n/)
+    .map(l => l.replace(/[*_~`]+/g, '').replace(DIVIDER_LINE_RX, '').trim())
+    .filter(Boolean);
+
+  if (lines.length === 0) {
+    return { title: defaultTitle, details: 'Please review the latest Bounce Padel update.' };
+  }
+
+  const title = lines[0]
+    .replace(/^TITAN\s*OS\s*\|\s*/i, '')
+    .replace(/^BOUNCE\s*PADEL\s*\|\s*/i, '')
+    .trim()
+    .slice(0, 120) || defaultTitle;
+
+  const remaining = lines.slice(1).join(' | ').replace(/\s{2,}/g, ' ').trim();
+  const details = (remaining || title).slice(0, 820);
+
+  return { title, details };
 }
 // ====================================================================
 // 6. BLIND VISUAL FORENSICS, SUPPLIER CRATE GATE & JOY CANNON PIPELINE
 // ====================================================================
 
-const INDUSTRIAL_10_GATE_PROMPT = `You are the Lead Forensic Construction Auditor for Bounce Padel.
-Evaluate the attached field photos/videos against the 10-Gate Padel Court Installation Standard. Note that naming conventions use descriptive milestone titles rather than simple numeric completion tags to ensure absolute clarity for non-technical stakeholders.
+const INDUSTRIAL_10_GATE_PROMPT = [
+  'You are the Lead Forensic Construction Auditor for Bounce Padel.',
+  'Evaluate the attached field photos/videos against the 10-Gate Padel Court Installation Standard. Note that naming conventions use descriptive milestone titles rather than simple numeric completion tags to ensure absolute clarity for non-technical stakeholders.',
+  '',
+  'Gate 0: Pre-Flight Delivery Audit & Material Inspection (Inspect offloaded freight. Verify steel bundles, wire mesh panels, 12mm tempered glass panes, turf rolls, silicone, center posts, and nets. Flag offloading damage, forklift cuts to turf, or cracked/chipped glass immediately as critical blockers).',
+  'Gate 1: Concrete Foundation & Sub-base Preparation (Includes bare cement foundations, indoor warehouse floors, or pre-existing sport courts. Flag large structural cracks, uneven curing, or pooling water as blockers).',
+  'Gate 2: Perimeter Steel Frame Erection & Anchoring (Super panoramic frames lack corner posts. Credit this gate if bottom steel is complete and top steel is connected. Temporary 4x4 wooden supports holding the top steel validate this stage prior to glass).',
+  'Gate 3: Lower Perimeter Wire Mesh Installation (Credit when lower wire mesh panels, including integrated lower mesh entrance gates, are installed and straight).',
+  'Gate 4: Upper Perimeter Structural Wire Mesh Installation (Credit when upper wire mesh extension panels are installed, secured, and aligned).',
+  'Gate 5: 12mm Tempered Glass Panel Seating & Clamping (Verify glass panels are erected and connection brackets/bolts sit flush. Flag missing bolts or cracked/unsecured glass as critical blockers).',
+  'Gate 6: Non-Gating Structural Silicone Application (Verify structural silicone sealant along glass joints).',
+  'Gate 7: Artificial Turf Unrolling, Seaming & Adhesion (Turf arrives in 3 pre-lined rolls. Verify turf is laid, cut cleanly around the perimeter, and seams are joined).',
+  'Gate 8: Silica Sand Infill Application & Grooming (PRACTICAL FIELD TOLERANCE: Credit Gate 8 when silica sand infill is applied across the turf. Minor uneven sand swirls or light surface sand still settling into the fibers are normal on a newly sanded court—note them gently as follow-up grooming notes if noticeable, NOT as structural blockers).',
+  'Gate 9: Center Net Posts & Tensioned Net Assembly (Verify two center posts and tensioned net strung across the center).',
+  'Gate 10: Worksite Stewardship & Ready-for-Play Handover (Credit Gate 10 and set "cleanliness_passed": true when the court structure, glass, turf, and net are complete and the playing surface itself is clear of large ladders, heavy carts, or hazardous debris—even if minor perimeter staging or light sand-brushing swirls remain outside/around the apron. Set "cleanliness_passed": false ONLY if active ladders, heavy tools, open glue buckets, or large debris remain directly on the playing surface blocking play).',
+  '',
+  'CRITICAL RULES:',
+  '1. ADDITIVE INGESTION: Credit every gate clearly supported by visual evidence. Never punish missing angles or normal active-build staging during Gates 0-7.',
+  '2. VISUAL TRUTH OVERRIDES AUDIO FOR GATES & CLEANLINESS: Rely strictly on visual pixel evidence for gate completion and cleanliness. However, if the speaker in a video explicitly states the court/site name they are standing at (e.g., "T10 Court 3"), extract that exact spoken court name into "spoken_site_name" so the router can verify site binding.',
+  '3. NO HALLUCINATION: Only output integers 0 through 10. Never credit Gate 7, 8, 9, or 10 if bare concrete/subfloor is visible inside the court cage.',
+  '4. CLIENT HERO KEYFRAME SELECTION: If a video is attached, identify "best_frame_timestamp_sec" (integer seconds) representing the widest, sharpest, most level view of the court suitable for a client milestone photo.',
+  '5. Return STRICTLY JSON:',
+  '{',
+  '  "highest_gate": number (0 to 10),',
+  '  "verified_gates": [number] (ONLY integers between 0 and 10 actually visible),',
+  '  "cleanliness_passed": boolean,',
+  '  "spoken_site_name": "string or null (ONLY if speaker/audio explicitly names a specific court/site such as T10 Court 3, else null)",',
+  '  "is_turf_replacement_only": boolean (true ONLY if speaker/context indicates turf replacement on an already-built existing court),',
+  '  "best_frame_timestamp_sec": number (seconds into video for best wide still photo, default 2),',
+  '  "blockers_detected": ["string (genuine defects, hazards, or follow-up touch-ups)"],',
+  '  "field_observations": "string (concise material/hardware/friction notes for Dark Matter log)",',
+  '  "summary": "string (concise, encouraging 2-sentence field summary describing the milestone achieved in target language)"',
+  '}'
+].join('\n');
 
-Gate 0: Pre-Flight Delivery Audit & Material Inspection (Inspect offloaded freight. Verify steel bundles, wire mesh panels, 12mm tempered glass panes, turf rolls, silicone, center posts, and nets. Flag offloading damage, forklift cuts to turf, or cracked/chipped glass immediately as critical blockers).
-Gate 1: Concrete Foundation & Sub-base Preparation (Includes bare cement foundations, indoor warehouse floors, or pre-existing sport courts. Flag large structural cracks, uneven curing, or pooling water as blockers).
-Gate 2: Perimeter Steel Frame Erection & Anchoring (Super panoramic frames lack corner posts. Credit this gate if bottom steel is complete and top steel is connected. Temporary 4x4 wooden supports holding the top steel validate this stage prior to glass).
-Gate 3: Lower Perimeter Wire Mesh Installation (Credit when lower wire mesh panels, including integrated lower mesh entrance gates, are installed and straight).
-Gate 4: Upper Perimeter Structural Wire Mesh Installation (Credit when upper wire mesh extension panels are installed, secured, and aligned).
-Gate 5: 12mm Tempered Glass Panel Seating & Clamping (Verify glass panels are erected and connection brackets/bolts sit flush. Flag missing bolts or cracked/unsecured glass as critical blockers).
-Gate 6: Non-Gating Structural Silicone Application (Verify structural silicone sealant along glass joints).
-Gate 7: Artificial Turf Unrolling, Seaming & Adhesion (Turf arrives in 3 pre-lined rolls. Verify turf is laid, cut cleanly around the perimeter, and seams are joined).
-Gate 8: Silica Sand Infill Application & Grooming (PRACTICAL FIELD TOLERANCE: Credit Gate 8 when silica sand infill is applied across the turf. Minor uneven sand swirls or light surface sand still settling into the fibers are normal on a newly sanded court—note them gently as follow-up grooming notes if noticeable, NOT as structural blockers).
-Gate 9: Center Net Posts & Tensioned Net Assembly (Verify two center posts and tensioned net strung across the center).
-Gate 10: Worksite Stewardship & Ready-for-Play Handover (Credit Gate 10 and set "cleanliness_passed": true when the court structure, glass, turf, and net are complete and the playing surface itself is clear of large ladders, heavy carts, or hazardous debris—even if minor perimeter staging or light sand-brushing swirls remain outside/around the apron. Set "cleanliness_passed": false ONLY if active ladders, heavy tools, open glue buckets, or large debris remain directly on the playing surface blocking play).
+const MAINTENANCE_TRIAGE_PROMPT = [
+  'You are the Lead Maintenance Inspector for Bounce Padel.',
+  'Inspect the attached court photos/videos and spoken narration for active maintenance work, ball fluff/debris cleanup, silica sand top-up/re-distribution, auto-broom turf grooming, seam conditioning, glass/mesh/net/lighting attention, or court readiness.',
+  '',
+  'CRITICAL RULES:',
+  '1. SPOKEN/CAPTIONS SITE & PRE-WORK INTENT: If the speaker in a video explicitly states the court/site name they are working on (e.g., "Fairgrounds Leaside Indoor" or "T10 Court 3"), extract that exact spoken court name into "spoken_site_name". If the speaker states they are ABOUT to clean/sand/brush/maintain or if loose ball fluff/debris/equipment is visible before finishing, set "cleanliness_passed": false ("Maintenance in Progress").',
+  '2. NOMENCLATURE: Always use "maintenance" (never use the word "repair") in your summary and observations.',
+  '3. PRACTICAL MAINTENANCE COMPLETION: Once the turf is cleared of ball fluff/debris, sanded/brushed cleanly, and the playing surface is clear and ready for play—even if minor fresh sand swirls are still settling into the turf—set "cleanliness_passed": true ("Maintenance Complete").',
+  '4. CLIENT HERO KEYFRAME SELECTION: Identify "best_frame_timestamp_sec" (integer seconds) representing the clearest, widest, most level view of the groomed court.',
+  '',
+  'Return STRICTLY JSON:',
+  '{',
+  '  "highest_gate": 10,',
+  '  "verified_gates": [10],',
+  '  "cleanliness_passed": boolean,',
+  '  "spoken_site_name": "string or null (ONLY if speaker/audio explicitly names a specific court/site such as T10 Court 3, else null)",',
+  '  "is_turf_replacement_only": boolean,',
+  '  "best_frame_timestamp_sec": number (seconds into video for best wide still photo, default 2),',
+  '  "blockers_detected": ["string (concise items still in progress or pending before play)"],',
+  '  "field_observations": "string (concise asset health and maintenance notes)",',
+  '  "summary": "string (concise, professional 2-sentence maintenance update in target language using maintenance rather than repair)"',
+  '}'
+].join('\n');
 
-CRITICAL RULES:
-1. ADDITIVE INGESTION: Credit every gate clearly supported by visual evidence. Never punish missing angles or normal active-build staging during Gates 0–7.
-2. VISUAL TRUTH OVERRIDES AUDIO FOR GATES & CLEANLINESS: Rely strictly on visual pixel evidence for gate completion and cleanliness. However, if the speaker in a video explicitly states the court/site name they are standing at (e.g., "T10 Court 3"), extract that exact spoken court name into "spoken_site_name" so the router can verify site binding.
-3. NO HALLUCINATION: Only output integers 0 through 10. Never credit Gate 7, 8, 9, or 10 if bare concrete/subfloor is visible inside the court cage.
-4. CLIENT HERO KEYFRAME SELECTION: If a video is attached, identify "best_frame_timestamp_sec" (integer seconds) representing the widest, sharpest, most level view of the court suitable for a client milestone photo.
-5. Return STRICTLY JSON:
-{
-  "highest_gate": number (0 to 10),
-  "verified_gates": [number] (ONLY integers between 0 and 10 actually visible),
-  "cleanliness_passed": boolean,
-  "spoken_site_name": "string or null (ONLY if speaker/audio explicitly names a specific court/site such as 'T10 Court 3', else null)",
-  "is_turf_replacement_only": boolean (true ONLY if speaker/context indicates turf replacement on an already-built existing court),
-  "best_frame_timestamp_sec": number (seconds into video for best wide still photo, default 2),
-  "blockers_detected": ["string (genuine defects, hazards, or follow-up touch-ups)"],
-  "field_observations": "string (concise material/hardware/friction notes for Dark Matter log)",
-  "summary": "string (concise, encouraging 2-sentence field summary describing the milestone achieved in target language)"
-}`;
-
-const MAINTENANCE_TRIAGE_PROMPT = `You are the Lead Maintenance Inspector for Bounce Padel.
-Inspect the attached court photos/videos and spoken narration for active maintenance work, ball fluff/debris cleanup, silica sand top-up/re-distribution, auto-broom turf grooming, seam conditioning, glass/mesh/net/lighting attention, or court readiness.
-
-CRITICAL RULES:
-1. SPOKEN/CAPTIONS SITE & PRE-WORK INTENT: If the speaker in a video explicitly states the court/site name they are working on (e.g., "Fairgrounds Leaside Indoor" or "T10 Court 3"), extract that exact spoken court name into "spoken_site_name". If the speaker states they are ABOUT to clean/sand/brush/maintain or if loose ball fluff/debris/equipment is visible before finishing, set "cleanliness_passed": false ("Maintenance in Progress").
-2. NOMENCLATURE: Always use "maintenance" (never use the word "repair") in your summary and observations.
-3. PRACTICAL MAINTENANCE COMPLETION: Once the turf is cleared of ball fluff/debris, sanded/brushed cleanly, and the playing surface is clear and ready for play—even if minor fresh sand swirls are still settling into the turf—set "cleanliness_passed": true ("Maintenance Complete").
-4. CLIENT HERO KEYFRAME SELECTION: Identify "best_frame_timestamp_sec" (integer seconds) representing the clearest, widest, most level view of the groomed court.
-
-Return STRICTLY JSON:
-{
-  "highest_gate": 10,
-  "verified_gates": [10],
-  "cleanliness_passed": boolean,
-  "spoken_site_name": "string or null (ONLY if speaker/audio explicitly names a specific court/site such as 'T10 Court 3', else null)",
-  "is_turf_replacement_only": boolean,
-  "best_frame_timestamp_sec": number (seconds into video for best wide still photo, default 2),
-  "blockers_detected": ["string (concise items still in progress or pending before play)"],
-  "field_observations": "string (concise asset health and maintenance notes)",
-  "summary": "string (concise, professional 2-sentence maintenance update in target language using 'maintenance' rather than 'repair')"
-}`;
-
-const SUPPLIER_CRATE_GATE_PROMPT = `You are the Supply Chain Quality Auditor for Bounce Padel inspecting a painted padel court steel crate or loaded steel transport trailer (Shop -> JFab Paint -> Site).
-Cross-reference BOTH the visual frames AND any spoken audio/narration in the video against Bounce Padel's Standard Court Steel Kit BOM (and any attached Oracle engineering documents):
-- Major Steel Groups Expected in a Complete Standard Court Kit:
-  1. Structural Columns & Net Tensioning Posts (3m side HSS columns, 4m corner/tall HSS columns, 2x 1m net tensioning posts)
-  2. Light Post Extensions (4x HSS light post extensions)
-  3. Perimeter Welded Wire Mesh & Glass HSS Frames (Small upper 1m mesh frames, Large 3m mesh frames, side/entrance mesh frames)
-  4. Overhead Truss & Branding Sheet Metal Sections
-  5. Clips, Tabs & Entrance Plates / Thresholds (NOTE: Galvanized pieces from Cambridge or entrance plates are the #1 historical miss item—pay close attention if the speaker mentions waiting on galvanized parts, tabs, or entrance plates!)
-
-HONEST OBSERVABILITY MANDATE:
-- Do NOT pretend to count exact individual pieces buried inside stacked steel bundles. Verify observable major assembly groups, paint finish color, crate/tag visibility, and EVERY spoken caveat from the operator.
-
-Return STRICTLY JSON:
-{
-  "kit_or_site_label": "string (any Kit ID, cardboard tag text, or site name spoken or visible, else 'Unspecified Kit')",
-  "paint_color": "string (e.g., 'Black', 'White', 'Blue', 'Raw/Unpainted', or 'Unspecified')",
-  "visible_assemblies": ["string (e.g., 'HSS Structural Columns', 'Welded Wire Mesh Frames', 'Light Post Extensions', 'Steel Crate')"],
-  "spoken_transcript": "string (exact English summary of what the speaker said in the video, or 'No spoken audio')",
-  "missing_or_pending_items": ["string (ONLY items explicitly mentioned as missing/waiting on Cambridge galvanizing by speaker, or major assembly group clearly absent)"],
-  "ready_for_site_pickup": boolean (true if painted/crated with no spoken missing-part caveats; false if raw steel en route or speaker notes missing parts),
-  "best_frame_timestamp_sec": number (default 2),
-  "summary": "string (concise 2-sentence executive summary for Rob & Ranjeet)"
-}`;
+const SUPPLIER_CRATE_GATE_PROMPT = [
+  'You are the Supply Chain Quality Auditor for Bounce Padel inspecting a painted padel court steel crate or loaded steel transport trailer (Shop -> JFab Paint -> Site).',
+  'Cross-reference BOTH the visual frames AND any spoken audio/narration in the video against Bounce Padel Standard Court Steel Kit BOM (and any attached Oracle engineering documents):',
+  '- Major Steel Groups Expected in a Complete Standard Court Kit:',
+  '  1. Structural Columns & Net Tensioning Posts (3m side HSS columns, 4m corner/tall HSS columns, 2x 1m net tensioning posts)',
+  '  2. Light Post Extensions (4x HSS light post extensions)',
+  '  3. Perimeter Welded Wire Mesh & Glass HSS Frames (Small upper 1m mesh frames, Large 3m mesh frames, side/entrance mesh frames)',
+  '  4. Overhead Truss & Branding Sheet Metal Sections',
+  '  5. Clips, Tabs & Entrance Plates / Thresholds (NOTE: Galvanized pieces from Cambridge or entrance plates are the #1 historical miss item—pay close attention if the speaker mentions waiting on galvanized parts, tabs, or entrance plates!)',
+  '',
+  'HONEST OBSERVABILITY MANDATE:',
+  '- Do NOT pretend to count exact individual pieces buried inside stacked steel bundles. Verify observable major assembly groups, paint finish color, crate/tag visibility, and EVERY spoken caveat from the operator.',
+  '',
+  'Return STRICTLY JSON:',
+  '{',
+  '  "kit_or_site_label": "string (any Kit ID, cardboard tag text, or site name spoken or visible, else Unspecified Kit)",',
+  '  "paint_color": "string (e.g., Black, White, Blue, Raw/Unpainted, or Unspecified)",',
+  '  "visible_assemblies": ["string (e.g., HSS Structural Columns, Welded Wire Mesh Frames, Light Post Extensions, Steel Crate)"],',
+  '  "spoken_transcript": "string (exact English summary of what the speaker said in the video, or No spoken audio)",',
+  '  "missing_or_pending_items": ["string (ONLY items explicitly mentioned as missing/waiting on Cambridge galvanizing by speaker, or major assembly group clearly absent)"],',
+  '  "ready_for_site_pickup": boolean (true if painted/crated with no spoken missing-part caveats; false if raw steel en route or speaker notes missing parts),',
+  '  "best_frame_timestamp_sec": number (default 2),',
+  '  "summary": "string (concise 2-sentence executive summary for Rob and Ranjeet)"',
+  '}'
+].join('\n');
 
 function extractPersistedCanonicalGates(site, currentSweepCanonical = []) {
   const recovered = new Set();
@@ -2137,7 +1875,7 @@ async function translateSummaryToEnglishForClient(config, text, workerLang = 'En
 
   if (!looksNonEnglish) return raw;
 
-  const prompt = `Translate the following padel court update into clear, warm, professional English for an executive client notification (if already in fluent English, return it unchanged). Preserve technical accuracy and output ONLY the English text:\n\n${raw}`;
+  const prompt = 'Translate the following padel court update into clear, warm, professional English for an executive client notification (if already in fluent English, return it unchanged). Preserve technical accuracy and output ONLY the English text:\n\n' + raw;
   const bodyStr = JSON.stringify({
     contents: [{ parts: [{ text: prompt }] }],
     generationConfig: { temperature: 0.0 }
@@ -2157,7 +1895,7 @@ async function translateSummaryToEnglishForClient(config, text, workerLang = 'En
         if (translated) return translated;
       }
     } catch (err) {
-      console.warn(`[Joy Cannon Translator] ${candidate.label} warning:`, err.message);
+      console.warn('[Joy Cannon Translator] ' + candidate.label + ' warning:', err.message);
     }
   }
   return raw;
@@ -2167,21 +1905,20 @@ async function uploadMediaToSupabaseVault(config, item) {
   if (!config?.supabase?.url || !config?.supabase?.serviceRoleKey || !item?.buffer) return null;
   try {
     const now = new Date();
-    const yyyy = now.getUTCFullYear();
+    const yyyy = String(now.getUTCFullYear());
     const mm = String(now.getUTCMonth() + 1).padStart(2, '0');
     const ext = item.mimeType.includes('video') ? 'mp4' : (item.mimeType.includes('png') ? 'png' : 'jpg');
-    const filePath = `${yyyy}/${mm}/${crypto.randomUUID()}.${ext}`;
+    const filePath = yyyy + '/' + mm + '/' + crypto.randomUUID() + '.' + ext;
     const bucket = config.supabase.bucket || 'titan-private-media';
-    const targetUploadUrl = `${config.supabase.url}/storage/v1/object/${bucket}/${filePath}`;
+    const targetUploadUrl = config.supabase.url + '/storage/v1/object/' + bucket + '/' + filePath;
 
-    // V6.4.0 Node.js v26 deterministic binary upload via core https.request + explicit Content-Length
     let uploadOk = false;
     for (let attempt = 0; attempt <= 2; attempt++) {
       try {
         const rawRes = await postRawHttpsBuffer(
           targetUploadUrl,
           {
-            'Authorization': `Bearer ${config.supabase.serviceRoleKey}`,
+            'Authorization': 'Bearer ' + config.supabase.serviceRoleKey,
             'apikey': config.supabase.serviceRoleKey,
             'Content-Type': item.mimeType || 'application/octet-stream'
           },
@@ -2192,19 +1929,19 @@ async function uploadMediaToSupabaseVault(config, item) {
           uploadOk = true;
           break;
         }
-        console.warn(`[Supabase Vault] Upload HTTP ${rawRes.status} (attempt ${attempt + 1}): ${String(rawRes.bodyText || '').slice(0, 140)}`);
+        console.warn('[Supabase Vault] Upload HTTP ' + rawRes.status + ' (attempt ' + (attempt + 1) + '): ' + String(rawRes.bodyText || '').slice(0, 140));
       } catch (upErr) {
-        console.warn(`[Supabase Vault] Upload retry ${attempt + 1} warning:`, upErr.message);
+        console.warn('[Supabase Vault] Upload retry ' + (attempt + 1) + ' warning:', upErr.message);
       }
       if (attempt < 2) await new Promise(r => setTimeout(r, 800 * (attempt + 1)));
     }
 
     if (!uploadOk) return null;
 
-    const signRes = await fetchWithExponentialBackoff(`${config.supabase.url}/storage/v1/object/sign/${bucket}/${filePath}`, {
+    const signRes = await fetchWithExponentialBackoff(config.supabase.url + '/storage/v1/object/sign/' + bucket + '/' + filePath, {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${config.supabase.serviceRoleKey}`,
+        'Authorization': 'Bearer ' + config.supabase.serviceRoleKey,
         'apikey': config.supabase.serviceRoleKey,
         'Content-Type': 'application/json'
       },
@@ -2213,7 +1950,7 @@ async function uploadMediaToSupabaseVault(config, item) {
 
     if (!signRes || !signRes.ok) return null;
     const signData = await signRes.json();
-    return signData?.signedURL ? `${config.supabase.url}/storage/v1${signData.signedURL}` : null;
+    return signData?.signedURL ? config.supabase.url + '/storage/v1' + signData.signedURL : null;
   } catch (err) {
     console.warn('[Supabase Vault] Exception:', err.message);
     return null;
@@ -2254,8 +1991,8 @@ async function spliceKeyFrameFromVideo(config, videoItem, preferredTimestampSec 
 
   const id = crypto.randomUUID();
   const tmpDir = os.tmpdir();
-  const tmpVideoPath = path.join(tmpDir, `titan_vid_${id}.mp4`);
-  const tmpJpgPath = path.join(tmpDir, `titan_frame_${id}.jpg`);
+  const tmpVideoPath = path.join(tmpDir, 'titan_vid_' + id + '.mp4');
+  const tmpJpgPath = path.join(tmpDir, 'titan_frame_' + id + '.jpg');
 
   try {
     await fs.promises.writeFile(tmpVideoPath, videoItem.buffer);
@@ -2282,7 +2019,7 @@ async function spliceKeyFrameFromVideo(config, videoItem, preferredTimestampSec 
     });
 
     if (signedJpgUrl) {
-      console.log(`[Joy Cannon Splicer] Extracted & archived keyframe (${Math.round(jpgBuffer.length / 1024)} KB) at ${targetSec}s.`);
+      console.log('[Joy Cannon Splicer] Extracted and archived keyframe (' + Math.round(jpgBuffer.length / 1024) + ' KB) at ' + targetSec + 's.');
     }
     return signedJpgUrl;
   } catch (err) {
@@ -2297,11 +2034,11 @@ async function spliceKeyFrameFromVideo(config, videoItem, preferredTimestampSec 
 async function logToDarkMatterVault(config, siteName, workerName, category, rawText, distilledContext) {
   if (!config?.supabase?.url || !config?.supabase?.serviceRoleKey || !distilledContext) return;
   try {
-    await fetchWithExponentialBackoff(`${config.supabase.url}/rest/v1/${config.supabase.tableDarkMatter}`, {
+    await fetchWithExponentialBackoff(config.supabase.url + '/rest/v1/' + config.supabase.tableDarkMatter, {
       method: 'POST',
       headers: {
         'apikey': config.supabase.serviceRoleKey,
-        'Authorization': `Bearer ${config.supabase.serviceRoleKey}`,
+        'Authorization': 'Bearer ' + config.supabase.serviceRoleKey,
         'Content-Type': 'application/json',
         'Prefer': 'return=minimal'
       },
@@ -2331,11 +2068,10 @@ function buildGeminiMediaPart(item) {
 async function evaluateSupplierCrateBatch(config, items, captionsText = '', oracleFileURIs = []) {
   const contentParts = [
     {
-      text: `Supplier / Transport Context: Evaluate this loaded steel trailer or painted padel court steel crate. Captions provided: "${captionsText || 'None'}".`
+      text: 'Supplier / Transport Context: Evaluate this loaded steel trailer or painted padel court steel crate. Captions provided: "' + (captionsText || 'None') + '".'
     }
   ];
 
-  // Attach Standard Court BOM / Engineering PDFs from Oracle RAG if available
   if (Array.isArray(oracleFileURIs) && oracleFileURIs.length > 0) {
     const relevantDocs = oracleFileURIs.filter(d =>
       d?.uri && /bom|standard|steel|court|engineering/i.test(String(d.name || d.title || 'standard'))
@@ -2382,7 +2118,7 @@ async function evaluateSupplierCrateBatch(config, items, captionsText = '', orac
     }
     const data = await res.json();
     const raw = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-    return JSON.parse(raw.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
+    return JSON.parse(stripJsonCodeFences(raw));
   } catch (err) {
     console.warn('[Supplier Crate Gate Warning]:', err.message);
     return {
@@ -2402,22 +2138,22 @@ async function inspectBlindVisualGroundTruth(config, mediaItem, batchText, dispa
   const mediaPart = buildGeminiMediaPart(mediaItem);
   if (!mediaPart) return { is_padel_court: true, is_receipt: false, is_supplier_crate: false, detected_scene: 'Bypassed on missing media part' };
 
+  const sysText = [
+    'Classify the physical image/video.',
+    '1. If this is a paper or digital financial purchase receipt, vendor invoice slip, gas pump receipt, or restaurant/hardware store receipt, set "is_receipt": true, "is_padel_court": false, "is_supplier_crate": false.',
+    '2. If this shows stacked/bundled structural steel HSS tubing, wire mesh frames, painted court steel in an open steel shipping crate at a paint/fabrication shop, or raw/painted court steel loaded on a flatbed transport trailer/truck, set "is_supplier_crate": true, "is_padel_court": true, "is_receipt": false.',
+    '3. If this is a padel court, bare concrete foundation slab, indoor warehouse slab, earthworks, or pre-existing sport court being prepped for construction or maintenance, set "is_padel_court": true, "is_receipt": false, "is_supplier_crate": false.',
+    '4. Otherwise (close-up single bolt, selfie, unrelated object), set all booleans false.',
+    'Output strictly JSON: {"is_padel_court": boolean, "is_receipt": boolean, "is_supplier_crate": boolean, "detected_scene": string}'
+  ].join('\n');
+
   const payload = {
-    system_instruction: {
-      parts: [{
-        text: `Classify the physical image/video.
-1. If this is a paper or digital financial purchase receipt, vendor invoice slip, gas pump receipt, or restaurant/hardware store receipt, set "is_receipt": true, "is_padel_court": false, "is_supplier_crate": false.
-2. If this shows stacked/bundled structural steel HSS tubing, wire mesh frames, painted court steel in an open steel shipping crate at a paint/fabrication shop, or raw/painted court steel loaded on a flatbed transport trailer/truck, set "is_supplier_crate": true, "is_padel_court": true, "is_receipt": false.
-3. If this is a padel court, bare concrete foundation slab, indoor warehouse slab, earthworks, or pre-existing sport court being prepped for construction or maintenance, set "is_padel_court": true, "is_receipt": false, "is_supplier_crate": false.
-4. Otherwise (close-up single bolt, selfie, unrelated object), set all booleans false.
-Output strictly JSON: {"is_padel_court": boolean, "is_receipt": boolean, "is_supplier_crate": boolean, "detected_scene": string}`
-      }]
-    },
+    system_instruction: { parts: [{ text: sysText }] },
     contents: [
       {
         parts: [
           mediaPart,
-          { text: "Examine the visual frames. Is this a receipt, a steel crate / trailer load of court steel, or an active padel court / slab?" }
+          { text: 'Examine the visual frames. Is this a receipt, a steel crate / trailer load of court steel, or an active padel court / slab?' }
         ]
       }
     ],
@@ -2433,16 +2169,16 @@ Output strictly JSON: {"is_padel_court": boolean, "is_receipt": boolean, "is_sup
 
     const data = await res.json();
     const raw = data.candidates?.[0]?.content?.parts?.[0]?.text;
-    const visualTruth = JSON.parse(raw.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
+    const visualTruth = JSON.parse(stripJsonCodeFences(raw));
 
     if (visualTruth.is_receipt === true) {
       return { is_padel_court: false, is_receipt: true, is_supplier_crate: false, detected_scene: visualTruth.detected_scene || 'Expense Receipt' };
     }
 
     if (visualTruth.is_padel_court === false && visualTruth.is_supplier_crate !== true) {
-      console.log(`[Vision Bypass] Partial/Macro photo detected (${visualTruth.detected_scene}). Logging to dark matter instead of blocking.`);
+      console.log('[Vision Bypass] Partial/Macro photo detected (' + visualTruth.detected_scene + '). Logging to dark matter instead of blocking.');
 
-      const bypassNotes = `[PARTIAL SWEEP LOGGED]: \nDetected Scene: ${visualTruth.detected_scene || 'Unknown Hardware / Macro Shot'}\nCaption: ${batchText || 'No caption provided.'}`;
+      const bypassNotes = '[PARTIAL SWEEP LOGGED]: \nDetected Scene: ' + (visualTruth.detected_scene || 'Unknown Hardware / Macro Shot') + '\nCaption: ' + (batchText || 'No caption provided.');
 
       if (targetedSiteOverride || site) {
         await airtableWriteWithAutoDrop('Sites', {
@@ -2451,11 +2187,12 @@ Output strictly JSON: {"is_padel_court": boolean, "is_receipt": boolean, "is_sup
         }, (targetedSiteOverride || site).id);
       }
 
-      const fallbackCard = `📸 *TITAN OS | COMPONENT DETAIL ARCHIVED*\n` +
-        `──────────────────────────────\n` +
-        `🔍 *Captured:* ${visualTruth.detected_scene || 'Macro hardware'}\n` +
-        `✅ *Action:* Logged to the court ledger.\n\n` +
-        `_Tip: Whenever you want to clear a structural milestone, pan back to show the court frame in context._`;
+      const fallbackCard =
+        '📸 *TITAN OS | COMPONENT DETAIL ARCHIVED*\n' +
+        '──────────────────────────────\n' +
+        '🔍 *Captured:* ' + (visualTruth.detected_scene || 'Macro hardware') + '\n' +
+        '✅ *Action:* Logged to the court ledger.\n\n' +
+        '_Tip: Whenever you want to clear a structural milestone, pan back to show the court frame in context._';
 
       await sendWhatsAppMessage(config, dispatchTarget, fallbackCard);
     }
@@ -2471,20 +2208,20 @@ function generateProgressBar(count) {
   const clampedCount = Math.min(Math.max(count, 0), totalGates);
   const filledBlocks = Math.round((clampedCount / totalGates) * 10);
   const emptyBlocks = 10 - filledBlocks;
-  return `[${'█'.repeat(filledBlocks)}${'░'.repeat(emptyBlocks)}] (${clampedCount}/${totalGates})`;
+  return '[' + '█'.repeat(filledBlocks) + '░'.repeat(emptyBlocks) + '] (' + clampedCount + '/' + totalGates + ')';
 }
 
 async function evaluateCourtMediaBatch(config, items, cumulativeContext, maintenanceTriagePrompt = MAINTENANCE_TRIAGE_PROMPT, industrialSystemPrompt = INDUSTRIAL_10_GATE_PROMPT) {
   const contentParts = [
     {
-      text: `Context: You are evaluating a Padel court at site: ${cumulativeContext.siteName}. ` +
-            `Workflow Mode: ${cumulativeContext.workflowMode}. ` +
-            `Site Status: ${cumulativeContext.siteStatus}. ` +
-            `Manufacturer: ${cumulativeContext.manufacturer || 'Bounce Padel'}. ` +
-            `Model Type: ${cumulativeContext.modelType || 'Standard'}. ` +
-            `Lights: ${cumulativeContext.hasLights || 'Unknown'}. ` +
-            `Target language for the output receipt card: ${cumulativeContext.workerLanguage}. ` +
-            `Captions provided: "${cumulativeContext.captions || 'None'}"`
+      text: 'Context: You are evaluating a Padel court at site: ' + cumulativeContext.siteName + '. ' +
+            'Workflow Mode: ' + cumulativeContext.workflowMode + '. ' +
+            'Site Status: ' + cumulativeContext.siteStatus + '. ' +
+            'Manufacturer: ' + (cumulativeContext.manufacturer || 'Bounce Padel') + '. ' +
+            'Model Type: ' + (cumulativeContext.modelType || 'Standard') + '. ' +
+            'Lights: ' + (cumulativeContext.hasLights || 'Unknown') + '. ' +
+            'Target language for the output receipt card: ' + cumulativeContext.workerLanguage + '. ' +
+            'Captions provided: "' + (cumulativeContext.captions || 'None') + '"'
     }
   ];
 
@@ -2521,9 +2258,9 @@ async function evaluateCourtMediaBatch(config, items, cumulativeContext, mainten
         const status = res ? res.status : 'NET';
         const errBody = res ? await res.text().catch(() => '') : 'Network failure';
         if (candidate.label === 'gemini-2.5-pro' && (status === 503 || status === 429 || status === 500 || status === 504)) {
-          tripProCircuit(`Vision HTTP ${status}`);
+          tripProCircuit('Vision HTTP ' + status);
         } else {
-          console.warn(`[Gemini Evaluation] ${candidate.label} failed (HTTP ${status}): ${errBody.slice(0, 200)}`);
+          console.warn('[Gemini Evaluation] ' + candidate.label + ' failed (HTTP ' + status + '): ' + errBody.slice(0, 200));
         }
         continue;
       }
@@ -2531,17 +2268,17 @@ async function evaluateCourtMediaBatch(config, items, cumulativeContext, mainten
       const result = await res.json();
       const rawText = result.candidates?.[0]?.content?.parts?.[0]?.text;
       if (!rawText) {
-        console.warn(`[Gemini Evaluation] ${candidate.label} returned empty text.`);
+        console.warn('[Gemini Evaluation] ' + candidate.label + ' returned empty text.');
         continue;
       }
 
-      console.log(`[Gemini Evaluation] ✅ Succeeded via ${candidate.label}.`);
-      return JSON.parse(rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
+      console.log('[Gemini Evaluation] Succeeded via ' + candidate.label + '.');
+      return JSON.parse(stripJsonCodeFences(rawText));
     } catch (err) {
       if (candidate.label === 'gemini-2.5-pro') {
-        tripProCircuit(`Vision ${err.message}`);
+        tripProCircuit('Vision ' + err.message);
       } else {
-        console.warn(`[Gemini Evaluation] ${candidate.label} exception: ${err.message}`);
+        console.warn('[Gemini Evaluation] ' + candidate.label + ' exception: ' + err.message);
       }
     }
   }
@@ -2617,7 +2354,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       coldGroundTruth = await inspectBlindVisualGroundTruth(config, firstVisual, combinedCaptions, dispatchTarget, site, site, airtableWriteWithAutoDrop);
 
       if (coldGroundTruth && coldGroundTruth.is_receipt === true) {
-        console.log(`[Zero-UI Receipt Router] Cold pass detected financial receipt from ${workerName}. Routing to Payroll receipt triage.`);
+        console.log('[Zero-UI Receipt Router] Cold pass detected financial receipt from ' + workerName + '. Routing to Payroll receipt triage.');
         try {
           const finance = require('./finance');
           if (finance && typeof finance.handleReceiptUpload === 'function') {
@@ -2639,8 +2376,6 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
         }
       }
 
-      // Phase 1 Supply Chain Hook (`Shop -> JFab Paint -> Site`):
-      // Allows `server.js` to intercept supplier/paint-shop crate videos or Ranjeet's loaded trailer sweeps cleanly!
       if (typeof config.routeSupplierMediaIfApplicable === 'function') {
         const handledBySupplierPipeline = await config.routeSupplierMediaIfApplicable({
           currentBatch,
@@ -2665,7 +2400,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
     if (combinedCaptions) {
       const captionSite = await resolveExplicitlyNamedSite(config, combinedCaptions);
       if (captionSite && (!site || captionSite.id !== site.id)) {
-        console.log(`[Site Auto-Switch] Caption named "${captionSite.fields['Site Name']}" (was "${site?.fields?.['Site Name'] || 'None'}"). Switching context.`);
+        console.log('[Site Auto-Switch] Caption named "' + captionSite.fields['Site Name'] + '" (was "' + (site?.fields?.['Site Name'] || 'None') + '"). Switching context.');
         site = captionSite;
         if (callerIdentity?.phone) {
           persistWorkerBindingToSupabase(config, callerIdentity.phone, site.id, worker?.id || null).catch(() => {});
@@ -2685,7 +2420,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       await sendWhatsAppMessage(
         config,
         dispatchTarget,
-        `📍 *SITE CONTEXT REQUIRED*\nReceived ${items.length} file(s), but you are not currently checked in to a court.\n\nDrop a 📍 *WhatsApp Location Pin* on-site (or include the court name in your caption), then re-send your sweep.`
+        '📍 *SITE CONTEXT REQUIRED*\nReceived ' + items.length + ' file(s), but you are not currently checked in to a court.\n\nDrop a 📍 *WhatsApp Location Pin* on-site (or include the court name in your caption), then re-send your sweep.'
       );
       return;
     }
@@ -2717,7 +2452,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
     if (audit && audit.spoken_site_name) {
       const spokenMatchedSite = await resolveExplicitlyNamedSite(config, audit.spoken_site_name);
       if (spokenMatchedSite && spokenMatchedSite.id !== site.id) {
-        console.log(`[Spoken Site Auto-Heal] Video audio named "${spokenMatchedSite.fields['Site Name']}" vs stale bound "${siteName}". Re-binding session!`);
+        console.log('[Spoken Site Auto-Heal] Video audio named "' + spokenMatchedSite.fields['Site Name'] + '" vs stale bound "' + siteName + '". Re-binding session!');
         site = spokenMatchedSite;
         siteName = String(site.fields['Site Name'] || 'Active Court').trim();
         workflowMode = site.fields['Workflow Mode'] || 'INSTALLATION';
@@ -2771,14 +2506,13 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       seriousDefects.length === 0 &&
       rawBlockers.every(b => minorSandOrPerimeterPattern.test(String(b || '')));
 
-    const preWorkIntentSpeech = /\b(going\s+to|about\s+to|will\s+(?:clean|sand|brush|broom|maintain)|before\s+(?:cleaning|sanding|brushing|maintenance)|pre[-\s]*maintenance|ball\s+fluff|debris)\b/i.test(
-      `${combinedCaptions} ${audit.summary || ''} ${audit.field_observations || ''}`
-    );
+    const speechCheckBlob = combinedCaptions + ' ' + (audit.summary || '') + ' ' + (audit.field_observations || '');
+    const preWorkIntentSpeech = /\b(going\s+to|about\s+to|will\s+(?:clean|sand|brush|broom|maintain)|before\s+(?:cleaning|sanding|brushing|maintenance)|pre[-\s]*maintenance|ball\s+fluff|debris)\b/i.test(speechCheckBlob);
 
     const practicalCleanPassed =
       seriousDefects.length === 0 &&
       (audit.cleanliness_passed === true || (hasTurfAndNetVisible && onlyMinorSandBlockers)) &&
-      !(workflowMode === 'MAINTENANCE' && items.some(i => i.type === 'video') && preWorkIntentSpeech && !/\b(finished|completed|done|all\s+cleaned|all\s+brushed|ready\s+for\s+play)\b/i.test(`${combinedCaptions} ${audit.summary || ''}`));
+      !(workflowMode === 'MAINTENANCE' && items.some(i => i.type === 'video') && preWorkIntentSpeech && !/\b(finished|completed|done|all\s+cleaned|all\s+brushed|ready\s+for\s+play)\b/i.test(combinedCaptions + ' ' + (audit.summary || '')));
 
     if (workflowMode === 'INSTALLATION') {
       if (!practicalCleanPassed || !hasTurfAndNetVisible) {
@@ -2803,16 +2537,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
     });
 
     const forensicToCanonicalMap = {
-      1: 1,
-      2: 2,
-      3: 3,
-      4: 3,
-      5: 4,
-      6: 5,
-      7: 7,
-      8: 7,
-      9: 8,
-      10: 9
+      1: 1, 2: 2, 3: 3, 4: 3, 5: 4, 6: 5, 7: 7, 8: 7, 9: 8, 10: 9
     };
 
     const currentSweepCanonical = [...new Set(
@@ -2850,7 +2575,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       : null;
 
     const progressBar = canonicalProgress
-      ? `[${'█'.repeat(Math.round(canonicalProgress.ratio * 10))}${'░'.repeat(10 - Math.round(canonicalProgress.ratio * 10))}] ${canonicalProgress.percentInt}%`
+      ? '[' + '█'.repeat(Math.round(canonicalProgress.ratio * 10)) + '░'.repeat(10 - Math.round(canonicalProgress.ratio * 10)) + '] ' + canonicalProgress.percentInt + '%'
       : generateProgressBar(verifiedGates.length);
 
     const fallbackMilestoneMap = {
@@ -2869,15 +2594,19 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 
     const latestMilestoneTitle = canonicalProgress
       ? canonicalProgress.milestoneTitleEn
-      : (verifiedGates.length > 0 ? (fallbackMilestoneMap[highestForensicInSweep] || `Milestone ${highestForensicInSweep}`) : 'Pre-Flight Delivery Audit');
+      : (verifiedGates.length > 0 ? (fallbackMilestoneMap[highestForensicInSweep] || ('Milestone ' + highestForensicInSweep)) : 'Pre-Flight Delivery Audit');
 
     const gateLabel = workflowMode === 'MAINTENANCE'
       ? (practicalCleanPassed ? 'Maintenance Complete' : 'Maintenance in Progress')
-      : (canonicalProgress ? canonicalProgress.currentGateLabel : `${latestMilestoneTitle} (${verifiedGates.length}/11 Verified)`);
+      : (canonicalProgress ? canonicalProgress.currentGateLabel : (latestMilestoneTitle + ' (' + verifiedGates.length + '/11 Verified)'));
 
     const pinLedgerTag = serializeSitePinLedgerTag(site.id);
-    const vaultFallbackTag = vaultFallbackUsed ? `\n[VAULT_FALLBACK: ${validLinks.length}/${items.length} media signed]` : '';
-    const auditNote = `[FORENSIC SWEEP] ${workerName}: ${gateLabel}. ${audit.summary || ''}${validLinks.length > 0 ? `\nVault: ${validLinks.join(', ')}` : ''}${vaultFallbackTag}${pinLedgerTag ? `\n${pinLedgerTag}` : ''}`;
+    const vaultFallbackTag = vaultFallbackUsed ? '\n[VAULT_FALLBACK: ' + validLinks.length + '/' + items.length + ' media signed]' : '';
+    const auditNote =
+      '[FORENSIC SWEEP] ' + workerName + ': ' + gateLabel + '. ' + (audit.summary || '') +
+      (validLinks.length > 0 ? '\nVault: ' + validLinks.join(', ') : '') +
+      vaultFallbackTag +
+      (pinLedgerTag ? '\n' + pinLedgerTag : '');
 
     const sitePatch = {
       'Last Note': auditNote,
@@ -2920,7 +2649,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
         const persistedMilestoneStr = [...cumulativeSet]
           .filter(g => g >= 1 && g <= 8)
           .sort((a, b) => a - b)
-          .map(g => `Gate ${g}`)
+          .map(g => 'Gate ' + g)
           .join(',');
         if (persistedMilestoneStr) {
           sitePatch['Cleared Milestones'] = persistedMilestoneStr;
@@ -2971,7 +2700,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
         const nowMs = Date.now();
         const nowIso = new Date(nowMs).toISOString();
         const todayIso = new Date(nowMs).toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
-        const arrivalKey = worker?.id ? `${worker.id}_${site.id}` : null;
+        const arrivalKey = worker?.id ? (worker.id + '_' + site.id) : null;
         const pinArrivalMs = arrivalKey ? workerMaintenanceArrivalMap.get(arrivalKey) : null;
 
         if (practicalCleanPassed && pinArrivalMs && nowMs > pinArrivalMs) {
@@ -2987,7 +2716,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
         if (matchedMaintenanceTicket) {
           const existingNotes = String(matchedMaintenanceTicket.fields?.['Notes'] || '');
           const ticketPatch = {
-            'Notes': existingNotes ? `${existingNotes}\n\n${auditNote}` : auditNote
+            'Notes': existingNotes ? existingNotes + '\n\n' + auditNote : auditNote
           };
           if (worker?.id) ticketPatch['Worker'] = [worker.id];
 
@@ -3029,7 +2758,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
             'Start Time': pinArrivalMs ? new Date(pinArrivalMs).toISOString() : nowIso,
             ...(practicalCleanPassed ? { 'End Time': nowIso } : {}),
             ...(computedMaintSpanHrs !== null ? { 'Assignment Duration (hrs)': computedMaintSpanHrs } : {}),
-            'Notes': `[AUTO-STAGED FIELD MAINTENANCE] ${workerName} at ${siteName}:\n${auditNote}`
+            'Notes': '[AUTO-STAGED FIELD MAINTENANCE] ' + workerName + ' at ' + siteName + ':\n' + auditNote
           };
           if (worker?.id) autoTicketPayload['Worker'] = [worker.id];
           const createdAutoTicket = await airtableWriteWithAutoDrop('Daily Assignments', autoTicketPayload);
@@ -3105,7 +2834,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 
     const blockersHeading = practicalCleanPassed ? '📝 *Follow-Up Notes:*' : '⚠️ *Pending Adjustments:*';
     const blockersBlock = filteredBlockers.length > 0
-      ? `\n${blockersHeading}\n${filteredBlockers.map(b => `• ${b}`).join('\n')}\n`
+      ? '\n' + blockersHeading + '\n' + filteredBlockers.map(b => '• ' + b).join('\n') + '\n'
       : '';
 
     const showCleanWarning =
@@ -3113,19 +2842,19 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       (workflowMode === 'MAINTENANCE' || highestForensicInSweep >= 8);
 
     const cleanWarning = showCleanWarning
-      ? `\n🧹 *Final Cleanup Pending:* Tools, fluff/debris, or active work still in progress on playing surface.\n`
+      ? '\n🧹 *Final Cleanup Pending:* Tools, fluff/debris, or active work still in progress on playing surface.\n'
       : '';
 
     const completionNotice = isInstallationComplete
-      ? `\n🔄 *Lifecycle Transition:* Court automatically flipped to *Maintenance Mode*.\n`
+      ? '\n🔄 *Lifecycle Transition:* Court automatically flipped to *Maintenance Mode*.\n'
       : '';
 
     const maintSpanLine = computedMaintSpanHrs !== null
-      ? `\n⏱️ *On-Site Span:* ${computedMaintSpanHrs} hrs (Pin → Completion)\n`
+      ? '\n⏱️ *On-Site Span:* ' + computedMaintSpanHrs + ' hrs (Pin -> Completion)\n'
       : '';
 
     const returnablesClearedNotice = captionIndicatesReturnablesPickup
-      ? `\n🏗️ *Returnables Cleared:* A-Frames / Steel Crates marked retrieved on ledger.\n`
+      ? '\n🏗️ *Returnables Cleared:* A-Frames / Steel Crates marked retrieved on ledger.\n'
       : '';
 
     let punchCard = '';
@@ -3133,25 +2862,27 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       const maintStatus = practicalCleanPassed ? '🟢 Maintenance Complete' : '🔧 Maintenance in Progress';
       const maintBar = practicalCleanPassed ? '[██████████] Ready for Play' : '[█████░░░░░] Active';
 
-      punchCard = `🛠️ *TITAN OS | MAINTENANCE UPDATE*\n` +
-        `──────────────────────────────\n` +
-        `🏟️ *Court:* ${siteName}\n` +
-        `👤 *Tech:* ${workerName}\n` +
-        `🔧 *Status:* ${maintStatus}\n` +
-        `📊 *Readiness:* ${maintBar}\n` +
-        `──────────────────────────────\n` +
-        `${audit.summary || 'Maintenance sweep logged to digital twin.'}` +
-        `${maintSpanLine}${blockersBlock}${cleanWarning}${returnablesClearedNotice}`;
+      punchCard =
+        '🛠️ *TITAN OS | MAINTENANCE UPDATE*\n' +
+        '──────────────────────────────\n' +
+        '🏟️ *Court:* ' + siteName + '\n' +
+        '👤 *Tech:* ' + workerName + '\n' +
+        '🔧 *Status:* ' + maintStatus + '\n' +
+        '📊 *Readiness:* ' + maintBar + '\n' +
+        '──────────────────────────────\n' +
+        (audit.summary || 'Maintenance sweep logged to digital twin.') +
+        maintSpanLine + blockersBlock + cleanWarning + returnablesClearedNotice;
     } else {
-      punchCard = `🎾 *TITAN OS | PROGRESS CONFIRMED*\n` +
-        `──────────────────────────────\n` +
-        `🏟️ *Court:* ${siteName}\n` +
-        `👤 *Tech:* ${workerName}\n` +
-        `🏁 *Milestone:* ${latestMilestoneTitle}\n` +
-        `📊 *Build Progress:* ${progressBar}\n` +
-        `──────────────────────────────\n` +
-        `${audit.summary || 'Progress logged to digital twin.'}` +
-        `${blockersBlock}${cleanWarning}${completionNotice}${returnablesClearedNotice}`;
+      punchCard =
+        '🎾 *TITAN OS | PROGRESS CONFIRMED*\n' +
+        '──────────────────────────────\n' +
+        '🏟️ *Court:* ' + siteName + '\n' +
+        '👤 *Tech:* ' + workerName + '\n' +
+        '🏁 *Milestone:* ' + latestMilestoneTitle + '\n' +
+        '📊 *Build Progress:* ' + progressBar + '\n' +
+        '──────────────────────────────\n' +
+        (audit.summary || 'Progress logged to digital twin.') +
+        blockersBlock + cleanWarning + completionNotice + returnablesClearedNotice;
     }
 
     await sendWhatsAppMessage(config, dispatchTarget, punchCard);
@@ -3214,14 +2945,14 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
   } catch (err) {
     console.error('[processMediaBatch Runtime Error]:', err.message);
     if (site?.id && typeof airtableWriteWithAutoDrop === 'function') {
-      const errStamp = `[MEDIA_BATCH_ERROR ${new Date().toISOString()}] ${workerName}: ${String(err.message).slice(0, 180)}`;
+      const errStamp = '[MEDIA_BATCH_ERROR ' + new Date().toISOString() + '] ' + workerName + ': ' + String(err.message).slice(0, 180);
       const prev = String(site.fields?.['Last Note'] || '').slice(0, 500);
       airtableWriteWithAutoDrop('Sites', {
         'Last Intent': 'MEDIA_BATCH_ERROR',
-        'Last Note': prev ? `${errStamp}\n${prev}` : errStamp
+        'Last Note': prev ? errStamp + '\n' + prev : errStamp
       }, site.id).catch(() => {});
     }
-    await sendWhatsAppMessage(config, dispatchTarget, `⚠️ Forensic audit encountered a temporary interruption: ${err.message}`);
+    await sendWhatsAppMessage(config, dispatchTarget, '⚠️ Forensic audit encountered a temporary interruption: ' + err.message);
   }
 }
 
@@ -3240,6 +2971,9 @@ function cleanEmailPreviewText(rawText) {
     .slice(0, 220);
 }
 
+const INTUIT_DOMAIN_RX = new RegExp('@(?:intuit\\.com|notifications\\.intuit\\.com)\\x24', 'i');
+const GOOGLE_DOMAIN_RX = new RegExp('@google\\.com\\x24', 'i');
+
 function isAutomatedNoiseEmail(primarySender, subjectLine) {
   const sender = String(primarySender || '').toLowerCase().trim();
   const subj = String(subjectLine || '').trim();
@@ -3248,10 +2982,10 @@ function isAutomatedNoiseEmail(primarySender, subjectLine) {
   if (/^(?:mailer-daemon|postmaster|payments-noreply|workspace-noreply|calendar-notification)@/i.test(sender)) {
     return true;
   }
-  if (/@(?:intuit\.com|notifications\.intuit\.com)$/i.test(sender) && /we got your email/i.test(subj)) {
+  if (INTUIT_DOMAIN_RX.test(sender) && /we got your email/i.test(subj)) {
     return true;
   }
-  if (/@google\.com$/i.test(sender) && /your invoice is available for/i.test(subj)) {
+  if (GOOGLE_DOMAIN_RX.test(sender) && /your invoice is available for/i.test(subj)) {
     return true;
   }
   return false;
@@ -3276,7 +3010,7 @@ async function handleInboundEmail(config, emailPayload, getCachedContacts) {
     const subjectLine = String(emailPayload?.subject || '(No Subject)').trim();
 
     if (isAutomatedNoiseEmail(primaryReplyEmail, subjectLine)) {
-      console.log(`[Email Gatekeeper] 🛡️ Fast-filtered automated system receipt from ${primaryReplyEmail}: "${subjectLine}"`);
+      console.log('[Email Gatekeeper] Fast-filtered automated system receipt from ' + primaryReplyEmail + ': "' + subjectLine + '"');
       return;
     }
 
@@ -3335,33 +3069,35 @@ async function handleInboundEmail(config, emailPayload, getCachedContacts) {
     const cleanExcerpt = cleanEmailPreviewText(fullBodyText);
     const isForwarded = /-{2,}\s*Forwarded message\s*-{2,}|^Fwd:/i.test(subjectLine + '\n' + fullBodyText);
 
-    const triagePrompt = `You are the Commercial Triage Gatekeeper for Bounce Padel.
-Classify this inbound email and determine if it requires immediate executive attention on WhatsApp.
-
-From: ${emailPayload?.from}
-To: ${emailPayload?.to || ''}
-Cc: ${emailPayload?.cc || ''}
-Subject: "${subjectLine}"
-Body:
-"""
-${fullBodyText}
-"""
-
-Categories:
-- COMMERCIAL_LEAD: New padel court inquiry, pricing request, RFP, club build, or turf/canopy quote.
-- MAINTENANCE_REQUEST: Court maintenance, glass replacement, turf grooming, lighting issue, or warranty service.
-- PARTNER_INTRO: Warm introduction, general contractor, architect, or strategic partner outreach.
-- ACTIVE_PROJECT: Direct client, team, vendor COD/freight/customs shipment invoice, landlord, or site logistics coordination on an active padel court build or scheduled pickup/visit.
-- NOISE_SPAM_RECEIPT: Newsletters, automated SaaS billing receipts (Google Workspace, Intuit auto-replies, Render, Booking.com/Airbnb promos), cold marketing/SEO spam, unrelated construction RFPs (masonry, police/inmate renovations), or routine automated notifications.
-
-Return STRICTLY JSON:
-{
-  "category": "COMMERCIAL_LEAD|MAINTENANCE_REQUEST|PARTNER_INTRO|ACTIVE_PROJECT|NOISE_SPAM_RECEIPT",
-  "is_critical": boolean (true ONLY for the first 4 categories; false for NOISE_SPAM_RECEIPT),
-  "reason": "1 concise sentence summarizing the core ask or update",
-  "message_digest": "2-sentence executive summary capturing BOTH the sender's top note AND any key numbers/vendors/dates inside any forwarded message below it (omit email signatures)",
-  "draft_reply": "If is_critical is true, draft a warm, concise reply from Bob Burk (no subject line, sign off simply as 'Best regards, Bob Burk', mention availability via call/text/WhatsApp at 437-928-7172 if external client). Keep under 320 characters. If false, return empty string."
-}`;
+    const triagePrompt = [
+      'You are the Commercial Triage Gatekeeper for Bounce Padel.',
+      'Classify this inbound email and determine if it requires immediate executive attention on WhatsApp.',
+      '',
+      'From: ' + (emailPayload?.from || ''),
+      'To: ' + (emailPayload?.to || ''),
+      'Cc: ' + (emailPayload?.cc || ''),
+      'Subject: "' + subjectLine + '"',
+      'Body:',
+      '"""',
+      fullBodyText,
+      '"""',
+      '',
+      'Categories:',
+      '- COMMERCIAL_LEAD: New padel court inquiry, pricing request, RFP, club build, or turf/canopy quote.',
+      '- MAINTENANCE_REQUEST: Court maintenance, glass replacement, turf grooming, lighting issue, or warranty service.',
+      '- PARTNER_INTRO: Warm introduction, general contractor, architect, or strategic partner outreach.',
+      '- ACTIVE_PROJECT: Direct client, team, vendor COD/freight/customs shipment invoice, landlord, or site logistics coordination on an active padel court build or scheduled pickup/visit.',
+      '- NOISE_SPAM_RECEIPT: Newsletters, automated SaaS billing receipts (Google Workspace, Intuit auto-replies, Render, Booking.com/Airbnb promos), cold marketing/SEO spam, unrelated construction RFPs (masonry, police/inmate renovations), or routine automated notifications.',
+      '',
+      'Return STRICTLY JSON:',
+      '{',
+      '  "category": "COMMERCIAL_LEAD|MAINTENANCE_REQUEST|PARTNER_INTRO|ACTIVE_PROJECT|NOISE_SPAM_RECEIPT",',
+      '  "is_critical": boolean (true ONLY for the first 4 categories; false for NOISE_SPAM_RECEIPT),',
+      '  "reason": "1 concise sentence summarizing the core ask or update",',
+      '  "message_digest": "2-sentence executive summary capturing BOTH the sender top note AND any key numbers/vendors/dates inside any forwarded message below it (omit email signatures)",',
+      '  "draft_reply": "If is_critical is true, draft a warm, concise reply from Bob Burk (no subject line, sign off simply as Best regards, Bob Burk, mention availability via call/text/WhatsApp at 437-928-7172 if external client). Keep under 320 characters. If false, return empty string."',
+      '}'
+    ].join('\n');
 
     const res = await callGeminiFastJson(config, {
       contents: [{ parts: [{ text: triagePrompt }] }],
@@ -3380,7 +3116,7 @@ Return STRICTLY JSON:
     const rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
     let triage;
     try {
-      triage = JSON.parse(rawJson.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
+      triage = JSON.parse(stripJsonCodeFences(rawJson));
     } catch (parseErr) {
       console.error('[Email Gatekeeper] Failed to parse Gemini JSON:', parseErr.message);
       return;
@@ -3388,7 +3124,7 @@ Return STRICTLY JSON:
 
     const actionableCategories = new Set(['COMMERCIAL_LEAD', 'MAINTENANCE_REQUEST', 'PARTNER_INTRO', 'ACTIVE_PROJECT']);
     if (triage.category === 'NOISE_SPAM_RECEIPT' || (!triage.is_critical && !actionableCategories.has(triage.category))) {
-      console.log(`[Email Gatekeeper] 🛡️ Filtered non-critical email (${triage.category}): "${subjectLine}" — ${triage.reason}`);
+      console.log('[Email Gatekeeper] Filtered non-critical email (' + triage.category + '): "' + subjectLine + '" - ' + triage.reason);
       return;
     }
 
@@ -3416,43 +3152,43 @@ Return STRICTLY JSON:
     };
     const badge = badgeMap[triage.category] || '📧 PRIORITY EMAIL';
 
-    const senderDisplay = knownNames.length > 0 ? `${knownNames[0]} (${primaryReplyEmail})` : primaryReplyEmail;
-    console.log(`[Email Gatekeeper] ✅ Routing ${triage.category} to HQ (${targetPhones.join(', ')})`);
+    const senderDisplay = knownNames.length > 0 ? (knownNames[0] + ' (' + primaryReplyEmail + ')') : primaryReplyEmail;
+    console.log('[Email Gatekeeper] Routing ' + triage.category + ' to HQ (' + targetPhones.join(', ') + ')');
 
     const summaryLine = (isForwarded && triage.message_digest)
       ? triage.message_digest
       : (cleanExcerpt || triage.message_digest || triage.reason);
 
     const ccDisplayLine = ccRecipients.length > 0
-      ? `\n👥 *CC (${ccRecipients.length}):* ${ccRecipients.join(', ').slice(0, 140)}`
+      ? '\n👥 *CC (' + ccRecipients.length + '):* ' + ccRecipients.join(', ').slice(0, 140)
       : '';
 
-    const contextBlock = `💬 *Summary:* ${String(summaryLine).slice(0, 320)}`;
+    const contextBlock = '💬 *Summary:* ' + String(summaryLine).slice(0, 320);
 
     const formattedDispatch =
-      `📬 *TITAN OS | INBOUND EMAIL*\n` +
-      `━━━━━━━━━━━━━━━━━━━━\n` +
-      `*${badge}*\n` +
-      `👤 *From:* ${senderDisplay}${ccDisplayLine}\n` +
-      `📌 *Subject:* ${subjectLine.slice(0, 90)}\n` +
-      `${contextBlock}\n` +
-      `━━━━━━━━━━━━━━━━━━━━\n` +
-      `*Suggested Draft:*\n\n` +
-      `${draftText || '(Tap below to dictate a custom reply)'}`;
+      '📬 *TITAN OS | INBOUND EMAIL*\n' +
+      '━━━━━━━━━━━━━━━━━━━━\n' +
+      '*' + badge + '*\n' +
+      '👤 *From:* ' + senderDisplay + ccDisplayLine + '\n' +
+      '📌 *Subject:* ' + subjectLine.slice(0, 90) + '\n' +
+      contextBlock + '\n' +
+      '━━━━━━━━━━━━━━━━━━━━\n' +
+      '*Suggested Draft:*\n\n' +
+      (draftText || '(Tap below to dictate a custom reply)');
 
     let buttons;
     if (ccRecipients.length > 0) {
       buttons = [
-        { id: `DRAFT_SONLY_${primaryReplyEmail}`, title: 'Reply Sender' },
-        { id: `DRAFT_RALL_${primaryReplyEmail}`, title: `Reply All (+${ccRecipients.length})` }
+        { id: 'DRAFT_SONLY_' + primaryReplyEmail, title: 'Reply Sender' },
+        { id: 'DRAFT_RALL_' + primaryReplyEmail, title: 'Reply All (+' + ccRecipients.length + ')' }
       ];
       if (draftText) {
-        buttons.push({ id: `SEND_SUGGESTED_${primaryReplyEmail}`, title: 'Send Suggested' });
+        buttons.push({ id: 'SEND_SUGGESTED_' + primaryReplyEmail, title: 'Send Suggested' });
       }
     } else {
-      buttons = [{ id: `DRAFT_REPLY_${primaryReplyEmail}`, title: 'Draft Custom' }];
+      buttons = [{ id: 'DRAFT_REPLY_' + primaryReplyEmail, title: 'Draft Custom' }];
       if (draftText) {
-        buttons.push({ id: `SEND_SUGGESTED_${primaryReplyEmail}`, title: 'Send Suggested' });
+        buttons.push({ id: 'SEND_SUGGESTED_' + primaryReplyEmail, title: 'Send Suggested' });
       }
     }
 
@@ -3462,34 +3198,35 @@ Return STRICTLY JSON:
 
     if (triage.category === 'COMMERCIAL_LEAD' || triage.category === 'MAINTENANCE_REQUEST') {
       try {
+        const ccNotePart = ccRecipients.length > 0 ? ' (CC: ' + ccRecipients.join(', ') + ')' : '';
         const assignmentFields = {
           'Assignment Type': triage.category === 'MAINTENANCE_REQUEST' ? 'Service' : 'Sales',
           'Status': 'Open',
           'Priority': 'High',
-          'Notes': `[${triage.category} - EMAIL] Follow up required with ${senderDisplay}${ccRecipients.length > 0 ? ` (CC: ${ccRecipients.join(', ')})` : ''}.\n\nSubject: ${subjectLine}\n\n${(triage.message_digest || cleanExcerpt || fullBodyText).slice(0, 500)}`
+          'Notes': '[' + triage.category + ' - EMAIL] Follow up required with ' + senderDisplay + ccNotePart + '.\n\nSubject: ' + subjectLine + '\n\n' + String(triage.message_digest || cleanExcerpt || fullBodyText).slice(0, 500)
         };
 
         if (typeof config.airtableWriteWithAutoDrop === 'function') {
           await config.airtableWriteWithAutoDrop('Daily Assignments', assignmentFields);
-          console.log(`[Email Handler] Autonomous ${assignmentFields['Assignment Type']} Assignment created for ${primaryReplyEmail}.`);
+          console.log('[Email Handler] Autonomous ' + assignmentFields['Assignment Type'] + ' Assignment created for ' + primaryReplyEmail + '.');
         } else if (config.airtable?.apiKey && config.airtable?.baseId) {
-          const writeUrl = `${config.airtable.endpoint || 'https://api.airtable.com/v0'}/${config.airtable.baseId}/Daily%20Assignments`;
+          const writeUrl = (config.airtable.endpoint || 'https://api.airtable.com/v0') + '/' + config.airtable.baseId + '/Daily%20Assignments';
           await fetchWithExponentialBackoff(writeUrl, {
             method: 'POST',
             headers: {
-              'Authorization': `Bearer ${config.airtable.apiKey}`,
+              'Authorization': 'Bearer ' + config.airtable.apiKey,
               'Content-Type': 'application/json'
             },
             body: JSON.stringify({ fields: assignmentFields })
           }, 2, 15000);
-          console.log(`[Email Handler] Autonomous ${assignmentFields['Assignment Type']} Assignment created for ${primaryReplyEmail}.`);
+          console.log('[Email Handler] Autonomous ' + assignmentFields['Assignment Type'] + ' Assignment created for ' + primaryReplyEmail + '.');
         }
       } catch (assignErr) {
         console.error('[Email Handler] Failed to create assignment:', assignErr.message);
       }
     }
 
-    console.log(`[Email Handler] Dispatched priority relay card to HQ.`);
+    console.log('[Email Handler] Dispatched priority relay card to HQ.');
   } catch (err) {
     console.error('[Email Handler Exception]:', err.message);
   }
@@ -3511,7 +3248,7 @@ function normalizeSitePayload(rawPayload, cachedSiteRecord) {
     'A-Frames Retrieved'
   ])];
 
-  for (let [key, value] of Object.entries(rawPayload)) {
+  for (const [key, value] of Object.entries(rawPayload)) {
     let actualKey = knownKeys.find(k => k.toLowerCase() === key.toLowerCase());
 
     if (!actualKey) {
@@ -3523,7 +3260,7 @@ function normalizeSitePayload(rawPayload, cachedSiteRecord) {
     }
 
     if (!actualKey) {
-      console.warn(`[Schema Normalizer] [${new Date().toISOString()}] Dropping unknown field: "${key}"`);
+      console.warn('[Schema Normalizer] [' + new Date().toISOString() + '] Dropping unknown field: "' + key + '"');
       continue;
     }
 
