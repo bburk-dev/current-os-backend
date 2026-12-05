@@ -1,5 +1,5 @@
 /**
- * TITAN OS V6.3.6 — HEADLESS FINANCE, LIVE WORKER HST REFRESH, PAYROLL-PILL RBAC,
+ * TITAN OS V6.3.7 — HEADLESS FINANCE, LIVE WORKER HST REFRESH, PAYROLL-PILL RBAC,
  * RETROACTIVE QBO BILL HST AMENDER, OUT-OF-POCKET HST RECEIPT PASS-THROUGH VS. COMPANY CARD,
  * LIVE QBO-BACKED BOOKKEEPING DIGEST, QBO INVENTORY SYNC & NATIVE PDF TAX VOUCHERS
  * Module: finance.js
@@ -496,7 +496,7 @@ function buildSubcontractorVoucherPdfBuffer({
   txt(60, noteBoxY + 8, 'F1', 8.5, 0.30, 0.35, 0.43, `4. Synchronized with QuickBooks Online AP (Bill #${docNumber || billId} / Txn ID ${billId}).`);
 
   hLine(48, 564, 88, 0.5, 0.82, 0.85, 0.90);
-  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS V6.3.6 on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
+  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS V6.3.7 on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
   txt(412, 72, 'F1', 8, 0.48, 0.53, 0.60, 'Bounce Padel Courts Ltd. - Confidential');
 
   const contentStream = ops.join('\n');
@@ -539,8 +539,20 @@ function buildSubcontractorVoucherPdfBuffer({
 }
 
 // ====================================================================
-// 0C. SUPABASE ARCHIVAL, QBO ATTACHABLE UPLOAD & META WHATSAPP PDF SEND
+// 0C. SUPABASE ARCHIVAL, QBO ATTACHABLE UPLOAD & META WHATSAPP PDF SEND (NODE 26 SAFE)
 // ====================================================================
+
+function toIsolatedUint8Array(buf) {
+  if (!buf) return new Uint8Array(0);
+  if (Buffer.isBuffer(buf)) {
+    return new Uint8Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+  }
+  if (buf instanceof Uint8Array) {
+    return new Uint8Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+  }
+  const b = Buffer.from(String(buf), 'utf8');
+  return new Uint8Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+}
 
 async function archiveBinaryToSupabaseVault(config, fileBuffer, fileName, contentType = 'application/pdf', prefix = 'vouchers') {
   if (!config?.supabase?.url || !config?.supabase?.serviceRoleKey || !fileBuffer) return null;
@@ -548,20 +560,27 @@ async function archiveBinaryToSupabaseVault(config, fileBuffer, fileName, conten
     const now = new Date();
     const yyyy = now.getUTCFullYear();
     const mm = String(now.getUTCMonth() + 1).padStart(2, '0');
-    const safeName = String(fileName || 'artifact.bin').replace(/[^A-Za-z0-9._-]/g, '_');
+    const safeName = String(fileName || 'artifact.pdf').replace(/[^A-Za-z0-9._-]/g, '_');
     const objectPath = `${yyyy}/${mm}/${prefix}_${crypto.randomUUID().slice(0, 8)}_${safeName}`;
     const bucket = config.supabase.bucket || 'titan-private-media';
+    const cleanBytes = toIsolatedUint8Array(fileBuffer);
 
     const upRes = await fetch(`${config.supabase.url}/storage/v1/object/${bucket}/${objectPath}`, {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${config.supabase.serviceRoleKey}`,
         'apikey': config.supabase.serviceRoleKey,
-        'Content-Type': contentType
+        'Content-Type': contentType,
+        'x-upsert': 'true'
       },
-      body: fileBuffer
+      body: cleanBytes
     });
-    if (!upRes.ok) return null;
+
+    if (!upRes.ok) {
+      const upErrTxt = await upRes.text().catch(() => '');
+      console.warn(`[Supabase Vault Upload Warning] HTTP ${upRes.status} on ${bucket}/${objectPath}: ${upErrTxt.slice(0, 160)}`);
+      return null;
+    }
 
     const signRes = await fetch(`${config.supabase.url}/storage/v1/object/sign/${bucket}/${objectPath}`, {
       method: 'POST',
@@ -572,12 +591,21 @@ async function archiveBinaryToSupabaseVault(config, fileBuffer, fileName, conten
       },
       body: JSON.stringify({ expiresIn: 604800 })
     });
-    if (!signRes.ok) return null;
+
+    if (!signRes.ok) {
+      const signErrTxt = await signRes.text().catch(() => '');
+      console.warn(`[Supabase Vault Sign Warning] HTTP ${signRes.status}: ${signErrTxt.slice(0, 140)}`);
+      return null;
+    }
 
     const signData = await signRes.json();
-    return signData?.signedURL ? `${config.supabase.url}/storage/v1${signData.signedURL}` : null;
+    const rawSigned = signData?.signedURL || signData?.signedUrl || '';
+    if (!rawSigned) return null;
+    return rawSigned.startsWith('http')
+      ? rawSigned
+      : `${config.supabase.url}/storage/v1${rawSigned.startsWith('/') ? '' : '/'}${rawSigned}`;
   } catch (err) {
-    console.warn('[Supabase Vault Archival] Skipped:', err.message);
+    console.warn('[Supabase Vault Archival Exception]:', err.message);
     return null;
   }
 }
@@ -614,39 +642,62 @@ async function attachFileToQboEntity(config, entityType, entityId, fileBuffer, f
     ContentType: mimeType
   });
 
-  const { boundary, buffer } = buildMultipartBuffer([
-    {
-      headers: [
-        `Content-Disposition: form-data; name="file_metadata_01"; filename="attachment.json"`,
-        `Content-Type: application/json; charset=UTF-8`,
-        `Content-Transfer-Encoding: 8bit`
-      ],
-      body: Buffer.from(metadataJson, 'utf8')
-    },
-    {
-      headers: [
-        `Content-Disposition: form-data; name="file_content_01"; filename="${safeQboFileName}"`,
-        `Content-Type: ${mimeType}`,
-        `Content-Transfer-Encoding: binary`
-      ],
-      body: fileBuffer
-    }
-  ]);
-
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), QBO_REQUEST_TIMEOUT_MS);
 
   try {
-    const res = await fetch(uploadUrl, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${String(config?.qbo?.accessToken || '').trim()}`,
-        'Accept': 'application/json',
-        'Content-Type': `multipart/form-data; boundary=${boundary}`
-      },
-      body: buffer,
-      signal: controller.signal
-    });
+    let res;
+    if (typeof FormData !== 'undefined' && typeof Blob !== 'undefined') {
+      const form = new FormData();
+      form.append(
+        'file_metadata_01',
+        new Blob([metadataJson], { type: 'application/json' }),
+        'attachment.json'
+      );
+      form.append(
+        'file_content_01',
+        new Blob([toIsolatedUint8Array(fileBuffer)], { type: mimeType }),
+        safeQboFileName
+      );
+
+      res = await fetch(uploadUrl, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${String(config?.qbo?.accessToken || '').trim()}`,
+          'Accept': 'application/json'
+        },
+        body: form,
+        signal: controller.signal
+      });
+    } else {
+      const { boundary, buffer } = buildMultipartBuffer([
+        {
+          headers: [
+            `Content-Disposition: form-data; name="file_metadata_01"; filename="attachment.json"`,
+            `Content-Type: application/json; charset=UTF-8`
+          ],
+          body: Buffer.from(metadataJson, 'utf8')
+        },
+        {
+          headers: [
+            `Content-Disposition: form-data; name="file_content_01"; filename="${safeQboFileName}"`,
+            `Content-Type: ${mimeType}`
+          ],
+          body: fileBuffer
+        }
+      ]);
+
+      res = await fetch(uploadUrl, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${String(config?.qbo?.accessToken || '').trim()}`,
+          'Accept': 'application/json',
+          'Content-Type': `multipart/form-data; boundary=${boundary}`
+        },
+        body: toIsolatedUint8Array(buffer),
+        signal: controller.signal
+      });
+    }
     clearTimeout(timer);
 
     if (res.status === 401 && !isRetry) {
@@ -665,35 +716,36 @@ async function attachFileToQboEntity(config, entityType, entityId, fileBuffer, f
         console.log(`[QBO Attachable] Attached ${safeQboFileName} to QBO ${entityType} #${entityId}.`);
         return true;
       }
-      console.warn(`[QBO Upload Fault] ${safeQboFileName} on ${entityType} #${entityId}:`, JSON.stringify(attachResp.Fault).slice(0, 180));
+      console.warn(`[QBO Upload Fault] ${safeQboFileName} on ${entityType} #${entityId}:`, JSON.stringify(attachResp.Fault).slice(0, 220));
     } else {
       const errTxt = await res.text().catch(() => '');
-      console.warn(`[QBO Upload Warning] Could not attach ${safeQboFileName} to ${entityType} #${entityId} (${res.status}): ${errTxt.slice(0, 160)}`);
+      console.warn(`[QBO Upload Warning] Could not attach ${safeQboFileName} to ${entityType} #${entityId} (${res.status}): ${errTxt.slice(0, 220)}`);
     }
   } catch (err) {
     clearTimeout(timer);
     console.warn(`[QBO Upload Exception] ${safeQboFileName}:`, err.message);
   }
 
-  // Defensive Fallback: Create a QBO /attachable note linking the signed Supabase PDF URL directly to the Bill/Purchase!
-  if (signedVaultUrl) {
-    try {
-      const noteAttachRes = await qboApiRequest(config, '/attachable', 'POST', {
-        Note: `Titan OS Tax Voucher PDF (${safeQboFileName}): ${signedVaultUrl}`,
-        AttachableRef: [{
-          EntityRef: {
-            type: String(entityType),
-            value: String(entityId)
-          }
-        }]
-      });
-      if (noteAttachRes?.Attachable?.Id) {
-        console.log(`[QBO Attachable Note Fallback] Linked ${safeQboFileName} vault URL to QBO ${entityType} #${entityId}.`);
-        return true;
-      }
-    } catch (noteErr) {
-      console.warn('[QBO Attachable Note Fallback Warning]:', noteErr.message);
+  // Fallback: Create a QBO /attachable note linking the voucher metadata (and vault URL if available) directly to the Bill/Purchase!
+  try {
+    const noteBody = signedVaultUrl
+      ? `Titan OS Tax Voucher PDF (${safeQboFileName}): ${signedVaultUrl}`
+      : `Titan OS Tax Voucher Generated (${safeQboFileName}) — synchronized on ${new Date().toISOString().slice(0, 10)}.`;
+    const noteAttachRes = await qboApiRequest(config, '/attachable', 'POST', {
+      Note: noteBody,
+      AttachableRef: [{
+        EntityRef: {
+          type: String(entityType),
+          value: String(entityId)
+        }
+      }]
+    });
+    if (noteAttachRes?.Attachable?.Id) {
+      console.log(`[QBO Attachable Note Fallback] Linked ${safeQboFileName} note to QBO ${entityType} #${entityId}.`);
+      return true;
     }
+  } catch (noteErr) {
+    console.warn('[QBO Attachable Note Fallback Warning]:', noteErr.message);
   }
 
   return false;
@@ -776,9 +828,11 @@ function buildLocalizedVoucherCaption({
 async function uploadAndSendWhatsAppPdfDocument(config, toPhone, pdfBuffer, fileName, captionText, signedBackupUrl = null, sendWhatsAppMessage = null) {
   const cleanDestination = normalizeE164Digits(toPhone);
   if (!cleanDestination || !config?.meta?.phoneNumberId || !config?.meta?.accessToken || !pdfBuffer) {
+    console.warn(`[WhatsApp PDF Dispatch] Skipped: cleanDest=${cleanDestination || 'NONE'} phoneId=${Boolean(config?.meta?.phoneNumberId)} token=${Boolean(config?.meta?.accessToken)}`);
     return { ok: false, reason: 'Missing WhatsApp credentials or phone' };
   }
 
+  const safeWaFileName = String(fileName || 'Invoice_Voucher.pdf').replace(/[^A-Za-z0-9._-]/g, '_');
   const graphBase = String(config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
   const mediaUploadUrl = `${graphBase}/${config.meta.phoneNumberId}/media`;
   const messagesUrl = `${graphBase}/${config.meta.phoneNumberId}/messages`;
@@ -786,43 +840,56 @@ async function uploadAndSendWhatsAppPdfDocument(config, toPhone, pdfBuffer, file
   let mediaId = null;
 
   try {
-    const { boundary, buffer } = buildMultipartBuffer([
-      {
-        headers: [`Content-Disposition: form-data; name="messaging_product"`],
-        body: 'whatsapp'
-      },
-      {
-        headers: [`Content-Disposition: form-data; name="type"`],
-        body: 'application/pdf'
-      },
-      {
-        headers: [
-          `Content-Disposition: form-data; name="file"; filename="${fileName}"`,
-          `Content-Type: application/pdf`
-        ],
-        body: pdfBuffer
-      }
-    ]);
-
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 20000);
-    const upRes = await fetch(mediaUploadUrl, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${config.meta.accessToken}`,
-        'Content-Type': `multipart/form-data; boundary=${boundary}`
-      },
-      body: buffer,
-      signal: controller.signal
-    });
+    let upRes;
+
+    if (typeof FormData !== 'undefined' && typeof Blob !== 'undefined') {
+      const form = new FormData();
+      form.append('messaging_product', 'whatsapp');
+      form.append('type', 'application/pdf');
+      form.append('file', new Blob([toIsolatedUint8Array(pdfBuffer)], { type: 'application/pdf' }), safeWaFileName);
+
+      upRes = await fetch(mediaUploadUrl, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${config.meta.accessToken}`
+        },
+        body: form,
+        signal: controller.signal
+      });
+    } else {
+      const { boundary, buffer } = buildMultipartBuffer([
+        { headers: [`Content-Disposition: form-data; name="messaging_product"`], body: 'whatsapp' },
+        { headers: [`Content-Disposition: form-data; name="type"`], body: 'application/pdf' },
+        {
+          headers: [
+            `Content-Disposition: form-data; name="file"; filename="${safeWaFileName}"`,
+            `Content-Type: application/pdf`
+          ],
+          body: pdfBuffer
+        }
+      ]);
+
+      upRes = await fetch(mediaUploadUrl, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${config.meta.accessToken}`,
+          'Content-Type': `multipart/form-data; boundary=${boundary}`
+        },
+        body: toIsolatedUint8Array(buffer),
+        signal: controller.signal
+      });
+    }
     clearTimeout(timer);
 
     if (upRes.ok) {
       const upData = await upRes.json();
       mediaId = upData?.id || null;
+      console.log(`[WhatsApp PDF Media Uploaded] ${safeWaFileName} -> mediaId=${mediaId}`);
     } else {
       const errTxt = await upRes.text().catch(() => '');
-      console.warn(`[WhatsApp PDF Media Upload Warning] HTTP ${upRes.status}: ${errTxt.slice(0, 150)}`);
+      console.warn(`[WhatsApp PDF Media Upload Warning] HTTP ${upRes.status}: ${errTxt.slice(0, 220)}`);
     }
   } catch (upErr) {
     console.warn('[WhatsApp PDF Media Upload Exception]:', upErr.message);
@@ -831,8 +898,8 @@ async function uploadAndSendWhatsAppPdfDocument(config, toPhone, pdfBuffer, file
   let lastMetaError = '';
   if (mediaId || signedBackupUrl) {
     const docObject = mediaId
-      ? { id: mediaId, filename: fileName, caption: String(captionText || '').slice(0, 1020) }
-      : { link: signedBackupUrl, filename: fileName, caption: String(captionText || '').slice(0, 1020) };
+      ? { id: mediaId, filename: safeWaFileName, caption: String(captionText || '').slice(0, 1020) }
+      : { link: signedBackupUrl, filename: safeWaFileName, caption: String(captionText || '').slice(0, 1020) };
 
     try {
       const controller = new AbortController();
@@ -855,11 +922,12 @@ async function uploadAndSendWhatsAppPdfDocument(config, toPhone, pdfBuffer, file
       clearTimeout(timer);
 
       if (msgRes.ok) {
+        console.log(`[WhatsApp PDF Sent] Delivered ${safeWaFileName} to +${cleanDestination}.`);
         return { ok: true, mode: 'pdf_document', mediaId };
       }
 
       lastMetaError = await msgRes.text().catch(() => '');
-      console.warn(`[WhatsApp Document Send Warning] HTTP ${msgRes.status} to ${cleanDestination}: ${lastMetaError.slice(0, 160)}`);
+      console.warn(`[WhatsApp Document Send Warning] HTTP ${msgRes.status} to ${cleanDestination}: ${lastMetaError.slice(0, 220)}`);
     } catch (docErr) {
       lastMetaError = docErr.message;
       console.warn('[WhatsApp Document Send Exception]:', docErr.message);
