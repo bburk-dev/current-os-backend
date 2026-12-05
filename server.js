@@ -1102,7 +1102,6 @@ function formatAirtableMediaValue(rawMedia, fieldType) {
   }
   return urls.join('\n');
 }
-    if (elapsed < AIRTABLE_MIN_SPACING_MS) {
       await new Promise(r => setTimeout(r, AIRTABLE_MIN_SPACING_MS - elapsed));
     }
     lastAirtableRequestTime = Date.now();
