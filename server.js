@@ -6667,6 +6667,71 @@ app.post('/webhook', async (req, res) => {
                 mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(rawLoc)}`;
                 satUrl = `_Satellite view unavailable for text addresses._`;
                 locDisp = `📍 *Address:* ${rawLoc}`;
+                // V6.3.5 Zero-UI Retroactive QBO Bill HST Amender (/amend-hst WK-1204-OLI or /amend-hst 14878 or "Add missing HST to Oli's bill")
+      if (
+        !interactiveButtonId &&
+        (
+          /^\/(?:amend-hst|fix-hst|add-hst)\b/i.test(lTxt) ||
+          (/\b(?:add|amend|fix|include)\b.*\bhst\b/i.test(lTxt) && /\b(bill|voucher|invoice|oli|jorly)\b/i.test(lTxt))
+        )
+      ) {
+        if (!hasPayrollAccess) {
+          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🔒 Amending QBO Supplier Bills requires the *Payroll* role pill.`);
+        }
+        let targetRef = txt;
+        if (!txt.startsWith('/')) {
+          const docMatch = txt.match(/\b(WK-[A-Z0-9-]+|\d{4,8}|oli|jorly)\b/i);
+          targetRef = docMatch ? docMatch[1] : txt;
+        }
+        if (finance && typeof finance.amendSubcontractorBillHst === 'function') {
+          return await finance.amendSubcontractorBillHst(
+            CONFIG,
+            targetRef,
+            dispatchTarget,
+            (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m)
+          );
+        }
+      }
+
+      // V6.3.5 Live WABA Template Inspector & One-Shot Cold Joy Cannon Tester (/templates & /joy-test)
+      if (!interactiveButtonId && (lTxt === '/templates' || lTxt === '/joy-test' || lTxt.startsWith('/joy-test '))) {
+        if (!canAssignSubscribers) {
+          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🔒 Template diagnostics require Executive Leadership, Supervisor, or Sales access.`);
+        }
+        return await handleMetaTemplateDiagnosticOrTest(CONFIG, txt, site, dispatchTarget);
+      }
+
+      // V6.3.5 Monthly RAG Health Pulse (/pulse or "Monthly health") & Proactive Maintenance Radar (/reminders)
+      if (!interactiveButtonId && (lTxt === '/pulse' || /\bmonthly\s+(?:health|pulse|rag)\b/i.test(lTxt))) {
+        if (!isMasterAdmin && !userRoles.some(r => r.includes('executive'))) {
+          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🔒 Monthly Health Pulse requires Executive Leadership.`);
+        }
+        const pulseCard = await buildMonthlyRagHealthPulse(CONFIG);
+        return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, pulseCard);
+      }
+
+      if (!interactiveButtonId && (lTxt === '/reminders' || lTxt === '/maint-reminders')) {
+        if (!canAssignSubscribers) {
+          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, `🔒 Restricted to Supervisor or Executive Leadership.`);
+        }
+        await checkAndDispatchScheduledMaintenanceReminders(CONFIG, dispatchTarget);
+        return;
+      }
+
+      // V6.3.5 Ambient @Worker & @team<site> Mention Routing
+      if (!interactiveButtonId && txt.includes('@')) {
+        const mentionOutcome = await handleAmbientMentionRouting(
+          CONFIG,
+          txt,
+          callerIdentity,
+          speakerPhone,
+          dispatchTarget,
+          allWorkers,
+          allSites,
+          lookupMaps
+        );
+        if (mentionOutcome?.handled) return;
+      }
               }
             }
 
