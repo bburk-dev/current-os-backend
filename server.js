@@ -5636,8 +5636,7 @@ function resolveSupplierAndLogisticsContacts(allWorkers = [], allContacts = []) 
     const jfabContact = allContacts.find(c => {
       const f = c?.fields || {};
       const blob = ('' + (f['Full Name'] || '') + ' ' + (f['Name'] || '') + ' ' + (f['Company'] || '') + ' ' + (f['Notes'] || '')).toLowerCase();
-      return /\bjfab\b|\bpaint\s*shop\b/i.test(Paste **Chunk 7 of 10** directly below the closing `}` of `dispatchExecutiveNewsletter()` in `server.js` (press `Enter` once after that closing `}`, then paste). Do **not** click Commit yet.
-
+      return /\bjfab\b|\bpaint\s*shop\b/i.test(blob);
 ---
 
 ### 📦 `server.js` (V6.4.0) — CHUNK 7 OF 10
