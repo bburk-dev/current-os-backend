@@ -1,10 +1,13 @@
 /**
- * TITAN OS V6.3.8 — HEADLESS FINANCE, LIVE WORKER HST REFRESH, PAYROLL-PILL RBAC,
+ * TITAN OS V6.4.0 — HEADLESS FINANCE, LIVE WORKER HST REFRESH, PAYROLL-PILL RBAC,
+ * ZERO-UI RENT LEDGER ($800 E-TRANSFER / CASH -> QBO SALESRECEIPT + NATIVE PDF RENT VOUCHER),
  * RETROACTIVE QBO BILL HST AMENDER, OUT-OF-POCKET HST RECEIPT PASS-THROUGH VS. COMPANY CARD,
  * LIVE QBO-BACKED BOOKKEEPING DIGEST, QBO INVENTORY SYNC & NATIVE PDF TAX VOUCHERS
  * Module: finance.js
  * Purpose: Intuit OAuth2 & Supabase Vault Sync (28s AbortController Guard for 45s QBO Limit),
  *          Live Airtable Workers Refresh on Payout Staging & Approval (Zero Stale HST Misses),
+ *          Zero-UI Conversational Rent Collection ($800 Default, E-Transfer Triage & Cash Direct Post,
+ *          QBO SalesReceipt + Attached 1-Page PDF Rent Voucher + WhatsApp Delivery),
  *          Zero-UI Retroactive QBO Bill HST Amender + Guaranteed Payroll PDF Copy (/amend-hst),
  *          RFC-Strict HTTPS Multipart /upload + /attachable Fallback (Zero "Attached: No" Misses),
  *          "Payroll" Role Pill Exclusive Approver Routing (Bob Only), "Bookkeeping" Role Pill
@@ -15,6 +18,7 @@
  */
 
 const crypto = require('crypto');
+const https = require('https');
 const fetch = globalThis.fetch || require('node-fetch');
 
 let metrics;
@@ -28,10 +32,13 @@ const QBO_REQUEST_TIMEOUT_MS = 28000;
 const GEMINI_TIMEOUT_MS = 35000;
 const PAYOUT_BATCH_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days for weekly payout & receipt cycle
 const RECEIPT_HOLD_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days hold window for weekly receipts
+const RENT_CLAIM_HOLD_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days hold window for staged rent claims
+const DEFAULT_MONTHLY_RENT_CAD = 800.00;
 const ONTARIO_HST_RATE = 0.13;
 
 const pendingPayoutBatches = new Map();
 const pendingReceiptsById = new Map(); // receiptId -> staged receipt object
+const pendingRentClaimsById = new Map(); // claimId -> staged rent payment object
 const settledWeeklyEvents = []; // rolling in-memory ledger merged with live QBO queries for Bookkeeping digest
 
 // ====================================================================
@@ -144,7 +151,7 @@ function workerHasBookkeepingPill(workerRecord) {
 
 /**
  * Resolves the WhatsApp E.164 destination(s) of active Workers holding the "Payroll"
- * role pill in Airtable (Bob only, keeping payroll & receipt triage noise-free).
+ * role pill in Airtable (Bob only, keeping payroll, rent & receipt triage noise-free).
  */
 async function resolvePayrollApproverPhones(config, preloadedWorkers = null) {
   let workers = Array.isArray(preloadedWorkers) && preloadedWorkers.length > 0
@@ -297,7 +304,7 @@ function recordSettledBookkeepingEvent(entry) {
 }
 
 // ====================================================================
-// 0B. ZERO-DEPENDENCY NATIVE PDF VOUCHER GENERATOR (WITH RECEIPT PASS-THROUGH)
+// 0B. ZERO-DEPENDENCY NATIVE PDF VOUCHER GENERATORS (SUBCONTRACTOR & RENT)
 // ====================================================================
 
 function sanitizePdfWinAnsiText(input) {
@@ -333,6 +340,46 @@ function wrapPlainTextLines(text, maxChars = 46) {
   }
   if (current) lines.push(current);
   return lines.slice(0, 4);
+}
+
+function compileSinglePagePdfBufferFromOps(ops = []) {
+  const contentStream = ops.join('\n');
+  const streamBytes = Buffer.from(contentStream, 'ascii');
+
+  const pdfObjects = [
+    `1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`,
+    `2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n`,
+    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n`,
+    `4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n`,
+    `5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n`,
+    Buffer.concat([
+      Buffer.from(`6 0 obj\n<< /Length ${streamBytes.length} >>\nstream\n`, 'ascii'),
+      streamBytes,
+      Buffer.from(`\nendstream\nendobj\n`, 'ascii')
+    ])
+  ];
+
+  const headerBuf = Buffer.from(`%PDF-1.4\n%\xE2\xE3\xCF\xD3\n`, 'binary');
+  const bodyChunks = [headerBuf];
+  const offsets = [0];
+  let currentOffset = headerBuf.length;
+
+  for (const obj of pdfObjects) {
+    offsets.push(currentOffset);
+    const buf = Buffer.isBuffer(obj) ? obj : Buffer.from(obj, 'ascii');
+    bodyChunks.push(buf);
+    currentOffset += buf.length;
+  }
+
+  const xrefStart = currentOffset;
+  let xrefStr = `xref\n0 ${pdfObjects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets.slice(1)) {
+    xrefStr += `${String(offset).padStart(10, '0')} 00000 n \n`;
+  }
+  xrefStr += `trailer\n<< /Size ${pdfObjects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+  bodyChunks.push(Buffer.from(xrefStr, 'ascii'));
+
+  return Buffer.concat(bodyChunks);
 }
 
 function buildSubcontractorVoucherPdfBuffer({
@@ -480,7 +527,7 @@ function buildSubcontractorVoucherPdfBuffer({
   } else {
     hLine(328, 552, summaryTopY - 50, 0.6, 0.72, 0.84, 0.76);
     txt(330, summaryTopY - 70, 'F2', 11, 0.06, 0.38, 0.18, 'TOTAL APPROVED:');
-    txt(448, summaryTopY - 70, 'F2', 11.5, 0.06, 0.38, 0.18, formattedTotal);
+    txt(448, summaryTopY - 70, 'F2', 11.5, 0.06, 0.38, formattedTotal);
   }
 
   const noteBoxY = 124;
@@ -496,53 +543,126 @@ function buildSubcontractorVoucherPdfBuffer({
   txt(60, noteBoxY + 8, 'F1', 8.5, 0.30, 0.35, 0.43, `4. Synchronized with QuickBooks Online AP (Bill #${docNumber || billId} / Txn ID ${billId}).`);
 
   hLine(48, 564, 88, 0.5, 0.82, 0.85, 0.90);
-  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS V6.3.8 on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
+  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS V6.4.0 on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
   txt(412, 72, 'F1', 8, 0.48, 0.53, 0.60, 'Bounce Padel Courts Ltd. - Confidential');
 
-  const contentStream = ops.join('\n');
-  const streamBytes = Buffer.from(contentStream, 'ascii');
+  return compileSinglePagePdfBufferFromOps(ops);
+}
 
-  const pdfObjects = [
-    `1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`,
-    `2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n`,
-    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n`,
-    `4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n`,
-    `5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n`,
-    Buffer.concat([
-      Buffer.from(`6 0 obj\n<< /Length ${streamBytes.length} >>\nstream\n`, 'ascii'),
-      streamBytes,
-      Buffer.from(`\nendstream\nendobj\n`, 'ascii')
-    ])
-  ];
+function buildRentReceiptVoucherPdfBuffer({
+  voucherNumber,
+  qboSalesReceiptId,
+  issueDate,
+  tenantName,
+  tenantPhone,
+  rentalPeriodLabel,
+  paymentMethodLabel,
+  amountCad,
+  notes = ''
+}) {
+  const ops = [];
+  const txt = (x, y, fontKey, size, r, g, b, str) => {
+    ops.push(
+      `BT /${fontKey} ${size} Tf ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg 1 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)} Tm (${sanitizePdfWinAnsiText(str)}) Tj ET`
+    );
+  };
+  const rectFill = (x, y, w, h, r, g, b) => {
+    ops.push(`${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg ${x.toFixed(1)} ${y.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re f`);
+  };
+  const rectStroke = (x, y, w, h, lineW, r, g, b) => {
+    ops.push(`${lineW.toFixed(2)} w ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${x.toFixed(1)} ${y.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re S`);
+  };
+  const hLine = (x1, x2, y, lineW, r, g, b) => {
+    ops.push(`${lineW.toFixed(2)} w ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${x1.toFixed(1)} ${y.toFixed(1)} m ${x2.toFixed(1)} ${y.toFixed(1)} l S`);
+  };
 
-  const headerBuf = Buffer.from(`%PDF-1.4\n%\xE2\xE3\xCF\xD3\n`, 'binary');
-  const bodyChunks = [headerBuf];
-  const offsets = [0];
-  let currentOffset = headerBuf.length;
+  const totalVal = Number(Math.max(0, parseFloat(amountCad || DEFAULT_MONTHLY_RENT_CAD)).toFixed(2));
+  const formattedTotal = `$${totalVal.toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} CAD`;
+  const cleanPhone = tenantPhone ? `+${normalizeE164Digits(tenantPhone)}` : '';
 
-  for (const obj of pdfObjects) {
-    offsets.push(currentOffset);
-    const buf = Buffer.isBuffer(obj) ? obj : Buffer.from(obj, 'ascii');
-    bodyChunks.push(buf);
-    currentOffset += buf.length;
+  rectFill(0, 704, 612, 88, 0.059, 0.090, 0.165);
+  rectFill(0, 700, 612, 4, 0.086, 0.639, 0.290);
+
+  txt(48, 754, 'F2', 18, 1, 1, 1, 'BOUNCE PADEL COURTS LTD.');
+  txt(48, 735, 'F1', 10, 0.78, 0.84, 0.92, 'OFFICIAL RENT PAYMENT RECEIPT & LEDGER VOUCHER');
+  txt(48, 719, 'F1', 8.5, 0.62, 0.70, 0.80, 'Ontario, Canada  |  Verified QuickBooks Online Receipt');
+
+  txt(412, 754, 'F2', 11, 0.45, 0.92, 0.62, 'PAID & VERIFIED');
+  txt(412, 737, 'F1', 9, 0.90, 0.94, 0.98, `Receipt #: ${voucherNumber}`);
+  txt(412, 722, 'F1', 8.5, 0.75, 0.82, 0.90, `Date Issued: ${issueDate}`);
+
+  rectFill(48, 578, 248, 98, 0.969, 0.976, 0.988);
+  rectStroke(48, 578, 248, 98, 0.75, 0.82, 0.86, 0.91);
+
+  txt(60, 658, 'F2', 8.5, 0.35, 0.42, 0.52, 'RECEIVED FROM (TENANT / PAYOR)');
+  txt(60, 638, 'F2', 12, 0.07, 0.10, 0.17, tenantName || 'Tenant');
+  txt(60, 620, 'F1', 9.5, 0.25, 0.30, 0.38, `Rental Period: ${rentalPeriodLabel}`);
+  if (cleanPhone) {
+    txt(60, 603, 'F1', 9, 0.35, 0.40, 0.48, `WhatsApp / Tel: ${cleanPhone}`);
   }
+  txt(60, 588, 'F1', 8.5, 0.38, 0.45, 0.54, `Method: ${paymentMethodLabel}`);
 
-  const xrefStart = currentOffset;
-  let xrefStr = `xref\n0 ${pdfObjects.length + 1}\n0000000000 65535 f \n`;
-  for (const offset of offsets.slice(1)) {
-    xrefStr += `${String(offset).padStart(10, '0')} 00000 n \n`;
-  }
-  xrefStr += `trailer\n<< /Size ${pdfObjects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
-  bodyChunks.push(Buffer.from(xrefStr, 'ascii'));
+  rectFill(316, 578, 248, 98, 0.969, 0.976, 0.988);
+  rectStroke(316, 578, 248, 98, 0.75, 0.82, 0.86, 0.91);
 
-  return Buffer.concat(bodyChunks);
+  txt(328, 658, 'F2', 8.5, 0.35, 0.42, 0.52, 'RECEIVED BY (LANDLORD / PAYEE)');
+  txt(328, 638, 'F2', 12, 0.07, 0.10, 0.17, 'Bounce Padel Courts Ltd.');
+  txt(328, 620, 'F1', 9.5, 0.25, 0.30, 0.38, 'Jurisdiction: Province of Ontario, Canada');
+  txt(328, 603, 'F1', 9, 0.35, 0.40, 0.48, `QBO SalesReceipt ID: #${qboSalesReceiptId || 'Synced'}`);
+  txt(328, 588, 'F1', 8.5, 0.40, 0.46, 0.54, 'Status: Cleared & Posted to General Ledger');
+
+  rectFill(48, 530, 516, 26, 0.098, 0.145, 0.240);
+  txt(60, 539, 'F2', 9, 1, 1, 1, 'DESCRIPTION');
+  txt(335, 539, 'F2', 9, 1, 1, 1, 'PAYMENT METHOD');
+  txt(482, 539, 'F2', 9, 1, 1, 1, 'AMOUNT (CAD)');
+
+  rectFill(48, 462, 516, 68, 1, 1, 1);
+  rectStroke(48, 462, 516, 68, 0.75, 0.82, 0.86, 0.91);
+
+  txt(60, 508, 'F2', 10, 0.10, 0.14, 0.20, `Monthly Rent Payment - ${rentalPeriodLabel}`);
+  txt(
+    60,
+    490,
+    'F1',
+    8.5,
+    0.32,
+    0.38,
+    0.46,
+    notes ? `Note: ${String(notes).slice(0, 65)}` : 'Rent payment received in full for specified rental period.'
+  );
+  txt(335, 508, 'F1', 9.5, 0.20, 0.25, 0.33, String(paymentMethodLabel).slice(0, 24));
+  txt(482, 508, 'F2', 10.5, 0.07, 0.10, 0.17, `$${totalVal.toFixed(2)}`);
+
+  rectFill(316, 366, 248, 78, 0.955, 0.985, 0.965);
+  rectStroke(316, 366, 248, 78, 1.0, 0.086, 0.639, 0.290);
+
+  txt(330, 424, 'F1', 9.5, 0.25, 0.30, 0.38, 'Rent Amount Received:');
+  txt(476, 424, 'F1', 9.5, 0.15, 0.20, 0.28, `$${totalVal.toFixed(2)}`);
+  txt(330, 407, 'F1', 9, 0.35, 0.40, 0.48, 'Balance Remaining (Period):');
+  txt(476, 407, 'F1', 9, 0.35, 0.40, 0.48, '$0.00');
+  hLine(328, 552, 396, 0.6, 0.72, 0.84, 0.76);
+  txt(330, 378, 'F2', 11, 0.06, 0.38, 0.18, 'TOTAL PAID:');
+  txt(448, 378, 'F2', 11.5, 0.06, 0.38, 0.18, formattedTotal);
+
+  const noteBoxY = 124;
+  rectFill(48, noteBoxY, 516, 74, 0.975, 0.978, 0.985);
+  rectStroke(48, noteBoxY, 516, 74, 0.6, 0.84, 0.87, 0.92);
+
+  txt(60, noteBoxY + 54, 'F2', 9, 0.15, 0.20, 0.30, 'ONTARIO RENT RECEIPT & RECORDKEEPING NOTICE');
+  txt(60, noteBoxY + 37, 'F1', 8.5, 0.30, 0.35, 0.43, '1. Retain this official PDF receipt for personal recordkeeping and Ontario tax filings.');
+  txt(60, noteBoxY + 23, 'F1', 8.5, 0.30, 0.35, 0.43, `2. Synchronized with QuickBooks Online (Receipt #${voucherNumber} / SalesReceipt ID #${qboSalesReceiptId}).`);
+  txt(60, noteBoxY + 9, 'F1', 8.5, 0.30, 0.35, 0.43, '3. Thank you for your prompt rent payment.');
+
+  hLine(48, 564, 88, 0.5, 0.82, 0.85, 0.90);
+  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS V6.4.0 on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
+  txt(412, 72, 'F1', 8, 0.48, 0.53, 0.60, 'Bounce Padel Courts Ltd. - Official Receipt');
+
+  return compileSinglePagePdfBufferFromOps(ops);
 }
 
 // ====================================================================
 // 0C. SUPABASE ARCHIVAL, QBO ATTACHABLE UPLOAD & META WHATSAPP PDF SEND (NODE 26 HTTPS NATIVE)
 // ====================================================================
-
-const https = require('https');
 
 function resolveMetaCredentials(config) {
   const clean = (v) => (v === undefined || v === null) ? '' : String(v).replace(/[\r\n\t]/g, '').trim();
@@ -774,7 +894,6 @@ async function attachFileToQboEntity(config, entityType, entityId, fileBuffer, f
     console.warn(`[QBO Upload Exception] ${safeQboFileName}:`, err.message);
   }
 
-  // Defensive Fallback: Attach a QBO Note record directly to the Bill/Purchase if binary upload fails
   try {
     const noteBody = signedVaultUrl
       ? `Titan OS Tax Voucher PDF (${safeQboFileName}): ${signedVaultUrl}`
@@ -984,6 +1103,7 @@ async function uploadAndSendWhatsAppPdfDocument(config, toPhone, pdfBuffer, file
 
   return { ok: false, reason: lastMetaError || 'Document dispatch failed', mediaId };
 }
+
 // ====================================================================
 // 1. QBO TRANSPORT, SUPABASE VAULT SYNC & OAUTH2 ROTATION
 // ====================================================================
@@ -1236,11 +1356,6 @@ async function getCachedAccounts(config) {
   }
 }
 
-/**
- * Non-blocking QBO Inventory QtyOnHand synchronization called by inventory.js.
- * Matches QBO Item by `QBO Item ID` or normalized SKU name, backfills `QBO Item ID`
- * into Airtable `Inventory` when discovered, and adjusts QBO `QtyOnHand` if tracked as Inventory.
- */
 async function syncInventoryQtyToQbo(config, {
   skuName,
   qboItemId = null,
@@ -1687,7 +1802,6 @@ async function handleARLookup(config, dispatchTarget, dM, callerIdentity = null,
     return await dM(dispatchTarget, `⚠️ AR Ledger offline: ${error.message}`);
   }
 }
-
 // ====================================================================
 // 3. HOLD-UNTIL-PAYOUT RECEIPTS (OUT-OF-POCKET 100% INCL. HST VS. COMPANY CARD -> QBO)
 // ====================================================================
@@ -2146,6 +2260,7 @@ async function handleReceiptDecision(
     return null;
   }
 }
+
 // ====================================================================
 // 3B. PAYROLL-PILL SUBCONTRACTOR & WEEKLY HOURS -> QBO BILLS + PDF VOUCHER
 // ====================================================================
@@ -2364,6 +2479,10 @@ async function createQboVendorBill(config, {
   }
 }
 
+function billResultObjSafeDoc(billResult) {
+  return String(billResult?.docNumber || billResult?.billId || 'ISSUED');
+}
+
 async function generateAndDispatchWorkerPdfVoucher(
   config,
   item,
@@ -2514,10 +2633,6 @@ async function generateAndDispatchWorkerPdfVoucher(
   };
 }
 
-function billResultObjSafeDoc(billResult) {
-  return String(billResult?.docNumber || billResult?.billId || 'ISSUED');
-}
-
 async function stageInstallerCourtPayouts(config, {
   site,
   leadWorker,
@@ -2533,7 +2648,6 @@ async function stageInstallerCourtPayouts(config, {
     pruneExpiredPendingReceipts();
     if (!site) return null;
 
-    // Force-pull live Airtable Workers so last-second HST Number / rate edits are never missed!
     const liveWorkers = await fetchLiveWorkersPool(config, allWorkers);
     const freshLeadWorker = resolveFreshWorkerRecord(liveWorkers, leadWorker, leadWorker?.id);
 
@@ -2722,7 +2836,6 @@ async function stageWeeklyHoursPayout(config, {
     const hours = Number(parseFloat(reportedHours || 0).toFixed(2));
     if (!worker || !worker.fields || hours <= 0 || hours > 140) return null;
 
-    // Force-pull live Airtable Workers so newly added HST Number / Hourly Rate / QBO Vendor Name are 100% live!
     const liveWorkers = await fetchLiveWorkersPool(config, [worker]);
     const freshWorker = resolveFreshWorkerRecord(liveWorkers, worker, worker.id) || worker;
 
@@ -2888,7 +3001,6 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
 
     pendingPayoutBatches.delete(cleanId);
 
-    // Double-lock: Re-pull live Airtable Workers right on button click too!
     const liveWorkers = await fetchLiveWorkersPool(config, null);
 
     await sendWhatsAppMessage(
@@ -3023,12 +3135,6 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
   }
 }
 
-/**
- * Zero-UI Retroactive HST Amender (/amend-hst WK-1204-OLI or /amend-hst 14878 or "Add missing HST to Oli's bill")
- * Updates an already-posted QBO Supplier Bill with the worker's live Airtable HST Number (13% Ontario HST),
- * stamps the CRA BusinessNumber onto the QBO Vendor profile, attaches the revised PDF tax voucher inside QBO,
- * and delivers the updated PDF voucher to both the contractor (if 24h window open) AND Payroll (guaranteed).
- */
 async function amendSubcontractorBillHst(config, rawQueryText, dispatchTarget, sendWhatsAppMessage) {
   try {
     const authorized = await isAuthorizedPayrollApprover(config, dispatchTarget);
@@ -3112,7 +3218,6 @@ async function amendSubcontractorBillHst(config, rawQueryText, dispatchTarget, s
       return null;
     }
 
-    // Stamp CRA HST # onto QBO Vendor profile as well
     if (existingBill.VendorRef?.name) {
       await findOrCreateQboVendor(
         config,
@@ -3313,20 +3418,23 @@ async function buildWeeklyBookkeepingDigest(config, lookbackDays = 7) {
   const recentRam = settledWeeklyEvents.filter(e => (e.recordedAtMs || 0) >= cutoffMs);
   const billsByKey = new Map();
   const purchasesByKey = new Map();
+  const rentReceiptsByKey = new Map();
 
   for (const e of recentRam) {
     if (e.kind === 'SUBCONTRACTOR_BILL') {
       billsByKey.set(String(e.qboBillId || e.docNumber), e);
     } else if (e.kind === 'COMPANY_CARD_RECEIPT') {
       purchasesByKey.set(String(e.qboTxnId || e.expenseRef), e);
+    } else if (e.kind === 'RENT_SALES_RECEIPT') {
+      rentReceiptsByKey.set(String(e.qboSalesReceiptId || e.voucherNumber), e);
     }
   }
 
-  // Hydrate directly from live QuickBooks Online so Render reboots NEVER wipe Vanessa's weekly digest!
   try {
-    const [liveBillsRes, livePurchasesRes] = await Promise.all([
+    const [liveBillsRes, livePurchasesRes, liveSalesReceiptsRes] = await Promise.all([
       qboApiRequest(config, `select * from Bill where TxnDate >= '${cutoffIsoDate}' MAXRESULTS 100`),
-      qboApiRequest(config, `select * from Purchase where TxnDate >= '${cutoffIsoDate}' MAXRESULTS 100`)
+      qboApiRequest(config, `select * from Purchase where TxnDate >= '${cutoffIsoDate}' MAXRESULTS 100`),
+      qboApiRequest(config, `select * from SalesReceipt where TxnDate >= '${cutoffIsoDate}' MAXRESULTS 50`)
     ]);
 
     const qboBills = liveBillsRes?.QueryResponse?.Bill || [];
@@ -3369,18 +3477,35 @@ async function buildWeeklyBookkeepingDigest(config, lookbackDays = 7) {
         });
       }
     }
+
+    const qboSalesReceipts = liveSalesReceiptsRes?.QueryResponse?.SalesReceipt || [];
+    for (const sr of qboSalesReceipts) {
+      if (!/Titan OS Rent/i.test(String(sr.PrivateNote || ''))) continue;
+      const idStr = String(sr.Id);
+      if (!rentReceiptsByKey.has(idStr)) {
+        rentReceiptsByKey.set(idStr, {
+          kind: 'RENT_SALES_RECEIPT',
+          qboSalesReceiptId: idStr,
+          voucherNumber: sr.DocNumber || idStr,
+          tenantName: sr.CustomerRef?.name || 'Tenant',
+          totalAmount: Number(parseFloat(sr.TotalAmt || 0).toFixed(2))
+        });
+      }
+    }
   } catch (qboDigestErr) {
     console.warn('[Bookkeeping Digest Live QBO Hydrate Warning]:', qboDigestErr.message);
   }
 
   const bills = Array.from(billsByKey.values());
   const companyReceipts = Array.from(purchasesByKey.values());
+  const rentReceipts = Array.from(rentReceiptsByKey.values());
   const openReceipts = Array.from(pendingReceiptsById.values());
 
   const totalApPosted = Number(bills.reduce((s, b) => s + (Number(b.totalAmount) || 0), 0).toFixed(2));
   const totalReimbPosted = Number(bills.reduce((s, b) => s + (Number(b.reimbursement) || 0), 0).toFixed(2));
   const totalHstOnBills = Number(bills.reduce((s, b) => s + (Number(b.hstAmount) || 0), 0).toFixed(2));
   const totalCompanyCard = Number(companyReceipts.reduce((s, c) => s + (Number(c.totalAmount) || 0), 0).toFixed(2));
+  const totalRentCollected = Number(rentReceipts.reduce((s, r) => s + (Number(r.totalAmount) || 0), 0).toFixed(2));
 
   const billLines = bills.length > 0
     ? bills.map(b => {
@@ -3396,6 +3521,11 @@ async function buildWeeklyBookkeepingDigest(config, lookbackDays = 7) {
       ).join('\n')
     : `• _No company/house-card receipts routed in the last ${days} days._`;
 
+  const rentBlock = rentReceipts.length > 0
+    ? `\n\n🏠 *RENT RECEIPTS RECORDED IN QBO (${rentReceipts.length} — Total: $${totalRentCollected.toFixed(2)} CAD):*\n` +
+      rentReceipts.map(r => `• *${r.tenantName}* (Receipt #${r.voucherNumber}): *$${r.totalAmount.toFixed(2)} CAD* (QBO #${r.qboSalesReceiptId})`).join('\n')
+    : '';
+
   const openLines = openReceipts.length > 0
     ? `\n\n⏳ *STAGED / UNSETTLED WORKER RECEIPTS (${openReceipts.length}):*\n` +
       openReceipts.map(r => `• #${r.expenseRef} *${r.submitterName}* — ${r.vendorName}: $${r.totalAmount.toFixed(2)} (${r.status})`).join('\n')
@@ -3409,9 +3539,10 @@ async function buildWeeklyBookkeepingDigest(config, lookbackDays = 7) {
     `${billLines}\n\n` +
     `🏢 *COMPANY / HOUSE CARD EXPENSES IN QBO (${companyReceipts.length} — Total: $${totalCompanyCard.toFixed(2)}):*\n` +
     `${companyLines}` +
+    `${rentBlock}` +
     `${openLines}\n` +
     `──────────────────────────────\n` +
-    `_Synchronized live against QuickBooks Online AP & Expense ledgers._`
+    `_Synchronized live against QuickBooks Online AP, Expense & SalesReceipt ledgers._`
   ).slice(0, 4000);
 }
 
@@ -4021,13 +4152,10 @@ async function sendQboTransactionEmail(config, txnType, txnId, targetEmail = nul
     : `/${txnType}/${txnId}/send`;
   return await qboApiRequest(config, endpoint, 'POST');
 }
+
 // ====================================================================
 // 8. ZERO-UI CONVERSATIONAL RENT ENGINE ($800 E-TRANSFER / CASH -> QBO SALESRECEIPT + PDF VOUCHER)
 // ====================================================================
-
-const DEFAULT_MONTHLY_RENT_CAD = 800.00;
-const RENT_CLAIM_HOLD_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
-const pendingRentClaimsById = new Map();
 
 function pruneExpiredRentClaims() {
   const now = Date.now();
@@ -4038,10 +4166,6 @@ function pruneExpiredRentClaims() {
   }
 }
 
-/**
- * Resolves the target QuickBooks Deposit Account (Bank / Checking / Undeposited Funds)
- * for incoming Rent SalesReceipts so funds land cleanly in QBO banking.
- */
 async function resolveQboRentDepositAccount(config) {
   const explicitEnvId = String(process.env.QBO_RENT_DEPOSIT_ACCOUNT_ID || '').trim();
   const accounts = await getCachedAccounts(config);
@@ -4069,9 +4193,6 @@ async function resolveQboRentDepositAccount(config) {
   return null;
 }
 
-/**
- * Resolves a QBO Service / NonInventory Item for Rent Revenue (or falls back to Default Service Item).
- */
 async function resolveQboRentItemRef(config) {
   const items = await getCachedCatalogItems(config);
   if (Array.isArray(items) && items.length > 0) {
@@ -4085,160 +4206,6 @@ async function resolveQboRentItemRef(config) {
   return await getDefaultQboItemRef(config);
 }
 
-/**
- * Zero-dependency 1-Page Native PDF Rent Receipt & Ledger Voucher builder.
- */
-function buildRentReceiptVoucherPdfBuffer({
-  voucherNumber,
-  qboSalesReceiptId,
-  issueDate,
-  tenantName,
-  tenantPhone,
-  rentalPeriodLabel,
-  paymentMethodLabel,
-  amountCad,
-  notes = ''
-}) {
-  const ops = [];
-  const txt = (x, y, fontKey, size, r, g, b, str) => {
-    ops.push(
-      `BT /${fontKey} ${size} Tf ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg 1 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)} Tm (${sanitizePdfWinAnsiText(str)}) Tj ET`
-    );
-  };
-  const rectFill = (x, y, w, h, r, g, b) => {
-    ops.push(`${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg ${x.toFixed(1)} ${y.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re f`);
-  };
-  const rectStroke = (x, y, w, h, lineW, r, g, b) => {
-    ops.push(`${lineW.toFixed(2)} w ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${x.toFixed(1)} ${y.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re S`);
-  };
-  const hLine = (x1, x2, y, lineW, r, g, b) => {
-    ops.push(`${lineW.toFixed(2)} w ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${x1.toFixed(1)} ${y.toFixed(1)} m ${x2.toFixed(1)} ${y.toFixed(1)} l S`);
-  };
-
-  const totalVal = Number(Math.max(0, parseFloat(amountCad || DEFAULT_MONTHLY_RENT_CAD)).toFixed(2));
-  const formattedTotal = `$${totalVal.toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} CAD`;
-  const cleanPhone = tenantPhone ? `+${normalizeE164Digits(tenantPhone)}` : '';
-
-  rectFill(0, 704, 612, 88, 0.059, 0.090, 0.165);
-  rectFill(0, 700, 612, 4, 0.086, 0.639, 0.290);
-
-  txt(48, 754, 'F2', 18, 1, 1, 1, 'BOUNCE PADEL COURTS LTD.');
-  txt(48, 735, 'F1', 10, 0.78, 0.84, 0.92, 'OFFICIAL RENT PAYMENT RECEIPT & LEDGER VOUCHER');
-  txt(48, 719, 'F1', 8.5, 0.62, 0.70, 0.80, 'Ontario, Canada  |  Verified QuickBooks Online Receipt');
-
-  txt(412, 754, 'F2', 11, 0.45, 0.92, 0.62, 'PAID & VERIFIED');
-  txt(412, 737, 'F1', 9, 0.90, 0.94, 0.98, `Receipt #: ${voucherNumber}`);
-  txt(412, 722, 'F1', 8.5, 0.75, 0.82, 0.90, `Date Issued: ${issueDate}`);
-
-  rectFill(48, 578, 248, 98, 0.969, 0.976, 0.988);
-  rectStroke(48, 578, 248, 98, 0.75, 0.82, 0.86, 0.91);
-
-  txt(60, 658, 'F2', 8.5, 0.35, 0.42, 0.52, 'RECEIVED FROM (TENANT / PAYOR)');
-  txt(60, 638, 'F2', 12, 0.07, 0.10, 0.17, tenantName || 'Tenant');
-  txt(60, 620, 'F1', 9.5, 0.25, 0.30, 0.38, `Rental Period: ${rentalPeriodLabel}`);
-  if (cleanPhone) {
-    txt(60, 603, 'F1', 9, 0.35, 0.40, 0.48, `WhatsApp / Tel: ${cleanPhone}`);
-  }
-  txt(60, 588, 'F1', 8.5, 0.38, 0.45, 0.54, `Method: ${paymentMethodLabel}`);
-
-  rectFill(316, 578, 248, 98, 0.969, 0.976, 0.988);
-  rectStroke(316, 578, 248, 98, 0.75, 0.82, 0.86, 0.91);
-
-  txt(328, 658, 'F2', 8.5, 0.35, 0.42, 0.52, 'RECEIVED BY (LANDLORD / PAYEE)');
-  txt(328, 638, 'F2', 12, 0.07, 0.10, 0.17, 'Bounce Padel Courts Ltd.');
-  txt(328, 620, 'F1', 9.5, 0.25, 0.30, 0.38, 'Jurisdiction: Province of Ontario, Canada');
-  txt(328, 603, 'F1', 9, 0.35, 0.40, 0.48, `QBO SalesReceipt ID: #${qboSalesReceiptId || 'Synced'}`);
-  txt(328, 588, 'F1', 8.5, 0.40, 0.46, 0.54, 'Status: Cleared & Posted to General Ledger');
-
-  rectFill(48, 530, 516, 26, 0.098, 0.145, 0.240);
-  txt(60, 539, 'F2', 9, 1, 1, 1, 'DESCRIPTION');
-  txt(335, 539, 'F2', 9, 1, 1, 1, 'PAYMENT METHOD');
-  txt(482, 539, 'F2', 9, 1, 1, 1, 'AMOUNT (CAD)');
-
-  rectFill(48, 462, 516, 68, 1, 1, 1);
-  rectStroke(48, 462, 516, 68, 0.75, 0.82, 0.86, 0.91);
-
-  txt(60, 508, 'F2', 10, 0.10, 0.14, 0.20, `Monthly Rent Payment - ${rentalPeriodLabel}`);
-  txt(
-    60,
-    490,
-    'F1',
-    8.5,
-    0.32,
-    0.38,
-    0.46,
-    notes ? `Note: ${String(notes).slice(0, 65)}` : 'Rent payment received in full for specified rental period.'
-  );
-  txt(335, 508, 'F1', 9.5, 0.20, 0.25, 0.33, String(paymentMethodLabel).slice(0, 24));
-  txt(482, 508, 'F2', 10.5, 0.07, 0.10, 0.17, `$${totalVal.toFixed(2)}`);
-
-  rectFill(316, 366, 248, 78, 0.955, 0.985, 0.965);
-  rectStroke(316, 366, 248, 78, 1.0, 0.086, 0.639, 0.290);
-
-  txt(330, 424, 'F1', 9.5, 0.25, 0.30, 0.38, 'Rent Amount Received:');
-  txt(476, 424, 'F1', 9.5, 0.15, 0.20, 0.28, `$${totalVal.toFixed(2)}`);
-  txt(330, 407, 'F1', 9, 0.35, 0.40, 0.48, 'Balance Remaining (Period):');
-  txt(476, 407, 'F1', 9, 0.35, 0.40, 0.48, '$0.00');
-  hLine(328, 552, 396, 0.6, 0.72, 0.84, 0.76);
-  txt(330, 378, 'F2', 11, 0.06, 0.38, 0.18, 'TOTAL PAID:');
-  txt(448, 378, 'F2', 11.5, 0.06, 0.38, 0.18, formattedTotal);
-
-  const noteBoxY = 124;
-  rectFill(48, noteBoxY, 516, 74, 0.975, 0.978, 0.985);
-  rectStroke(48, noteBoxY, 516, 74, 0.6, 0.84, 0.87, 0.92);
-
-  txt(60, noteBoxY + 54, 'F2', 9, 0.15, 0.20, 0.30, 'ONTARIO RENT RECEIPT & RECORDKEEPING NOTICE');
-  txt(60, noteBoxY + 37, 'F1', 8.5, 0.30, 0.35, 0.43, '1. Retain this official PDF receipt for personal recordkeeping and Ontario tax filings.');
-  txt(60, noteBoxY + 23, 'F1', 8.5, 0.30, 0.35, 0.43, `2. Synchronized with QuickBooks Online (Receipt #${voucherNumber} / SalesReceipt ID #${qboSalesReceiptId}).`);
-  txt(60, noteBoxY + 9, 'F1', 8.5, 0.30, 0.35, 0.43, '3. Thank you for your prompt rent payment.');
-
-  hLine(48, 564, 88, 0.5, 0.82, 0.85, 0.90);
-  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
-  txt(412, 72, 'F1', 8, 0.48, 0.53, 0.60, 'Bounce Padel Courts Ltd. - Official Receipt');
-
-  const contentStream = ops.join('\n');
-  const streamBytes = Buffer.from(contentStream, 'ascii');
-
-  const pdfObjects = [
-    `1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`,
-    `2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n`,
-    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n`,
-    `4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n`,
-    `5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n`,
-    Buffer.concat([
-      Buffer.from(`6 0 obj\n<< /Length ${streamBytes.length} >>\nstream\n`, 'ascii'),
-      streamBytes,
-      Buffer.from(`\nendstream\nendobj\n`, 'ascii')
-    ])
-  ];
-
-  const headerBuf = Buffer.from(`%PDF-1.4\n%\xE2\xE3\xCF\xD3\n`, 'binary');
-  const bodyChunks = [headerBuf];
-  const offsets = [0];
-  let currentOffset = headerBuf.length;
-
-  for (const obj of pdfObjects) {
-    offsets.push(currentOffset);
-    const buf = Buffer.isBuffer(obj) ? obj : Buffer.from(obj, 'ascii');
-    bodyChunks.push(buf);
-    currentOffset += buf.length;
-  }
-
-  const xrefStart = currentOffset;
-  let xrefStr = `xref\n0 ${pdfObjects.length + 1}\n0000000000 65535 f \n`;
-  for (const offset of offsets.slice(1)) {
-    xrefStr += `${String(offset).padStart(10, '0')} 00000 n \n`;
-  }
-  xrefStr += `trailer\n<< /Size ${pdfObjects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
-  bodyChunks.push(Buffer.from(xrefStr, 'ascii'));
-
-  return Buffer.concat(bodyChunks);
-}
-
-/**
- * Executes the QBO SalesReceipt creation, attaches the 1-Page PDF Rent Voucher inside QBO,
- * logs to Bookkeeping Digest + Airtable Event Log, and sends the PDF Receipt via WhatsApp.
- */
 async function postVerifiedRentReceiptToQboAndDispatchVoucher(
   config,
   claim,
@@ -4259,13 +4226,12 @@ async function postVerifiedRentReceiptToQboAndDispatchVoucher(
     const issueDate = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
     const cleanDocNum = String(claim.voucherNumber).slice(0, 21);
 
-    // Idempotency guard against duplicate button taps
     const escapedDoc = cleanDocNum.replace(/'/g, "\\'");
     const dupRes = await qboApiRequest(
       config,
       `select Id, DocNumber, TotalAmt from SalesReceipt where DocNumber = '${escapedDoc}' MAXRESULTS 1`
     );
-    let existingReceipt = dupRes?.QueryResponse?.SalesReceipt?.[0] || null;
+    const existingReceipt = dupRes?.QueryResponse?.SalesReceipt?.[0] || null;
     let qboSalesReceiptId = existingReceipt?.Id || null;
 
     if (!existingReceipt) {
@@ -4301,7 +4267,6 @@ async function postVerifiedRentReceiptToQboAndDispatchVoucher(
 
       let srRes = await qboApiRequest(config, '/salesreceipt', 'POST', srPayload);
 
-      // Fallback without TaxCodeRef if QBO tenant rejects NotApplicable + TaxCodeRef combo
       if (!srRes?.SalesReceipt) {
         const simplePayload = {
           ...srPayload,
@@ -4435,11 +4400,6 @@ async function postVerifiedRentReceiptToQboAndDispatchVoucher(
   }
 }
 
-/**
- * Zero-UI Conversational Rent Entry Point (Voice Note or Text in WhatsApp).
- * - If spoken/typed by Payroll Approver (Bob) confirming Cash or E-Transfer: posts immediately to QBO + sends PDF voucher!
- * - If spoken/typed by Tenant/Worker ("Sent $800 rent e-transfer for January"): acknowledges tenant & sends 1-tap Confirm button to Bob!
- */
 async function handleConversationalRentPayment(
   config,
   rawInputOrNlp,
@@ -4477,7 +4437,6 @@ async function handleConversationalRentPayment(
       callerPhone
     );
 
-    // If Admin says "Received $800 cash rent from Carlos for January", match referenced worker if named
     let targetTenantWorker = senderWorker;
     let extractedTenantName = String(
       senderWorker?.fields?.['Full Name'] ||
@@ -4527,7 +4486,7 @@ async function handleConversationalRentPayment(
       /\b(january|february|march|april|may|june|july|august|september|october|november|december)\b/i
     );
     const torontoNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Toronto' }));
-    const currentMonthIdx = torontoNow.getMonth(); // 11 = December
+    const currentMonthIdx = torontoNow.getMonth();
     const defaultMonth = currentMonthIdx === 11
       ? 'January'
       : torontoNow.toLocaleString('en-CA', { month: 'long' });
@@ -4557,7 +4516,6 @@ async function handleConversationalRentPayment(
       createdAtMs: Date.now()
     };
 
-    // PATH A: Payroll Approver (Bob) directly logged Cash or confirmed E-Transfer -> Post immediately!
     if (isPayrollAdmin) {
       await sendWhatsAppMessage(
         dispatchTarget,
@@ -4578,7 +4536,6 @@ async function handleConversationalRentPayment(
       return { handled: true, mode: 'DIRECT_POSTED', outcome: postRes };
     }
 
-    // PATH B: Tenant spoke/texted into Titan ("Paid $800 rent e-transfer for January") -> Stage 1-Tap Confirmation for Bob!
     pendingRentClaimsById.set(claim.claimId, claim);
 
     await sendWhatsAppMessage(
@@ -4623,9 +4580,6 @@ async function handleConversationalRentPayment(
   }
 }
 
-/**
- * Handles 1-Tap Button / Text Reply from Payroll Approver (`RENT_CONFIRM_<id>` / `RENT_SKIP_<id>`).
- */
 async function handleRentDecision(
   config,
   buttonOrCommandId,
@@ -4707,6 +4661,7 @@ module.exports = {
   findOrCreateQboVendor,
   createQboVendorBill,
   buildSubcontractorVoucherPdfBuffer,
+  buildRentReceiptVoucherPdfBuffer,
   attachFileToQboEntity,
   stageInstallerCourtPayouts,
   stageWeeklyHoursPayout,
@@ -4727,9 +4682,8 @@ module.exports = {
   getDefaultQboItemRef,
   resolveCategoryItemRef,
   resolveQboTaxCode,
-  sendQboTransactionEmail
-  buildRentReceiptVoucherPdfBuffer,
+  sendQboTransactionEmail,
   postVerifiedRentReceiptToQboAndDispatchVoucher,
   handleConversationalRentPayment,
-  handleRentDecision,
+  handleRentDecision
 };
