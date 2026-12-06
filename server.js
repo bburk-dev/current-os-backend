@@ -4827,9 +4827,8 @@ async function handleMetaTemplateDiagnosticOrTest(config, rawCommand, activeSite
           dispatchTarget,
           '📡 *TITAN OS | WABA TEMPLATE INSPECTOR*\n' +
           '──────────────────────────────\n' +
-          '⚠️ Zero templates returned from Graph API introspection (either `META_WABA_ID` is unset and token lacks `whatsapp_business_management` read scope, or no templates are Approved yet).\n\n' +
-          ('✅ *Self-Healing Blind Cascade Active:* Titan will still probe `' + (config.meta.clientTemplateName || 'court_status_update') + '` across `[\'en\', \'en_US\', \'en_CA\', \'en_GB\']` and `0..5` body/header parameter shapes automatically!\n\n') +
-          '👉 Run `/joy-test +13053046492` (or `/joy-test` for yourself) to fire a live cold-template test.'
+          '⚠️ Zero templates returned from Graph API introspection.\n' +
+          '👉 Run `/joy-test +14379287172` to fire a live template test.'
         );
       }
 
@@ -4854,40 +4853,87 @@ async function handleMetaTemplateDiagnosticOrTest(config, rawCommand, activeSite
       return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, '⚠️ Provide a valid E.164 phone number, e.g. `/joy-test +14379287172`.');
     }
 
-    const siteLabel = activeSite ? getSiteDisplayName(activeSite) : 'Fairgrounds Leaside Indoor';
-    await whatsapp.sendWhatsAppMessage(config, dispatchTarget, ('⏳ Firing live Utility template cascade to *+' + (targetDigits) + '* (' + (siteLabel) + ')...'));
+    const sanitizeParam = (val, fallback) =>
+      String(val || fallback)
+        .replace(/[\r\n\t]+/g, ' ')
+        .replace(/\s{2,}/g, ' ')
+        .trim()
+        .slice(0, 900);
 
-    const testVars = {
-      projectName: siteLabel,
-      milestoneTitle: 'Maintenance Complete',
-      progressStr: 'Ready for Play',
-      summary: 'Scheduled turf and court maintenance has been completed. All ball fluff and debris extracted, evenly groomed, and ready for play.'
-    };
+    const siteLabel = sanitizeParam(activeSite ? getSiteDisplayName(activeSite) : 'Fairgrounds Leaside Indoor', 'Bounce Padel Court');
+    const templateName = config.meta.clientTemplateName || 'court_status_update';
     const sampleImg = 'https://images.unsplash.com/photo-1698246479704-aebc2fdfbc02?q=80&w=600&auto=format&fit=crop';
 
-    const res = (whatsapp && typeof whatsapp.dispatchPriorityTemplateCascade === 'function')
-      ? await whatsapp.dispatchPriorityTemplateCascade(config, targetDigits, testVars, sampleImg, false)
-      : { ok: false, reason: 'dispatchPriorityTemplateCascade not exported on whatsapp.js' };
+    await whatsapp.sendWhatsAppMessage(
+      config,
+      dispatchTarget,
+      ('⏳ Firing direct `' + (templateName) + '` (`en`, 4 params + IMAGE header) to *+' + (targetDigits) + '* (' + (siteLabel) + ')...')
+    );
 
-    if (res.ok) {
+    const payload = {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: targetDigits,
+      type: 'template',
+      template: {
+        name: templateName,
+        language: { code: 'en' },
+        components: [
+          {
+            type: 'header',
+            parameters: [
+              { type: 'image', image: { link: sampleImg } }
+            ]
+          },
+          {
+            type: 'body',
+            parameters: [
+              { type: 'text', text: siteLabel },
+              { type: 'text', text: 'Maintenance Complete' },
+              { type: 'text', text: 'Ready for Play' },
+              { type: 'text', text: 'Scheduled turf and court maintenance has been completed. All debris extracted, evenly groomed, and ready for play.' }
+            ]
+          }
+        ]
+      }
+    };
+
+    const metaUrl = ('' + (config.meta.graphApiUrl) + '/' + (config.meta.phoneNumberId) + '/messages');
+    const metaRes = await fetch(metaUrl, {
+      method: 'POST',
+      headers: {
+        'Authorization': ('Bearer ' + (config.meta.accessToken)),
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(payload)
+    });
+
+    const metaJson = await metaRes.json().catch(() => ({}));
+
+    if (metaRes.ok && metaJson?.messages?.[0]?.id) {
       return await whatsapp.sendWhatsAppMessage(
         config,
         dispatchTarget,
         '🎉 *COLD JOY CANNON FIRED SUCCESSFULLY!*\n' +
         '──────────────────────────────\n' +
         ('• *Recipient:* +' + (targetDigits) + '\n') +
-        ('• *Winning Template:* `' + (res.templateUsed) + '`\n') +
+        ('• *Template:* `' + (templateName) + '` (`en`)\n') +
+        ('• *Message ID:* `' + (metaJson.messages[0].id) + '`\n') +
         ('• *Court:* ' + (siteLabel) + '\n\n') +
         '_Check `/deliveries` in 5 seconds to confirm Meta `SENT` / `DELIVERED` status!_'
       );
     }
 
+    const errCode = metaJson?.error?.code || metaRes.status;
+    const errMsg = metaJson?.error?.error_data?.details || metaJson?.error?.message || JSON.stringify(metaJson).slice(0, 300);
+
     return await whatsapp.sendWhatsAppMessage(
       config,
       dispatchTarget,
-      '❌ *Joy Cannon Template Rejected by Meta*\n' +
+      '❌ *Direct `court_status_update` Rejected by Meta*\n' +
       ('• *Recipient:* +' + (targetDigits) + '\n') +
-      ('• *Exact Meta Error:* ' + (res.reason || 'Unknown template error'))
+      ('• *HTTP / Meta Code:* `' + (errCode) + '`\n') +
+      ('• *Exact Meta Error:* ' + (errMsg))
     );
   } catch (err) {
     return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, ('⚠️ Template test error: ' + (err.message)));
