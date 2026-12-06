@@ -4021,6 +4021,675 @@ async function sendQboTransactionEmail(config, txnType, txnId, targetEmail = nul
     : `/${txnType}/${txnId}/send`;
   return await qboApiRequest(config, endpoint, 'POST');
 }
+// ====================================================================
+// 8. ZERO-UI CONVERSATIONAL RENT ENGINE ($800 E-TRANSFER / CASH -> QBO SALESRECEIPT + PDF VOUCHER)
+// ====================================================================
+
+const DEFAULT_MONTHLY_RENT_CAD = 800.00;
+const RENT_CLAIM_HOLD_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
+const pendingRentClaimsById = new Map();
+
+function pruneExpiredRentClaims() {
+  const now = Date.now();
+  for (const [claimId, entry] of pendingRentClaimsById.entries()) {
+    if (now - (entry.createdAtMs || 0) > RENT_CLAIM_HOLD_TTL_MS) {
+      pendingRentClaimsById.delete(claimId);
+    }
+  }
+}
+
+/**
+ * Resolves the target QuickBooks Deposit Account (Bank / Checking / Undeposited Funds)
+ * for incoming Rent SalesReceipts so funds land cleanly in QBO banking.
+ */
+async function resolveQboRentDepositAccount(config) {
+  const explicitEnvId = String(process.env.QBO_RENT_DEPOSIT_ACCOUNT_ID || '').trim();
+  const accounts = await getCachedAccounts(config);
+
+  if (explicitEnvId && Array.isArray(accounts)) {
+    const exact = accounts.find(a => String(a.Id) === explicitEnvId);
+    if (exact) return { value: String(exact.Id), name: exact.Name };
+    return { value: explicitEnvId, name: 'Designated Rent Bank Account' };
+  }
+
+  if (Array.isArray(accounts) && accounts.length > 0) {
+    const undeposited = accounts.find(a =>
+      a.AccountSubType === 'UndepositedFunds' || /undeposited\s*funds/i.test(a.Name || '')
+    );
+    const operatingBank = accounts.find(a =>
+      a.AccountType === 'Bank' && /checking|chequing|operating|rbc|td|bmo|scotia|cibc/i.test(a.Name || '')
+    ) || accounts.find(a => a.AccountType === 'Bank');
+
+    const chosen = operatingBank || undeposited || null;
+    if (chosen) {
+      return { value: String(chosen.Id), name: chosen.Name };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Resolves a QBO Service / NonInventory Item for Rent Revenue (or falls back to Default Service Item).
+ */
+async function resolveQboRentItemRef(config) {
+  const items = await getCachedCatalogItems(config);
+  if (Array.isArray(items) && items.length > 0) {
+    const rentItem = items.find(i =>
+      /\b(rent|sublease|sub-lease|tenant|lease)\b/i.test(`${i.Name || ''} ${i.Description || ''}`)
+    );
+    if (rentItem) {
+      return { value: String(rentItem.Id), name: rentItem.Name };
+    }
+  }
+  return await getDefaultQboItemRef(config);
+}
+
+/**
+ * Zero-dependency 1-Page Native PDF Rent Receipt & Ledger Voucher builder.
+ */
+function buildRentReceiptVoucherPdfBuffer({
+  voucherNumber,
+  qboSalesReceiptId,
+  issueDate,
+  tenantName,
+  tenantPhone,
+  rentalPeriodLabel,
+  paymentMethodLabel,
+  amountCad,
+  notes = ''
+}) {
+  const ops = [];
+  const txt = (x, y, fontKey, size, r, g, b, str) => {
+    ops.push(
+      `BT /${fontKey} ${size} Tf ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg 1 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)} Tm (${sanitizePdfWinAnsiText(str)}) Tj ET`
+    );
+  };
+  const rectFill = (x, y, w, h, r, g, b) => {
+    ops.push(`${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg ${x.toFixed(1)} ${y.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re f`);
+  };
+  const rectStroke = (x, y, w, h, lineW, r, g, b) => {
+    ops.push(`${lineW.toFixed(2)} w ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${x.toFixed(1)} ${y.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re S`);
+  };
+  const hLine = (x1, x2, y, lineW, r, g, b) => {
+    ops.push(`${lineW.toFixed(2)} w ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${x1.toFixed(1)} ${y.toFixed(1)} m ${x2.toFixed(1)} ${y.toFixed(1)} l S`);
+  };
+
+  const totalVal = Number(Math.max(0, parseFloat(amountCad || DEFAULT_MONTHLY_RENT_CAD)).toFixed(2));
+  const formattedTotal = `$${totalVal.toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} CAD`;
+  const cleanPhone = tenantPhone ? `+${normalizeE164Digits(tenantPhone)}` : '';
+
+  rectFill(0, 704, 612, 88, 0.059, 0.090, 0.165);
+  rectFill(0, 700, 612, 4, 0.086, 0.639, 0.290);
+
+  txt(48, 754, 'F2', 18, 1, 1, 1, 'BOUNCE PADEL COURTS LTD.');
+  txt(48, 735, 'F1', 10, 0.78, 0.84, 0.92, 'OFFICIAL RENT PAYMENT RECEIPT & LEDGER VOUCHER');
+  txt(48, 719, 'F1', 8.5, 0.62, 0.70, 0.80, 'Ontario, Canada  |  Verified QuickBooks Online Receipt');
+
+  txt(412, 754, 'F2', 11, 0.45, 0.92, 0.62, 'PAID & VERIFIED');
+  txt(412, 737, 'F1', 9, 0.90, 0.94, 0.98, `Receipt #: ${voucherNumber}`);
+  txt(412, 722, 'F1', 8.5, 0.75, 0.82, 0.90, `Date Issued: ${issueDate}`);
+
+  rectFill(48, 578, 248, 98, 0.969, 0.976, 0.988);
+  rectStroke(48, 578, 248, 98, 0.75, 0.82, 0.86, 0.91);
+
+  txt(60, 658, 'F2', 8.5, 0.35, 0.42, 0.52, 'RECEIVED FROM (TENANT / PAYOR)');
+  txt(60, 638, 'F2', 12, 0.07, 0.10, 0.17, tenantName || 'Tenant');
+  txt(60, 620, 'F1', 9.5, 0.25, 0.30, 0.38, `Rental Period: ${rentalPeriodLabel}`);
+  if (cleanPhone) {
+    txt(60, 603, 'F1', 9, 0.35, 0.40, 0.48, `WhatsApp / Tel: ${cleanPhone}`);
+  }
+  txt(60, 588, 'F1', 8.5, 0.38, 0.45, 0.54, `Method: ${paymentMethodLabel}`);
+
+  rectFill(316, 578, 248, 98, 0.969, 0.976, 0.988);
+  rectStroke(316, 578, 248, 98, 0.75, 0.82, 0.86, 0.91);
+
+  txt(328, 658, 'F2', 8.5, 0.35, 0.42, 0.52, 'RECEIVED BY (LANDLORD / PAYEE)');
+  txt(328, 638, 'F2', 12, 0.07, 0.10, 0.17, 'Bounce Padel Courts Ltd.');
+  txt(328, 620, 'F1', 9.5, 0.25, 0.30, 0.38, 'Jurisdiction: Province of Ontario, Canada');
+  txt(328, 603, 'F1', 9, 0.35, 0.40, 0.48, `QBO SalesReceipt ID: #${qboSalesReceiptId || 'Synced'}`);
+  txt(328, 588, 'F1', 8.5, 0.40, 0.46, 0.54, 'Status: Cleared & Posted to General Ledger');
+
+  rectFill(48, 530, 516, 26, 0.098, 0.145, 0.240);
+  txt(60, 539, 'F2', 9, 1, 1, 1, 'DESCRIPTION');
+  txt(335, 539, 'F2', 9, 1, 1, 1, 'PAYMENT METHOD');
+  txt(482, 539, 'F2', 9, 1, 1, 1, 'AMOUNT (CAD)');
+
+  rectFill(48, 462, 516, 68, 1, 1, 1);
+  rectStroke(48, 462, 516, 68, 0.75, 0.82, 0.86, 0.91);
+
+  txt(60, 508, 'F2', 10, 0.10, 0.14, 0.20, `Monthly Rent Payment - ${rentalPeriodLabel}`);
+  txt(
+    60,
+    490,
+    'F1',
+    8.5,
+    0.32,
+    0.38,
+    0.46,
+    notes ? `Note: ${String(notes).slice(0, 65)}` : 'Rent payment received in full for specified rental period.'
+  );
+  txt(335, 508, 'F1', 9.5, 0.20, 0.25, 0.33, String(paymentMethodLabel).slice(0, 24));
+  txt(482, 508, 'F2', 10.5, 0.07, 0.10, 0.17, `$${totalVal.toFixed(2)}`);
+
+  rectFill(316, 366, 248, 78, 0.955, 0.985, 0.965);
+  rectStroke(316, 366, 248, 78, 1.0, 0.086, 0.639, 0.290);
+
+  txt(330, 424, 'F1', 9.5, 0.25, 0.30, 0.38, 'Rent Amount Received:');
+  txt(476, 424, 'F1', 9.5, 0.15, 0.20, 0.28, `$${totalVal.toFixed(2)}`);
+  txt(330, 407, 'F1', 9, 0.35, 0.40, 0.48, 'Balance Remaining (Period):');
+  txt(476, 407, 'F1', 9, 0.35, 0.40, 0.48, '$0.00');
+  hLine(328, 552, 396, 0.6, 0.72, 0.84, 0.76);
+  txt(330, 378, 'F2', 11, 0.06, 0.38, 0.18, 'TOTAL PAID:');
+  txt(448, 378, 'F2', 11.5, 0.06, 0.38, 0.18, formattedTotal);
+
+  const noteBoxY = 124;
+  rectFill(48, noteBoxY, 516, 74, 0.975, 0.978, 0.985);
+  rectStroke(48, noteBoxY, 516, 74, 0.6, 0.84, 0.87, 0.92);
+
+  txt(60, noteBoxY + 54, 'F2', 9, 0.15, 0.20, 0.30, 'ONTARIO RENT RECEIPT & RECORDKEEPING NOTICE');
+  txt(60, noteBoxY + 37, 'F1', 8.5, 0.30, 0.35, 0.43, '1. Retain this official PDF receipt for personal recordkeeping and Ontario tax filings.');
+  txt(60, noteBoxY + 23, 'F1', 8.5, 0.30, 0.35, 0.43, `2. Synchronized with QuickBooks Online (Receipt #${voucherNumber} / SalesReceipt ID #${qboSalesReceiptId}).`);
+  txt(60, noteBoxY + 9, 'F1', 8.5, 0.30, 0.35, 0.43, '3. Thank you for your prompt rent payment.');
+
+  hLine(48, 564, 88, 0.5, 0.82, 0.85, 0.90);
+  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
+  txt(412, 72, 'F1', 8, 0.48, 0.53, 0.60, 'Bounce Padel Courts Ltd. - Official Receipt');
+
+  const contentStream = ops.join('\n');
+  const streamBytes = Buffer.from(contentStream, 'ascii');
+
+  const pdfObjects = [
+    `1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`,
+    `2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n`,
+    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n`,
+    `4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n`,
+    `5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n`,
+    Buffer.concat([
+      Buffer.from(`6 0 obj\n<< /Length ${streamBytes.length} >>\nstream\n`, 'ascii'),
+      streamBytes,
+      Buffer.from(`\nendstream\nendobj\n`, 'ascii')
+    ])
+  ];
+
+  const headerBuf = Buffer.from(`%PDF-1.4\n%\xE2\xE3\xCF\xD3\n`, 'binary');
+  const bodyChunks = [headerBuf];
+  const offsets = [0];
+  let currentOffset = headerBuf.length;
+
+  for (const obj of pdfObjects) {
+    offsets.push(currentOffset);
+    const buf = Buffer.isBuffer(obj) ? obj : Buffer.from(obj, 'ascii');
+    bodyChunks.push(buf);
+    currentOffset += buf.length;
+  }
+
+  const xrefStart = currentOffset;
+  let xrefStr = `xref\n0 ${pdfObjects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets.slice(1)) {
+    xrefStr += `${String(offset).padStart(10, '0')} 00000 n \n`;
+  }
+  xrefStr += `trailer\n<< /Size ${pdfObjects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+  bodyChunks.push(Buffer.from(xrefStr, 'ascii'));
+
+  return Buffer.concat(bodyChunks);
+}
+
+/**
+ * Executes the QBO SalesReceipt creation, attaches the 1-Page PDF Rent Voucher inside QBO,
+ * logs to Bookkeeping Digest + Airtable Event Log, and sends the PDF Receipt via WhatsApp.
+ */
+async function postVerifiedRentReceiptToQboAndDispatchVoucher(
+  config,
+  claim,
+  sendWhatsAppMessage,
+  approverTarget = null,
+  airtableWriteWithAutoDrop = null
+) {
+  try {
+    const customerName = String(claim.tenantName || process.env.QBO_RENT_TENANT_NAME || 'Tenant Rent').trim();
+    const customerRef = await findOrCreateQboCustomer(config, customerName, null, claim.tenantPhone || null, null);
+    if (!customerRef || !customerRef.value) {
+      return { ok: false, error: `Could not resolve or create QBO Customer "${customerName}"` };
+    }
+
+    const itemRef = await resolveQboRentItemRef(config);
+    const exemptTaxRef = await resolveQboTaxCode(config, false);
+    const depositAccount = await resolveQboRentDepositAccount(config);
+    const issueDate = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+    const cleanDocNum = String(claim.voucherNumber).slice(0, 21);
+
+    // Idempotency guard against duplicate button taps
+    const escapedDoc = cleanDocNum.replace(/'/g, "\\'");
+    const dupRes = await qboApiRequest(
+      config,
+      `select Id, DocNumber, TotalAmt from SalesReceipt where DocNumber = '${escapedDoc}' MAXRESULTS 1`
+    );
+    let existingReceipt = dupRes?.QueryResponse?.SalesReceipt?.[0] || null;
+    let qboSalesReceiptId = existingReceipt?.Id || null;
+
+    if (!existingReceipt) {
+      const srPayload = {
+        DocNumber: cleanDocNum,
+        TxnDate: issueDate,
+        CustomerRef: {
+          value: String(customerRef.value),
+          name: customerRef.name
+        },
+        PaymentRefNum: cleanDocNum,
+        GlobalTaxCalculation: 'NotApplicable',
+        PrivateNote: `Titan OS Rent Receipt #${cleanDocNum} | Period: ${claim.rentalPeriodLabel} | Method: ${claim.paymentMethodLabel} | Tenant: ${customerName} | Note: ${String(claim.rawNote || '').slice(0, 180)}`,
+        Line: [{
+          Amount: Number(claim.amountCad.toFixed(2)),
+          DetailType: 'SalesItemLineDetail',
+          Description: `Monthly Rent Payment — ${claim.rentalPeriodLabel} (${claim.paymentMethodLabel})`,
+          SalesItemLineDetail: {
+            Qty: 1,
+            UnitPrice: Number(claim.amountCad.toFixed(2)),
+            ItemRef: { value: String(itemRef.value), name: itemRef.name },
+            TaxCodeRef: { value: String(exemptTaxRef.value) }
+          }
+        }]
+      };
+
+      if (depositAccount?.value) {
+        srPayload.DepositToAccountRef = {
+          value: String(depositAccount.value),
+          name: depositAccount.name
+        };
+      }
+
+      let srRes = await qboApiRequest(config, '/salesreceipt', 'POST', srPayload);
+
+      // Fallback without TaxCodeRef if QBO tenant rejects NotApplicable + TaxCodeRef combo
+      if (!srRes?.SalesReceipt) {
+        const simplePayload = {
+          ...srPayload,
+          Line: [{
+            Amount: Number(claim.amountCad.toFixed(2)),
+            DetailType: 'SalesItemLineDetail',
+            Description: `Monthly Rent Payment — ${claim.rentalPeriodLabel} (${claim.paymentMethodLabel})`,
+            SalesItemLineDetail: {
+              Qty: 1,
+              UnitPrice: Number(claim.amountCad.toFixed(2)),
+              ItemRef: { value: String(itemRef.value), name: itemRef.name }
+            }
+          }]
+        };
+        srRes = await qboApiRequest(config, '/salesreceipt', 'POST', simplePayload);
+      }
+
+      if (!srRes?.SalesReceipt?.Id) {
+        return { ok: false, error: 'QuickBooks rejected SalesReceipt payload for rent payment' };
+      }
+      qboSalesReceiptId = String(srRes.SalesReceipt.Id);
+    }
+
+    const pdfBuffer = buildRentReceiptVoucherPdfBuffer({
+      voucherNumber: cleanDocNum,
+      qboSalesReceiptId,
+      issueDate,
+      tenantName: customerName,
+      tenantPhone: claim.tenantPhone,
+      rentalPeriodLabel: claim.rentalPeriodLabel,
+      paymentMethodLabel: claim.paymentMethodLabel,
+      amountCad: claim.amountCad,
+      notes: claim.rawNote
+    });
+
+    const safeTenantSlug = customerName.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 22) || 'Tenant';
+    const pdfFileName = `Rent_Receipt_${safeTenantSlug}_${cleanDocNum}.pdf`;
+    const signedVaultUrl = await archivePdfToSupabaseVault(config, pdfBuffer, pdfFileName);
+
+    const qboAttached = await attachFileToQboEntity(
+      config,
+      'SalesReceipt',
+      qboSalesReceiptId,
+      pdfBuffer,
+      pdfFileName,
+      'application/pdf',
+      signedVaultUrl
+    );
+
+    const caption =
+      `🧾 *OFFICIAL RENT RECEIPT VOUCHER (#${cleanDocNum})*\n` +
+      `──────────────────────────────\n` +
+      `👤 *Tenant:* ${customerName}\n` +
+      `📅 *Period:* ${claim.rentalPeriodLabel}\n` +
+      `💳 *Method:* ${claim.paymentMethodLabel}\n` +
+      `💰 *Amount Paid:* *$${claim.amountCad.toFixed(2)} CAD*\n` +
+      `🏦 *QBO Ledger ID:* #${qboSalesReceiptId}\n` +
+      `──────────────────────────────\n` +
+      `_Download and save this attached PDF receipt for your records._`;
+
+    let tenantPdfDelivered = false;
+    const cleanTenantPhone = normalizeE164Digits(claim.tenantPhone);
+    const cleanApproverPhone = normalizeE164Digits(approverTarget || config?.meta?.targetVerifiedPhone);
+
+    if (cleanTenantPhone) {
+      const waTenantRes = await uploadAndSendWhatsAppPdfDocument(
+        config,
+        cleanTenantPhone,
+        pdfBuffer,
+        pdfFileName,
+        caption,
+        signedVaultUrl,
+        sendWhatsAppMessage
+      );
+      tenantPdfDelivered = Boolean(waTenantRes?.ok);
+    }
+
+    if (cleanApproverPhone && cleanApproverPhone !== cleanTenantPhone) {
+      const adminCaption =
+        `✅ *RENT POSTED TO QUICKBOOKS (#${cleanDocNum})*\n` +
+        `• *Tenant:* ${customerName}\n` +
+        `• *Period:* ${claim.rentalPeriodLabel}\n` +
+        `• *Amount:* *$${claim.amountCad.toFixed(2)} CAD* (${claim.paymentMethodLabel})\n` +
+        `• *QBO SalesReceipt:* #${qboSalesReceiptId}${depositAccount?.name ? ` → _${depositAccount.name}_` : ''}\n` +
+        `• *QBO PDF Attached:* ${qboAttached ? 'Yes' : 'No'}\n` +
+        `• *Tenant Voucher Sent:* ${tenantPdfDelivered ? 'Delivered on WhatsApp' : 'Copy attached here to forward'}`;
+
+      await uploadAndSendWhatsAppPdfDocument(
+        config,
+        cleanApproverPhone,
+        pdfBuffer,
+        pdfFileName,
+        adminCaption,
+        signedVaultUrl,
+        sendWhatsAppMessage
+      );
+    }
+
+    recordSettledBookkeepingEvent({
+      kind: 'RENT_SALES_RECEIPT',
+      voucherNumber: cleanDocNum,
+      qboSalesReceiptId,
+      tenantName: customerName,
+      rentalPeriodLabel: claim.rentalPeriodLabel,
+      paymentMethodLabel: claim.paymentMethodLabel,
+      totalAmount: claim.amountCad
+    });
+
+    const writer = airtableWriteWithAutoDrop || config?.airtableWriteWithAutoDrop;
+    if (typeof writer === 'function') {
+      writer('Event Log', {
+        'Event Type': 'RENT_RECEIPT_POSTED_QBO',
+        'Notes': `[#${cleanDocNum}] $${claim.amountCad.toFixed(2)} CAD (${claim.paymentMethodLabel}) for ${claim.rentalPeriodLabel} — ${customerName} (QBO SalesReceipt #${qboSalesReceiptId})`
+      }).catch(() => {});
+    }
+
+    if (metrics && typeof metrics.incrementMetric === 'function') {
+      metrics.incrementMetric('admin_hours_eliminated');
+    }
+
+    return {
+      ok: true,
+      voucherNumber: cleanDocNum,
+      qboSalesReceiptId,
+      qboAttached,
+      tenantPdfDelivered
+    };
+  } catch (err) {
+    console.error('[Rent QBO Post & PDF Voucher Error]:', err.message);
+    return { ok: false, error: err.message };
+  }
+}
+
+/**
+ * Zero-UI Conversational Rent Entry Point (Voice Note or Text in WhatsApp).
+ * - If spoken/typed by Payroll Approver (Bob) confirming Cash or E-Transfer: posts immediately to QBO + sends PDF voucher!
+ * - If spoken/typed by Tenant/Worker ("Sent $800 rent e-transfer for January"): acknowledges tenant & sends 1-tap Confirm button to Bob!
+ */
+async function handleConversationalRentPayment(
+  config,
+  rawInputOrNlp,
+  dispatchTarget,
+  sendWhatsAppMessage,
+  sendWhatsAppButtons = null,
+  callerIdentity = null,
+  airtableWriteWithAutoDrop = null
+) {
+  try {
+    pruneExpiredRentClaims();
+
+    const rawText = typeof rawInputOrNlp === 'string'
+      ? rawInputOrNlp.trim()
+      : String(rawInputOrNlp?.transcript_en || rawInputOrNlp?.raw_text || '').trim();
+
+    if (!rawText) return { handled: false };
+
+    const hasRentWord = /\b(rent)\b/i.test(rawText);
+    const hasPaymentIntent = /\b(paid|pay|sent|send|e-?transfer|etransfer|interac|cash|received|got|voucher|receipt|\$?\s*800)\b/i.test(rawText);
+    if (!hasRentWord || !hasPaymentIntent) {
+      return { handled: false };
+    }
+
+    const callerPhone = normalizeE164Digits(callerIdentity?.phone || dispatchTarget);
+    const isPayrollAdmin = await isAuthorizedPayrollApprover(config, callerPhone);
+
+    const liveWorkers = await fetchLiveWorkersPool(config, null);
+    const senderWorker = resolveFreshWorkerRecord(
+      liveWorkers,
+      callerIdentity?.workerRecord || null,
+      callerIdentity?.workerRecord?.id || null,
+      callerIdentity?.name || '',
+      '',
+      callerPhone
+    );
+
+    // If Admin says "Received $800 cash rent from Carlos for January", match referenced worker if named
+    let targetTenantWorker = senderWorker;
+    let extractedTenantName = String(
+      senderWorker?.fields?.['Full Name'] ||
+      callerIdentity?.name ||
+      process.env.QBO_RENT_TENANT_NAME ||
+      'Sub-Tenant'
+    ).trim();
+
+    if (isPayrollAdmin && Array.isArray(liveWorkers)) {
+      const lowerMsg = rawText.toLowerCase();
+      const mentionedWorker = liveWorkers.find(w => {
+        const wPhone = normalizeE164Digits(w?.fields?.['WhatsApp Number'] || '');
+        if (wPhone === callerPhone) return false;
+        const fullName = String(w?.fields?.['Full Name'] || '').trim();
+        const firstName = fullName.split(/\s+/)[0] || '';
+        return (fullName.length > 2 && lowerMsg.includes(fullName.toLowerCase())) ||
+               (firstName.length >= 3 && new RegExp(`\\b${firstName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(rawText));
+      });
+
+      if (mentionedWorker) {
+        targetTenantWorker = mentionedWorker;
+        extractedTenantName = String(mentionedWorker.fields?.['Full Name'] || extractedTenantName).trim();
+      } else {
+        const fromMatch = rawText.match(/\b(?:from|for|by)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/);
+        if (fromMatch && !/^(January|February|March|April|May|June|July|August|September|October|November|December|Rent|Cash)$/i.test(fromMatch[1])) {
+          extractedTenantName = fromMatch[1].trim();
+        } else if (process.env.QBO_RENT_TENANT_NAME) {
+          extractedTenantName = String(process.env.QBO_RENT_TENANT_NAME).trim();
+        }
+      }
+    }
+
+    const tenantPhone = isPayrollAdmin
+      ? normalizeE164Digits(targetTenantWorker?.fields?.['WhatsApp Number'] || process.env.QBO_RENT_TENANT_PHONE || '')
+      : callerPhone;
+
+    const amtMatch = rawText.match(/\$\s*(\d{2,5}(?:\.\d{1,2})?)|\b(\d{3,4}(?:\.\d{1,2})?)\s*(?:dollars|cad|bucks)?\b/i);
+    const parsedAmt = amtMatch ? parseFloat(amtMatch[1] || amtMatch[2]) : DEFAULT_MONTHLY_RENT_CAD;
+    const amountCad = (Number.isFinite(parsedAmt) && parsedAmt >= 50 && parsedAmt <= 10000)
+      ? Number(parsedAmt.toFixed(2))
+      : DEFAULT_MONTHLY_RENT_CAD;
+
+    const isCash = /\bcash\b/i.test(rawText);
+    const paymentMethodLabel = isCash ? 'Cash' : 'Interac e-Transfer';
+
+    const monthMatch = rawText.match(
+      /\b(january|february|march|april|may|june|july|august|september|october|november|december)\b/i
+    );
+    const torontoNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Toronto' }));
+    const currentMonthIdx = torontoNow.getMonth(); // 11 = December
+    const defaultMonth = currentMonthIdx === 11
+      ? 'January'
+      : torontoNow.toLocaleString('en-CA', { month: 'long' });
+    const monthName = monthMatch
+      ? monthMatch[1].charAt(0).toUpperCase() + monthMatch[1].slice(1).toLowerCase()
+      : defaultMonth;
+
+    const targetYear = (monthName === 'January' && currentMonthIdx === 11)
+      ? torontoNow.getFullYear() + 1
+      : torontoNow.getFullYear();
+    const rentalPeriodLabel = `${monthName} ${targetYear}`;
+
+    const monthCode = monthName.slice(0, 3).toUpperCase();
+    const yrCode = String(targetYear).slice(-2);
+    const nameSlug = extractedTenantName.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 4) || 'TNT';
+    const voucherNumber = `RNT-${monthCode}${yrCode}-${nameSlug}`;
+
+    const claim = {
+      claimId: `${voucherNumber}_${Date.now().toString(36).slice(-4).toUpperCase()}`,
+      voucherNumber,
+      tenantName: extractedTenantName,
+      tenantPhone,
+      amountCad,
+      paymentMethodLabel,
+      rentalPeriodLabel,
+      rawNote: rawText,
+      createdAtMs: Date.now()
+    };
+
+    // PATH A: Payroll Approver (Bob) directly logged Cash or confirmed E-Transfer -> Post immediately!
+    if (isPayrollAdmin) {
+      await sendWhatsAppMessage(
+        dispatchTarget,
+        `⏳ Recording *$${amountCad.toFixed(2)} CAD* ${paymentMethodLabel} rent (${rentalPeriodLabel} — *${extractedTenantName}*) in QuickBooks & generating PDF voucher...`
+      );
+
+      const postRes = await postVerifiedRentReceiptToQboAndDispatchVoucher(
+        config,
+        claim,
+        sendWhatsAppMessage,
+        dispatchTarget,
+        airtableWriteWithAutoDrop
+      );
+
+      if (!postRes.ok) {
+        await sendWhatsAppMessage(dispatchTarget, `⚠️ Rent QBO sync error: ${postRes.error}`);
+      }
+      return { handled: true, mode: 'DIRECT_POSTED', outcome: postRes };
+    }
+
+    // PATH B: Tenant spoke/texted into Titan ("Paid $800 rent e-transfer for January") -> Stage 1-Tap Confirmation for Bob!
+    pendingRentClaimsById.set(claim.claimId, claim);
+
+    await sendWhatsAppMessage(
+      dispatchTarget,
+      `🏠 *Rent Payment Notice Logged*\n` +
+      `Got it, *${extractedTenantName}* — your *$${amountCad.toFixed(2)} CAD* (${paymentMethodLabel}) rent note for *${rentalPeriodLabel}* has been sent for confirmation. Your official PDF Rent Voucher will arrive right here in WhatsApp once cleared!`
+    );
+
+    const payrollApprovers = await resolvePayrollApproverPhones(config, liveWorkers);
+    const buttonsFn = sendWhatsAppButtons || config?.sendWhatsAppButtons;
+
+    const approvalCard =
+      `🏠 *TITAN OS | RENT PAYMENT CONFIRMATION*\n` +
+      `──────────────────────────────\n` +
+      `👤 *Tenant:* ${extractedTenantName}${tenantPhone ? ` (+${tenantPhone})` : ''}\n` +
+      `📅 *Period:* ${rentalPeriodLabel}\n` +
+      `💳 *Method:* ${paymentMethodLabel}\n` +
+      `💰 *Amount:* *$${amountCad.toFixed(2)} CAD*\n` +
+      `💬 *Note:* "${rawText.slice(0, 110)}"\n` +
+      `──────────────────────────────\n` +
+      `Tap below once funds are in hand / deposited to post the QuickBooks SalesReceipt & send *${extractedTenantName}* their official PDF Rent Voucher.`;
+
+    for (const approverPhone of payrollApprovers) {
+      if (typeof buttonsFn === 'function') {
+        await buttonsFn(config, approverPhone, approvalCard, [
+          { id: `RENT_CONFIRM_${claim.claimId}`, title: 'Confirm & Send PDF' },
+          { id: `RENT_SKIP_${claim.claimId}`, title: 'Hold / Not Yet' }
+        ]);
+      } else {
+        await sendWhatsAppMessage(
+          approverPhone,
+          `${approvalCard}\n\nReply \`RENT_CONFIRM_${claim.claimId}\` to post & issue PDF voucher.`
+        );
+      }
+    }
+
+    return { handled: true, mode: 'STAGED_FOR_APPROVAL', claimId: claim.claimId };
+  } catch (err) {
+    console.error('[handleConversationalRentPayment Error]:', err.message);
+    await sendWhatsAppMessage(dispatchTarget, `⚠️ Error logging rent payment: ${err.message}`);
+    return { handled: true, error: err.message };
+  }
+}
+
+/**
+ * Handles 1-Tap Button / Text Reply from Payroll Approver (`RENT_CONFIRM_<id>` / `RENT_SKIP_<id>`).
+ */
+async function handleRentDecision(
+  config,
+  buttonOrCommandId,
+  dispatchTarget,
+  sendWhatsAppMessage,
+  airtableWriteWithAutoDrop = null
+) {
+  try {
+    pruneExpiredRentClaims();
+    const authorized = await isAuthorizedPayrollApprover(config, dispatchTarget);
+    if (!authorized) {
+      await sendWhatsAppMessage(
+        dispatchTarget,
+        `🔒 *Payroll Access Restricted*\nConfirming rent receipts in QuickBooks requires the *Payroll* role pill.`
+      );
+      return null;
+    }
+
+    const raw = String(buttonOrCommandId || '').trim();
+    const isConfirm = raw.startsWith('RENT_CONFIRM_');
+    const isSkip = raw.startsWith('RENT_SKIP_');
+    if (!isConfirm && !isSkip) return null;
+
+    const claimId = raw.replace(/^RENT_(?:CONFIRM|SKIP)_/, '').trim();
+    const claim = pendingRentClaimsById.get(claimId);
+    if (!claim) {
+      await sendWhatsAppMessage(dispatchTarget, `⚠️ Rent claim *#${claimId}* was already processed or expired.`);
+      return null;
+    }
+
+    pendingRentClaimsById.delete(claimId);
+
+    if (isSkip) {
+      await sendWhatsAppMessage(
+        dispatchTarget,
+        `⏸️ Held rent claim for *${claim.tenantName}* ($${claim.amountCad.toFixed(2)} — ${claim.rentalPeriodLabel}). Nothing posted to QuickBooks.`
+      );
+      return { ok: true, skipped: true, claimId };
+    }
+
+    await sendWhatsAppMessage(
+      dispatchTarget,
+      `⏳ Posting *$${claim.amountCad.toFixed(2)} CAD* rent receipt for *${claim.tenantName}* (${claim.rentalPeriodLabel}) to QuickBooks & dispatching PDF voucher...`
+    );
+
+    const outcome = await postVerifiedRentReceiptToQboAndDispatchVoucher(
+      config,
+      claim,
+      sendWhatsAppMessage,
+      dispatchTarget,
+      airtableWriteWithAutoDrop
+    );
+
+    if (!outcome.ok) {
+      await sendWhatsAppMessage(dispatchTarget, `⚠️ Failed posting rent receipt to QuickBooks: ${outcome.error}`);
+    }
+
+    return outcome;
+  } catch (err) {
+    console.error('[handleRentDecision Error]:', err.message);
+    await sendWhatsAppMessage(dispatchTarget, `⚠️ Error processing rent confirmation: ${err.message}`);
+    return null;
+  }
+}
 
 module.exports = {
   syncQboCredentialsFromSupabase,
@@ -4059,4 +4728,8 @@ module.exports = {
   resolveCategoryItemRef,
   resolveQboTaxCode,
   sendQboTransactionEmail
+  buildRentReceiptVoucherPdfBuffer,
+  postVerifiedRentReceiptToQboAndDispatchVoucher,
+  handleConversationalRentPayment,
+  handleRentDecision,
 };
