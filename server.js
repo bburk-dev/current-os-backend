@@ -1,20 +1,22 @@
 const RX_END = String.fromCharCode(36);
 /**
- * TITAN OS V6.4.0 — HEADLESS WHATSAPP ERP ORCHESTRATOR, 24H WINDOW ENGINE & SUPPLIER PIPELINE
- * Module: server.js (CHUNK 1 OF 10)
+ * TITAN OS V6.4.1 — HEADLESS WHATSAPP ERP ORCHESTRATOR, 24H WINDOW ENGINE & SUPPLIER PIPELINE
+ * Module: server.js (CHUNK 1 OF 12)
  * Purpose: Single-Threaded Atomic Boot (WEB_CONCURRENCY=1), Loud Module Boot Diagnostics,
  *          Native Meta Webhooks (v21.0) with Async Delivery Telemetry, /deliveries Ring Buffer &
- *          Error 131047 Auto-Replay Hook, Supabase-Backed 24h Window State Hydration,
- *          Template-First Deduplicated 8 AM Maintenance Radar, Maintenance Date Reschedule Sync,
- *          Peer-Locked Warehouse Logistics Swarm, Phase 1 Supplier Pipeline (Shop -> JFab -> Site),
- *          Credential Sanitization, Rate-Limited Airtable Pacer & Universal 422 Schema Auto-Healer,
- *          Primary-Key Write-Lock & Zero-UI Ledger Self-Healer (/fix-avalon),
- *          Adaptive 10-Min Pro->Flash Circuit Breaker, Single/Batch & Conversational
- *          Contact-Name Subscriber Assignment with Plural Venue Expansion ('Subscribed Phones' +
- *          Deduplicated 'Contacts'), Additive Field Substrate/Blocker Hold Capture -> 'Supervisor'
- *          Broadcast, One-Tap Payroll Receipt Triage & Early Court Payout Staging, Autonomous
- *          Gate 2/5/7 BOM Depletion Trigger, Role-Scoped V1 Reports, Thread-Aware Gmail Copilot,
- *          and Two-Way Client Concierge with 'Sales' & 'Supervisor' Broadcast-and-Claim Ownership.
+ *          Error 131047 Auto-Replay Hook, Native Meta Media-ID Cold Joy Cannon Dispatches
+ *          (court_status_update_v2 Default + Live Graph Component Introspection),
+ *          Supabase-Backed 24h Window State Hydration, Template-First Deduplicated 8 AM
+ *          Maintenance Radar, Maintenance Date Reschedule Sync, Peer-Locked Warehouse Logistics
+ *          Swarm, Phase 1 Supplier Pipeline (Shop -> JFab -> Site), Credential Sanitization,
+ *          Rate-Limited Airtable Pacer & Universal 422 Schema Auto-Healer, Primary-Key Write-Lock
+ *          & Zero-UI Ledger Self-Healer (/fix-avalon), Adaptive 10-Min Pro->Flash Circuit Breaker,
+ *          Single/Batch & Conversational Contact-Name Subscriber Assignment with Plural Venue
+ *          Expansion ('Subscribed Phones' + Deduplicated 'Contacts'), Additive Field
+ *          Substrate/Blocker Hold Capture -> 'Supervisor' Broadcast, One-Tap Payroll Receipt
+ *          Triage & Early Court Payout Staging, Autonomous Gate 2/5/7 BOM Depletion Trigger,
+ *          Role-Scoped V1 Reports, Thread-Aware Gmail Copilot, and Two-Way Client Concierge
+ *          with 'Sales' & 'Supervisor' Broadcast-and-Claim Ownership.
  */
 
 // ====================================================================
@@ -36,7 +38,8 @@ try { require('dotenv').config(); } catch (e) {}
 
 function cleanEnv(val, fallback = '') {
   if (val === undefined || val === null) return fallback;
-  return String(val).replace(/[\r\n\t]/g, '').trim() || fallback;
+  const cleaned = String(val).replace(/[\r\n\t]/g, '').trim().replace(/^["']+|["']+$/g, '').trim();
+  return cleaned || fallback;
 }
 
 const SANITIZED_AIRTABLE_KEY = cleanEnv(process.env.AIRTABLE_API_KEY || process.env.AIRTABLE_PERSONAL_ACCESS_TOKEN);
@@ -84,7 +87,7 @@ const CONFIG = {
     appSecret: cleanEnv(process.env.META_APP_SECRET),
     phoneNumberId: cleanEnv(process.env.META_PHONE_NUMBER_ID || process.env.WHATSAPP_PHONE_NUMBER_ID || process.env.PHONE_NUMBER_ID),
     wabaId: cleanEnv(process.env.META_WABA_ID || process.env.WHATSAPP_WABA_ID || process.env.WABA_ID),
-    clientTemplateName: cleanEnv(process.env.WA_CLIENT_TEMPLATE_NAME, 'court_status_update'),
+    clientTemplateName: cleanEnv(process.env.WA_CLIENT_TEMPLATE_NAME, 'court_status_update_v2'),
     opsAlertTemplateName: cleanEnv(process.env.WA_OPS_ALERT_TEMPLATE_NAME, 'titan_ops_alert'),
     maintenanceReminderTemplateName: cleanEnv(process.env.WA_MAINT_REMINDER_TEMPLATE_NAME, 'maintenance_reminder'),
     targetVerifiedPhone: '14379287172',
@@ -330,7 +333,6 @@ CONFIG.siteHasLights = siteHasLights;
 CONFIG.getActiveGateNumbersForSite = getActiveGateNumbersForSite;
 CONFIG.getGateName = getGateName;
 CONFIG.computeSiteGateProgress = computeSiteGateProgress;
-
 // ====================================================================
 // 2. STATE MACHINES, DELIVERY RING BUFFER, CIRCUIT BREAKER & AIRTABLE PACER
 // ====================================================================
@@ -859,6 +861,7 @@ async function getCachedOpenAssignments(forceRefresh = false) {
   }
   return memoryCache.assignments || [];
 }
+
 async function hydrateQBOCache() {
   if (finance && typeof finance.syncQboCredentialsFromSupabase === 'function') {
     const synced = await finance.syncQboCredentialsFromSupabase(CONFIG);
@@ -908,6 +911,7 @@ async function hydrateQBOCache() {
     console.warn('[Cache Engine] Failed to hydrate QBO credentials:', err.message);
   }
 }
+
 async function airtableWriteWithAutoDrop(tableName, payload, recordId = null, retries = 2) {
   if (!payload || Object.keys(payload).length === 0) {
     return { success: false, writtenFields: {}, droppedFields: [], record: null };
@@ -999,7 +1003,6 @@ CONFIG.getCachedSites = getCachedSites;
 CONFIG.getCachedWorkers = getCachedWorkers;
 CONFIG.airtableWriteWithAutoDrop = airtableWriteWithAutoDrop;
 CONFIG.sendWhatsAppButtons = (cfg, target, body, btns) => whatsapp.sendWhatsAppButtons(cfg || CONFIG, target, body, btns);
-
 // ====================================================================
 // 2B. MULTILINGUAL FORENSIC PAYLOAD BUILDER, BOM HOOK & SITE BINDING
 // ====================================================================
@@ -1333,7 +1336,6 @@ function buildForensicLedgerPayloads({
 }
 
 CONFIG.buildForensicLedgerPayloads = buildForensicLedgerPayloads;
-
 function createForensicAirtableWriter(baseWriteFn, batchContext) {
   return async function forensicAirtableWriter(tableName, payload, recordId = null, retries = 2) {
     if (!payload || typeof payload !== 'object') {
@@ -1590,6 +1592,7 @@ if (whatsapp && typeof whatsapp.sendWhatsAppMessage === 'function' && !whatsapp.
   };
   whatsapp.__milestoneNamingWrapped = true;
 }
+
 async function runForensicMediaBatch(batchObj) {
   if (metrics && typeof metrics.incrementMetric === 'function') {
     metrics.incrementMetric('remote_audits');
@@ -1683,6 +1686,7 @@ async function completeSiteBindingFlow(selectedSite, worker, callerIdentity, dis
     console.error('[Context Binding Error]:', e.message);
   }
 }
+
 async function handleRemoteSiteCheckIn(rawSiteQuery, allSites, lookupMaps, worker, callerIdentity, dispatchTarget, speakerPhone, isAuthorized) {
   if (!isAuthorized) {
     return await whatsapp.sendWhatsAppMessage(
@@ -3370,6 +3374,7 @@ function pruneExpiredBroadcastTrackers() {
     }
   }
 }
+
 async function broadcastAssignableTicket(config, opts = {}) {
   try {
     pruneExpiredBroadcastTrackers();
@@ -3560,7 +3565,6 @@ async function handleBroadcastAssignmentAction(buttonId, worker, callerIdentity,
     await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('⚠️ Failed to update ticket status: ' + err.message));
   }
 }
-
 
 function applyConversationalCcDirectives(textInput, session, allContacts = []) {
   if (!session || !textInput) return session;
@@ -4321,6 +4325,7 @@ async function handleExternalSubscriberReply(message, speakerPhone, dispatchTarg
     console.error('[External Subscriber Handler Error]:', err.message);
   }
 }
+
 // ====================================================================
 // 3D. SCHEDULED ROLE-PILL DIGESTS (FRIDAY EXECUTIVE + BOOKKEEPING WEEKLY & EOM)
 // ====================================================================
@@ -4665,6 +4670,7 @@ function extractDeterministicWeeklyHours(rawText) {
   }
   return null;
 }
+
 async function handleWeeklyHoursSubmission(config, worker, callerIdentity, reportedHours, rawText, dispatchTarget, dM, dB) {
   try {
     const hrs = parseFloat(reportedHours);
@@ -4921,17 +4927,137 @@ async function handleEarlyCourtPayoutRequest(config, worker, callerIdentity, pay
   }
 }
 
+let cachedJoyCannonMediaId = null;
+let cachedJoyCannonMediaExpiresAt = 0;
+
+function getFallbackJpegBuffer() {
+  const hexJpeg =
+    'ffd8ffe000104a46494600010101004800480000ffdb0043000302020302020303030304030304050805050404050a070706080c0a0c0c0b0a0b0b0d0e12100d0e110e0b0b1016101113141515150c0f171816141812141514ffc0000b080001000101011100ffc40014000100000000000000000000000000000009ffc40014100100000000000000000000000000000000ffda0008010100003f00d2cf20ffd9';
+  return Buffer.from(hexJpeg, 'hex');
+}
+
+async function resolveJoyCannonHeaderMediaId(config, activeSite) {
+  const now = Date.now();
+  if (cachedJoyCannonMediaId && now < cachedJoyCannonMediaExpiresAt) {
+    return cachedJoyCannonMediaId;
+  }
+
+  const phoneNumberId = cleanEnv(config?.meta?.phoneNumberId || process.env.META_PHONE_NUMBER_ID || process.env.WHATSAPP_PHONE_NUMBER_ID);
+  const accessToken = cleanEnv(config?.meta?.accessToken || process.env.META_ACCESS_TOKEN || process.env.WHATSAPP_ACCESS_TOKEN);
+  if (!phoneNumberId || !accessToken) return null;
+
+  let imgBuf = null;
+  const rawSiteMedia = activeSite?.fields?.['Latest Video Link'] || activeSite?.fields?.['Verified Image'] || '';
+  const candidateUrls = String(rawSiteMedia)
+    .split(/[\s,\n]+/)
+    .map(u => u.trim())
+    .filter(u => /^https?:\/\//i.test(u) && /\.(?:jpe?g|png|webp)(?:\?|$)/i.test(u));
+
+  for (const url of candidateUrls.slice(0, 2)) {
+    try {
+      const resp = await fetchWithExponentialBackoff(url, {}, 1, 8000);
+      if (resp && resp.ok) {
+        const arrBuf = Buffer.from(await resp.arrayBuffer());
+        if (arrBuf.length > 200 && arrBuf.length < 5 * 1024 * 1024) {
+          imgBuf = arrBuf;
+          break;
+        }
+      }
+    } catch (e) {}
+  }
+
+  if (!imgBuf) {
+    imgBuf = getFallbackJpegBuffer();
+  }
+
+  try {
+    const form = new FormData();
+    form.append('messaging_product', 'whatsapp');
+    form.append('type', 'image/jpeg');
+    form.append('file', new Blob([imgBuf], { type: 'image/jpeg' }), 'court_update.jpg');
+
+    const upRes = await fetch(('' + (config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0') + '/' + (phoneNumberId) + '/media'), {
+      method: 'POST',
+      headers: { 'Authorization': ('Bearer ' + (accessToken)) },
+      body: form
+    });
+    const upJson = await upRes.json().catch(() => ({}));
+    if (upRes.ok && upJson?.id) {
+      cachedJoyCannonMediaId = String(upJson.id).trim();
+      cachedJoyCannonMediaExpiresAt = now + 24 * 60 * 60 * 1000;
+      console.log('[Meta Media Upload] Uploaded Joy Cannon header image -> media_id=' + cachedJoyCannonMediaId);
+      return cachedJoyCannonMediaId;
+    }
+    console.warn('[Meta Media Upload Warning]:', JSON.stringify(upJson).slice(0, 220));
+  } catch (err) {
+    console.warn('[Meta Media Upload Exception]:', err.message);
+  }
+  return null;
+}
+
+async function fetchRawWabaTemplatesDirect(config) {
+  const wabaId = cleanEnv(config?.meta?.wabaId || process.env.META_WABA_ID || process.env.WHATSAPP_WABA_ID);
+  const accessToken = cleanEnv(config?.meta?.accessToken || process.env.META_ACCESS_TOKEN || process.env.WHATSAPP_ACCESS_TOKEN);
+  if (!wabaId || !accessToken) return [];
+
+  try {
+    const baseUrl = config?.meta?.graphApiUrl || 'https://graph.facebook.com/v21.0';
+    const url = ('' + (baseUrl) + '/' + (wabaId) + '/message_templates?fields=name,status,language,category,parameter_format,components&limit=100');
+    const res = await fetch(url, {
+      headers: { 'Authorization': ('Bearer ' + (accessToken)) }
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !Array.isArray(json?.data)) return [];
+
+    return json.data.map(t => {
+      const comps = Array.isArray(t.components) ? t.components : [];
+      const headerComp = comps.find(c => String(c.type || '').toUpperCase() === 'HEADER') || null;
+      const bodyComp = comps.find(c => String(c.type || '').toUpperCase() === 'BODY') || null;
+      const headerFormat = String(headerComp?.format || 'NONE').toUpperCase();
+      const bodyText = String(bodyComp?.text || '');
+      const positionalMatches = [...bodyText.matchAll(/\{\{(\d+)\}\}/g)];
+      const namedMatches = Array.isArray(bodyComp?.example?.body_text_named_params)
+        ? bodyComp.example.body_text_named_params.map(p => String(p.param_name || '').trim()).filter(Boolean)
+        : [];
+      const bodyParamCount = positionalMatches.length > 0
+        ? Math.max(...positionalMatches.map(m => parseInt(m[1], 10)))
+        : namedMatches.length;
+
+      return {
+        name: String(t.name || '').trim(),
+        status: String(t.status || '').toUpperCase(),
+        language: String(t.language || 'en').trim(),
+        category: String(t.category || 'UTILITY').toUpperCase(),
+        parameterFormat: String(t.parameter_format || (namedMatches.length > 0 ? 'NAMED' : 'POSITIONAL')).toUpperCase(),
+        namedParamNames: namedMatches,
+        bodyParamCount,
+        hasImageHeader: headerFormat === 'IMAGE',
+        hasVideoHeader: headerFormat === 'VIDEO',
+        hasDocumentHeader: headerFormat === 'DOCUMENT',
+        hasTextHeader: headerFormat === 'TEXT'
+      };
+    });
+  } catch (err) {
+    console.warn('[WABA Template Direct Inspect Warning]:', err.message);
+    return [];
+  }
+}
+
 async function handleMetaTemplateDiagnosticOrTest(config, rawCommand, activeSite, dispatchTarget) {
   try {
     const trimmed = String(rawCommand || '').trim();
     const isTestFire = /^\/joy-test\b/i.test(trimmed);
+    const configuredTemplate = cleanEnv(process.env.WA_CLIENT_TEMPLATE_NAME || config?.meta?.clientTemplateName, 'court_status_update_v2');
+
+    const rawTemplates = await fetchRawWabaTemplatesDirect(config);
+    const discoveredTemplates = (rawTemplates.length > 0)
+      ? rawTemplates.filter(t => !t.status || t.status === 'APPROVED' || t.status === 'ACTIVE')
+      : ((whatsapp && typeof whatsapp.discoverApprovedWabaTemplates === 'function')
+          ? await whatsapp.discoverApprovedWabaTemplates(config, true)
+          : []);
 
     if (!isTestFire) {
-      const templates = (whatsapp && typeof whatsapp.discoverApprovedWabaTemplates === 'function')
-        ? await whatsapp.discoverApprovedWabaTemplates(config, true)
-        : [];
-
-      if (!templates || templates.length === 0) {
+      if (!discoveredTemplates || discoveredTemplates.length === 0) {
         return await whatsapp.sendWhatsAppMessage(
           config,
           dispatchTarget,
@@ -4942,22 +5068,29 @@ async function handleMetaTemplateDiagnosticOrTest(config, rawCommand, activeSite
         );
       }
 
-      const lines = templates.map(t =>
-        ('• *' + (t.name) + '* — `' + (t.language) + '` | ' + (t.category) + ' | ' + (t.parameterFormat || 'POSITIONAL') + ' | Body Params: *' + (t.bodyParamCount) + '* | Header: ' + (t.hasImageHeader ? '🖼️ IMAGE' : (t.hasTextHeader ? ('📝 TEXT (' + (t.textHeaderParamCount) + 'p)') : 'None')))
+      const lines = discoveredTemplates.map(t =>
+        ('• *' + (t.name) + '* — `' + (t.language) + '` | ' + (t.category) + ' | ' + (t.parameterFormat || 'POSITIONAL') + ' | Body Params: *' + (t.bodyParamCount) + '* | Header: ' + (t.hasImageHeader ? '🖼️ IMAGE' : (t.hasTextHeader ? '📝 TEXT' : 'None')))
       );
 
       return await whatsapp.sendWhatsAppMessage(
         config,
         dispatchTarget,
-        ('📡 *TITAN OS | APPROVED META TEMPLATES (' + (templates.length) + ')*\n') +
+        ('📡 *TITAN OS | APPROVED META TEMPLATES (' + (discoveredTemplates.length) + ')*\n') +
         '──────────────────────────────\n' +
         ('' + (lines.join('\n')) + '\n') +
         '──────────────────────────────\n' +
-        ('_Run `/joy-test +1XXXXXXXXXX` to test firing `' + (config.meta.clientTemplateName) + '` directly._')
+        ('_Run `/joy-test +1XXXXXXXXXX` to test firing `' + (configuredTemplate) + '` directly._')
       );
     }
 
-    const argPhoneRaw = trimmed.replace(/^\/joy-test\s*/i, '').trim();
+    const argsAfterCmd = trimmed.replace(/^\/joy-test\s*/i, '').trim();
+    const phoneMatch = argsAfterCmd.match(/(\+?\d[\d\s\-()]{8,18}\d)/);
+    const argPhoneRaw = phoneMatch ? phoneMatch[1].trim() : '';
+    const remainderText = phoneMatch ? argsAfterCmd.replace(phoneMatch[1], '').trim() : argsAfterCmd;
+    const explicitTemplateOverride = remainderText && !/^(?:v2|img|noimg)$/i.test(remainderText)
+      ? remainderText.split(/\s+/)[0].trim()
+      : null;
+
     const targetDigits = whatsapp.normalizeE164Phone(argPhoneRaw || dispatchTarget);
     if (!targetDigits || targetDigits.length < 10) {
       return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, '⚠️ Provide a valid E.164 phone number, e.g. `/joy-test +14379287172`.');
@@ -4971,110 +5104,139 @@ async function handleMetaTemplateDiagnosticOrTest(config, rawCommand, activeSite
         .slice(0, 900);
 
     const siteLabel = sanitizeParam(activeSite ? getSiteDisplayName(activeSite) : 'Fairgrounds Leaside Indoor', 'Bounce Padel Court');
-    const templateName = config.meta.clientTemplateName || 'court_status_update';
-    const sampleImg = 'https://images.unsplash.com/photo-1698246479704-aebc2fdfbc02?q=80&w=600&auto=format&fit=crop';
-    const metaUrl = ('' + (config.meta.graphApiUrl) + '/' + (config.meta.phoneNumberId) + '/messages');
 
-    let discoveredMeta = null;
-    if (whatsapp && typeof whatsapp.discoverApprovedWabaTemplates === 'function') {
-      try {
-        const list = await whatsapp.discoverApprovedWabaTemplates(config, false);
-        if (Array.isArray(list)) {
-          discoveredMeta = list.find(t => String(t.name || '').toLowerCase() === templateName.toLowerCase()) || null;
-        }
-      } catch (e) {}
-    }
+    const candidateTemplateNames = explicitTemplateOverride
+      ? [explicitTemplateOverride]
+      : [...new Set([
+          configuredTemplate,
+          'court_status_update_v2',
+          'court_status_update',
+          'joy_cannon_update'
+        ].filter(Boolean))];
 
-    const langCandidates = discoveredMeta?.language
-      ? [...new Set([discoveredMeta.language, 'en', 'en_US', 'en_GB'].filter(Boolean))]
-      : ['en', 'en_US', 'en_GB'];
-
-    const headerModes = discoveredMeta && discoveredMeta.hasImageHeader === false
-      ? [false, true]
-      : [true, false];
-
-    const bodyParams = [
-      { type: 'text', text: siteLabel },
-      { type: 'text', text: 'Maintenance Complete' },
-      { type: 'text', text: 'Ready for Play' },
-      { type: 'text', text: 'Scheduled turf and court maintenance has been completed. All debris extracted, evenly groomed, and ready for play.' }
-    ];
+    const mediaId = await resolveJoyCannonHeaderMediaId(config, activeSite);
+    const metaUrl = ('' + (config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0') + '/' + (config.meta.phoneNumberId) + '/messages');
 
     await whatsapp.sendWhatsAppMessage(
       config,
       dispatchTarget,
-      ('⏳ Firing `' + (templateName) + '` (auto-probing locales ' + (langCandidates.join('/')) + ' + header check) to *+' + (targetDigits) + '* (' + (siteLabel) + ')...')
+      ('⏳ Firing `' + (candidateTemplateNames.join(' -> ')) + '` (native Media-ID `' + (mediaId || 'none') + '` + Graph component probe) to *+' + (targetDigits) + '* (' + (siteLabel) + ')...')
     );
 
     let lastErrCode = null;
     let lastErrMsg = 'Unknown error';
     const attemptsLog = [];
+    const detailErrors = [];
 
-    for (const includeImageHeader of headerModes) {
-      for (const langCode of langCandidates) {
-        const components = [];
-        if (includeImageHeader) {
-          components.push({
-            type: 'header',
-            parameters: [{ type: 'image', image: { link: sampleImg } }]
+    const buildBodyComponents = (tplMeta) => {
+      const paramCount = Number(tplMeta?.bodyParamCount) > 0 ? Number(tplMeta.bodyParamCount) : 4;
+      const sampleValues = [
+        siteLabel,
+        'Maintenance Complete',
+        'Ready for Play',
+        'Scheduled turf and court maintenance has been completed. All debris extracted, evenly groomed, and ready for play.',
+        'Bounce Padel Operations',
+        '100% Complete'
+      ];
+      const vals = [];
+      for (let idx = 0; idx < paramCount; idx++) {
+        vals.push(sampleValues[idx] || ('Update #' + (idx + 1)));
+      }
+      if (tplMeta?.parameterFormat === 'NAMED' && Array.isArray(tplMeta.namedParamNames) && tplMeta.namedParamNames.length === vals.length) {
+        return vals.map((text, idx) => ({ type: 'text', parameter_name: tplMeta.namedParamNames[idx], text }));
+      }
+      return vals.map(text => ({ type: 'text', text }));
+    };
+
+    for (const tplName of candidateTemplateNames) {
+      const tplMeta = (discoveredTemplates || []).find(t => String(t.name || '').toLowerCase() === tplName.toLowerCase()) || null;
+      const langCandidates = tplMeta?.language
+        ? [...new Set([tplMeta.language, 'en', 'en_US', 'en_GB'].filter(Boolean))]
+        : ['en', 'en_US', 'en_GB'];
+
+      const headerVariants = [];
+      if (mediaId) {
+        headerVariants.push({ label: 'IMG_ID', component: { type: 'header', parameters: [{ type: 'image', image: { id: mediaId } }] } });
+      }
+      headerVariants.push({ label: 'NOIMG', component: null });
+
+      const orderedHeaders = (tplMeta && tplMeta.hasImageHeader === false)
+        ? [...headerVariants].reverse()
+        : headerVariants;
+
+      const bodyParams = buildBodyComponents(tplMeta);
+
+      for (const hVar of orderedHeaders) {
+        for (const langCode of langCandidates) {
+          const components = [];
+          if (hVar.component) components.push(hVar.component);
+          components.push({ type: 'body', parameters: bodyParams });
+
+          const payload = {
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to: targetDigits,
+            type: 'template',
+            template: {
+              name: tplName,
+              language: { code: langCode },
+              components
+            }
+          };
+
+          const metaRes = await fetch(metaUrl, {
+            method: 'POST',
+            headers: {
+              'Authorization': ('Bearer ' + (config.meta.accessToken)),
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(payload)
           });
-        }
-        components.push({ type: 'body', parameters: bodyParams });
 
-        const payload = {
-          messaging_product: 'whatsapp',
-          recipient_type: 'individual',
-          to: targetDigits,
-          type: 'template',
-          template: {
-            name: templateName,
-            language: { code: langCode },
-            components
+          const metaJson = await metaRes.json().catch(() => ({}));
+
+          if (metaRes.ok && metaJson?.messages?.[0]?.id) {
+            return await whatsapp.sendWhatsAppMessage(
+              config,
+              dispatchTarget,
+              '🎉 *COLD JOY CANNON FIRED SUCCESSFULLY!*\n' +
+              '──────────────────────────────\n' +
+              ('• *Recipient:* +' + (targetDigits) + '\n') +
+              ('• *Template:* `' + (tplName) + '` (`' + (langCode) + '`, ' + (hVar.label) + ')\n') +
+              ('• *Message ID:* `' + (metaJson.messages[0].id) + '`\n') +
+              ('• *Court:* ' + (siteLabel) + '\n\n') +
+              '_Check `/deliveries` in 5 seconds to confirm Meta `SENT` / `DELIVERED` status!_'
+            );
           }
-        };
 
-        const metaRes = await fetch(metaUrl, {
-          method: 'POST',
-          headers: {
-            'Authorization': ('Bearer ' + (config.meta.accessToken)),
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify(payload)
-        });
+          lastErrCode = metaJson?.error?.code || metaRes.status;
+          lastErrMsg = metaJson?.error?.error_data?.details || metaJson?.error?.message || JSON.stringify(metaJson).slice(0, 220);
+          attemptsLog.push(tplName + ':' + langCode + '/' + hVar.label + '->' + lastErrCode);
+          if (detailErrors.length < 4) {
+            detailErrors.push(tplName + ' [' + langCode + '/' + hVar.label + ']: ' + lastErrMsg);
+          }
 
-        const metaJson = await metaRes.json().catch(() => ({}));
-
-        if (metaRes.ok && metaJson?.messages?.[0]?.id) {
-          return await whatsapp.sendWhatsAppMessage(
-            config,
-            dispatchTarget,
-            '🎉 *COLD JOY CANNON FIRED SUCCESSFULLY!*\n' +
-            '──────────────────────────────\n' +
-            ('• *Recipient:* +' + (targetDigits) + '\n') +
-            ('• *Template:* `' + (templateName) + '` (`' + (langCode) + '`, ' + (includeImageHeader ? 'IMAGE header' : 'Body-only') + ')\n') +
-            ('• *Message ID:* `' + (metaJson.messages[0].id) + '`\n') +
-            ('• *Court:* ' + (siteLabel) + '\n\n') +
-            '_Check `/deliveries` in 5 seconds to confirm Meta `SENT` / `DELIVERED` status!_'
-          );
+          if (Number(lastErrCode) !== 132001 && Number(lastErrCode) !== 132012 && Number(lastErrCode) !== 131053) {
+            break;
+          }
         }
-
-        lastErrCode = metaJson?.error?.code || metaRes.status;
-        lastErrMsg = metaJson?.error?.error_data?.details || metaJson?.error?.message || JSON.stringify(metaJson).slice(0, 220);
-        attemptsLog.push(langCode + '/' + (includeImageHeader ? 'IMG' : 'NOIMG') + ' -> ' + lastErrCode);
-
-        if (Number(lastErrCode) !== 132001 && Number(lastErrCode) !== 132012) {
+        if (Number(lastErrCode) !== 132001 && Number(lastErrCode) !== 132012 && Number(lastErrCode) !== 131053) {
           break;
         }
+      }
+
+      if (Number(lastErrCode) !== 132001 && Number(lastErrCode) !== 132012) {
+        break;
       }
     }
 
     return await whatsapp.sendWhatsAppMessage(
       config,
       dispatchTarget,
-      '❌ *Direct `' + (templateName) + '` Rejected by Meta*\n' +
+      '❌ *Cold Joy Cannon Rejected by Meta*\n' +
       ('• *Recipient:* +' + (targetDigits) + '\n') +
       ('• *Last Code:* `' + (lastErrCode) + '`\n') +
-      ('• *Exact Meta Error:* ' + (lastErrMsg) + '\n') +
+      ('• *Exact Meta Errors:*\n' + (detailErrors.join('\n') || lastErrMsg) + '\n') +
       ('• *Probed:* ' + (attemptsLog.join(' | ')))
     );
   } catch (err) {
@@ -5379,6 +5541,7 @@ async function buildMonthlyRagHealthPulse(config) {
     return ('⚠️ Could not compile Monthly Health Pulse: ' + (err.message));
   }
 }
+
 async function handleMaintenanceTicketCreation(config, triage, rawText, allSites, activeBoundSite, lookupMaps, callerIdentity, worker, speakerPhone, dispatchTarget, dM) {
   try {
     const explicitSiteHint = triage?.referenced_site_name && !/^(none|null|n\/a|unknown)$/i.test(String(triage.referenced_site_name).trim())
@@ -5647,7 +5810,6 @@ async function dispatchExecutiveClientReply(session, rawText, audioBuffer, mimeT
     return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('⚠️ Error sending client reply: ' + (err.message)));
   }
 }
-
 // ====================================================================
 // 4B-PRE. PEER-LOCKED LOGISTICS SWARM & PHASE 1 SUPPLIER PIPELINE (JFAB)
 // ====================================================================
@@ -5989,6 +6151,7 @@ async function handleSupplierPipelineIntent({
     return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('⚠️ Error logging supplier steel update: ' + (err.message)));
   }
 }
+
 CONFIG.routeSupplierMediaIfApplicable = async ({
   currentBatch,
   coldGroundTruth,
@@ -6052,6 +6215,7 @@ CONFIG.routeSupplierMediaIfApplicable = async ({
     return false;
   }
 };
+
 // ====================================================================
 // 4B. MAIN META GRAPH API WEBHOOK CONTROLLER (SINGLE-THREADED ATOMIC)
 // ====================================================================
@@ -6132,6 +6296,7 @@ async function trySiteNoteBackedSubscriberFlow({
     isAuthorized
   });
 }
+
 app.post('/webhook', async (req, res) => {
   res.sendStatus(200);
 
@@ -6866,6 +7031,7 @@ app.post('/webhook', async (req, res) => {
       }
       return;
     }
+
     if (message.type === 'video' || message.type === 'image' || message.type === 'document') {
       const mediaObj = message[message.type];
       const mediaId = mediaObj.id;
@@ -7149,6 +7315,7 @@ app.post('/webhook', async (req, res) => {
       }, 3500);
       return;
     }
+
     // ------------------------------------------------------------------
     // ROUTE D: SPOKEN VOICE MEMOS (AUDIO / VOICE)
     // ------------------------------------------------------------------
@@ -7617,6 +7784,7 @@ app.post('/webhook', async (req, res) => {
           return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('⚠️ Failed to rebuild cache: ' + (e.message)));
         }
       }
+
       if (
         /^\/(?:report|reports|field|fab|fabrication|inoc|bookkeeping|month-end)\b/i.test(lTxt) ||
         /\b(field\s+report|fab(?:rication)?\s+report|backlog\s+report|executive\s+report|v1\s+report|inoc\s+(?:report|brief|status)|bookkeep(?:ing)?\s+(?:digest|summary|report)|month[-\s]*end\s+inventory)\b/i.test(lTxt)
@@ -8025,7 +8193,7 @@ app.post('/webhook', async (req, res) => {
           return await oracle.handleOracleQuery(CONFIG, triage, dispatchTarget, getActiveOracleURIs(), dM);
         }
 
-        if (triage.intent === 'INVENTORY_QUERY' && inventory?.handleSpokenInventorySnapshot) {
+        if (spokenTriage?.intent === 'INVENTORY_QUERY' || (triage.intent === 'INVENTORY_QUERY' && inventory?.handleSpokenInventorySnapshot)) {
           if (!hasInventoryAccess && !hasBookkeepingAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Inventory queries require Fabrication, Central Warehouse and Inventory, Bookkeeping, or Executive roles.');
           if (metrics && metrics.incrementMetric) metrics.incrementMetric('inventory_queries');
           return await inventory.handleSpokenInventorySnapshot(CONFIG, txt, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
@@ -8041,6 +8209,7 @@ app.post('/webhook', async (req, res) => {
           if (!hasInventoryAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Equipment queries require Logistics, Warehouse, iNOC, or Executive roles.');
           return await inventory.handleSpokenEquipmentQuery(CONFIG, txt, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
         }
+
         if (triage.intent === 'EQUIPMENT_UPDATE' && inventory?.handleSpokenEquipmentUpdate) {
           if (!hasInventoryAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Equipment mutations require Logistics, Warehouse, iNOC, or Executive roles.');
           return await inventory.handleSpokenEquipmentUpdate(CONFIG, txt, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
@@ -8220,6 +8389,7 @@ app.post('/webhook', async (req, res) => {
     } catch (e) {}
   }
 });
+
 // ====================================================================
 // 5. HEADLESS IN-SITU IOT TELEMETRY INGRESS
 // ====================================================================
@@ -8347,7 +8517,7 @@ app.post('/api/sync-oracle', async (req, res) => {
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'healthy',
-    version: '6.4.0',
+    version: '6.4.1',
     active24hWindows: whatsapp?.lastInboundByPhone ? whatsapp.lastInboundByPhone.size : 0,
     oracleDocsLoaded: getActiveOracleURIs().length,
     sitesCached: Array.isArray(memoryCache.sites) ? memoryCache.sites.length : 0,
@@ -8408,7 +8578,7 @@ if (!globalThis.__TITAN_SERVER_INITIALIZED__) {
     : 'MISSING';
 
   console.log('====================================================================');
-  console.log('🚀 TITAN OS V6.4.0 SINGLE-THREADED ORCHESTRATOR RUNNING');
+  console.log('🚀 TITAN OS V6.4.1 SINGLE-THREADED ORCHESTRATOR RUNNING');
   console.log('🔑 Airtable Auth: ' + (keyFingerprint) + ' | Base: ' + (CONFIG.airtable.baseId));
   console.log('====================================================================');
 
