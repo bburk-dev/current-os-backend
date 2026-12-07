@@ -363,6 +363,22 @@ const clientReplySessions = new Map();
 const activeAssignmentBroadcasts = new Map();
 const recentMetaDeliveries = [];
 
+function extractEmailsClean(input) {
+  if (!input) return [];
+  const rawStr = Array.isArray(input) ? input.join(', ') : String(input);
+  const matches = rawStr.match(/[a-zA-Z0-9._+-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+/g) || [];
+  const seen = new Set();
+  const out = [];
+  for (const m of matches) {
+    const clean = m.trim().toLowerCase();
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
 function recordMetaDeliveryStatus(statusObj) {
   try {
     if (!statusObj) return;
@@ -843,7 +859,6 @@ async function getCachedOpenAssignments(forceRefresh = false) {
   }
   return memoryCache.assignments || [];
 }
-
 async function hydrateQBOCache() {
   if (finance && typeof finance.syncQboCredentialsFromSupabase === 'function') {
     const synced = await finance.syncQboCredentialsFromSupabase(CONFIG);
@@ -1107,6 +1122,75 @@ function formatAirtableMediaValue(rawMedia, fieldType) {
   return urls.join('\n');
 }
 
+async function selectClientHeroMedia(config, items = [], signedMediaUrls = []) {
+  const fallbackUrl = Array.isArray(signedMediaUrls) && signedMediaUrls.length > 0 ? signedMediaUrls[0] : '';
+  const imageEntries = (Array.isArray(items) ? items : [])
+    .map((item, idx) => ({ item, idx, url: signedMediaUrls[idx] || '' }))
+    .filter(e => e.item && e.item.type === 'image' && e.url);
+
+  if (imageEntries.length === 0 || !config?.gemini?.apiKey) {
+    return { heroUrl: fallbackUrl, isClientWorthy: Boolean(fallbackUrl), score: null, reason: 'No image candidates to score' };
+  }
+
+  try {
+    const candidates = imageEntries.slice(0, 6);
+    const parts = [{
+      text:
+        'You are the Quality Gate for Bounce Padel client-facing WhatsApp updates.\n' +
+        'Inspect the attached construction site photo(s) in order (0-indexed) and pick the single best client-facing hero shot.\n' +
+        'Reject photos that are heavily motion-blurred, pointed mostly at the ceiling/roof/floor, dark/unreadable, or extreme close-ups of trash/tools.\n' +
+        'Return STRICTLY JSON:\n' +
+        '{\n' +
+        '  "best_index": 0,\n' +
+        '  "score": 1,\n' +
+        '  "is_client_worthy": false,\n' +
+        '  "reason": "short 5-12 word reason"\n' +
+        '}\n' +
+        'Rule: Set is_client_worthy to true ONLY if score >= 6 (sharp, clear view of the padel court structure, glass, lights, or turf).'
+    }];
+
+    for (const c of candidates) {
+      if (c.item.uri) {
+        parts.push({ file_data: { mime_type: c.item.mimeType || 'image/jpeg', file_uri: c.item.uri } });
+      } else if (c.item.buffer) {
+        parts.push({ inline_data: { mime_type: c.item.mimeType || 'image/jpeg', data: c.item.buffer.toString('base64') } });
+      }
+    }
+
+    const res = await callGeminiResilient(config, {
+      contents: [{ role: 'user', parts }],
+      generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }
+    }, true);
+
+    if (!res || !res.ok) {
+      return { heroUrl: fallbackUrl, isClientWorthy: true, score: null, reason: 'Vision gate unavailable — fallback to primary media' };
+    }
+
+    const data = await res.json();
+    const rawJson = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+    const parsed = JSON.parse(rawJson.replace(/^```json\s*/i, '').replace(new RegExp('```\\s*' + RX_END, 'i'), '').trim());
+
+    const idx = Number.isInteger(parsed.best_index) && candidates[parsed.best_index] ? parsed.best_index : 0;
+    const score = Number(parsed.score) || 0;
+    const worthy = parsed.is_client_worthy === true && score >= 6;
+    const reason = String(parsed.reason || '').trim();
+
+    console.log('[Joy Cannon Hero Gate] Best idx=' + idx + ' | Score=' + score + '/10 | ClientWorthy=' + worthy + ' | ' + reason);
+
+    return {
+      heroUrl: worthy ? candidates[idx].url : '',
+      isClientWorthy: worthy,
+      score,
+      reason
+    };
+  } catch (err) {
+    console.warn('[Joy Cannon Hero Gate] Fallback due to error:', err.message);
+    return { heroUrl: fallbackUrl, isClientWorthy: true, score: null, reason: 'Fallback on exception' };
+  }
+}
+
+CONFIG.selectClientHeroMedia = selectClientHeroMedia;
+
 function fireAutonomousGateBomTriggers(siteRecord, gateNumbers = []) {
   if (!siteRecord?.id || !inventory || typeof inventory.processMilestoneBOMDeduction !== 'function') return;
   const nums = Array.isArray(gateNumbers) ? gateNumbers : [gateNumbers];
@@ -1140,7 +1224,8 @@ function buildForensicLedgerPayloads({
   workerNativeSummary,
   englishLedgerSummary,
   signedMediaUrls,
-  discoveredSchema
+  discoveredSchema,
+  clientHeroUrl = undefined
 }) {
   const isMaintenance = siteRecord?.fields?.['Workflow Mode'] === 'MAINTENANCE';
   const progress = computeSiteGateProgress(siteRecord, verifiedGates);
@@ -1233,7 +1318,7 @@ function buildForensicLedgerPayloads({
       ('📊 *Progress:* ' + (progressBar)),
       '━━━━━━━━━━━━━━━━━━━━',
       namedEnglishSummary,
-      primaryVideoUrl ? ('\n📸 *Latest Site Capture:*\n' + (primaryVideoUrl)) : ''
+      (clientHeroUrl !== undefined ? clientHeroUrl : primaryVideoUrl) ? ('\n📸 *Latest Site Capture:*\n' + (clientHeroUrl !== undefined ? clientHeroUrl : primaryVideoUrl)) : ''
     ]
       .filter(Boolean)
       .join('\n');
@@ -1598,7 +1683,6 @@ async function completeSiteBindingFlow(selectedSite, worker, callerIdentity, dis
     console.error('[Context Binding Error]:', e.message);
   }
 }
-
 async function handleRemoteSiteCheckIn(rawSiteQuery, allSites, lookupMaps, worker, callerIdentity, dispatchTarget, speakerPhone, isAuthorized) {
   if (!isAuthorized) {
     return await whatsapp.sendWhatsAppMessage(
@@ -1609,7 +1693,7 @@ async function handleRemoteSiteCheckIn(rawSiteQuery, allSites, lookupMaps, worke
   }
 
   const cleanQuery = String(rawSiteQuery || '')
-    .replace(/^(?:\/?(?:checkin|bind)|check\s*me\s*in\s*to|check\s*in\s*to|check\s*into|bind\s*to|switch\s*to)\s*:?\s*/i, '')
+    .replace(/^(?:\/?(?:checkin|bind|link)(?:\s+site)?|check\s*me\s*in\s*to|check\s*in\s*to|check\s*into|bind\s*to|switch\s*to)\s*:?\s*/i, '')
     .trim();
 
   if (!cleanQuery) {
@@ -2780,6 +2864,166 @@ async function handleCourtSpecsQuery(config, rawQuestion, siteHint, boundSite, d
   return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, fallbackCard);
 }
 
+function deriveVenueGroupName(siteRecord) {
+  const f = siteRecord?.fields || {};
+  const explicitParent = String(f['Parent Venue / Complex'] || '').trim();
+  if (explicitParent) return explicitParent;
+  const disp = getSiteDisplayName(siteRecord);
+  const stripped = disp
+    .replace(/\s*[-–—]?\s*\b(?:court|ct)\s*#?\s*(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\b.*$/i, '')
+    .replace(/\s+#?\d{1,2}$/i, '')
+    .trim();
+  return stripped.length >= 3 ? stripped : disp;
+}
+
+function classifySiteBrand(siteRecord) {
+  const f = siteRecord?.fields || {};
+  const cls = String(f['Classification'] || '').trim().toLowerCase();
+  const mfg = String(f['Manufacturer'] || '').trim().toLowerCase();
+  const partner = String(f['Partner'] || '').trim();
+  if (cls.includes('non-bpc') || cls.includes('non bpc')) return 'NON_BPC';
+  if (cls.includes('bpc') || mfg.includes('bpc') || mfg.includes('bounce')) return 'BPC';
+  if (mfg && !/unspecified|unknown|none/.test(mfg)) return 'NON_BPC';
+  if (partner) return 'PARTNER_UNSPECIFIED';
+  return 'UNSPECIFIED';
+}
+
+function buildDeterministicSiteRollup(customerCourts = []) {
+  const byYear = {};
+  let grandTotalCourts = 0;
+
+  for (const s of customerCourts) {
+    const f = s?.fields || {};
+    const disp = getSiteDisplayName(s);
+    const venue = deriveVenueGroupName(s);
+    const rawTotal = Number(f['Total Courts']);
+    const courtCount = Number.isFinite(rawTotal) && rawTotal >= 1 ? Math.round(rawTotal) : 1;
+    const rawYear = String(f['Year Installed'] || f['Est. Install Year'] || '').trim();
+    const yearMatch = rawYear.match(/\b(20\d{2})\b/);
+    const yearKey = yearMatch ? yearMatch[1] : 'Unspecified';
+    const brand = classifySiteBrand(s);
+
+    if (!byYear[yearKey]) {
+      byYear[yearKey] = {
+        year: yearKey,
+        totalCourts: 0,
+        siteRecords: 0,
+        bpcCourts: 0,
+        nonBpcCourts: 0,
+        unspecifiedBrandCourts: 0,
+        venues: {}
+      };
+    }
+
+    const bucket = byYear[yearKey];
+    bucket.totalCourts += courtCount;
+    bucket.siteRecords += 1;
+    if (brand === 'BPC') bucket.bpcCourts += courtCount;
+    else if (brand === 'NON_BPC') bucket.nonBpcCourts += courtCount;
+    else bucket.unspecifiedBrandCourts += courtCount;
+
+    if (!bucket.venues[venue]) {
+      bucket.venues[venue] = {
+        venue,
+        totalCourts: 0,
+        bpcCourts: 0,
+        nonBpcCourts: 0,
+        courts: []
+      };
+    }
+    const vEntry = bucket.venues[venue];
+    vEntry.totalCourts += courtCount;
+    if (brand === 'BPC') vEntry.bpcCourts += courtCount;
+    else if (brand === 'NON_BPC') vEntry.nonBpcCourts += courtCount;
+    vEntry.courts.push({ name: disp, count: courtCount, brand });
+    grandTotalCourts += courtCount;
+  }
+
+  return { grandTotalCourts, byYear };
+}
+
+function tryBuildDeterministicInstallCountCard(queryText, customerCourts = []) {
+  const q = String(queryText || '').trim();
+  const lower = q.toLowerCase();
+
+  const asksInstallCount =
+    /\b(how\s+many|count|total|number\s+of)\b/i.test(lower) &&
+    /\b(court|courts|install|installed|installations?|built|build)\b/i.test(lower) &&
+    !/\b(deposit|deposits|a[-\s]?frame|crate|ticket|worker|contact|ar|invoice|overdue)\b/i.test(lower);
+
+  const thirdPartyQuery = /\b(non[-\s]?bpc|third[-\s]?party|3rd[-\s]?party|partner|external|other\s+manufacturer)\b/i.test(lower);
+  const bpcOnly = /\b(bpc|bounce\s+padel)\b/i.test(lower) && !thirdPartyQuery;
+  const nonBpcOnly = thirdPartyQuery;
+
+  const rollup = buildDeterministicSiteRollup(customerCourts);
+  let requestedYears = [...new Set([...q.matchAll(/\b(20\d{2})\b/g)].map(m => m[1]))].sort();
+  if (!asksInstallCount) return null;
+  if (requestedYears.length === 0) {
+    if (thirdPartyQuery || bpcOnly || /\b(all[-\s]?time|ever|overall|in\s+total)\b/i.test(lower)) {
+      requestedYears = Object.keys(rollup.byYear).sort();
+    } else {
+      return null;
+    }
+  }
+
+  const sections = [];
+  let combinedTotal = 0;
+  let combinedBpc = 0;
+
+  for (const yr of requestedYears) {
+    const bucket = rollup.byYear[yr];
+    if (!bucket) {
+      sections.push('📅 *' + yr + ':* 0 courts logged in `Year Installed`.');
+      continue;
+    }
+
+    const venueList = Object.values(bucket.venues)
+      .map(v => {
+        const filteredCourts = v.courts.filter(c => {
+          if (bpcOnly) return c.brand === 'BPC';
+          if (nonBpcOnly) return c.brand === 'NON_BPC' || c.brand === 'PARTNER_UNSPECIFIED';
+          return true;
+        });
+        const count = filteredCourts.reduce((sum, c) => sum + c.count, 0);
+        return { venue: v.venue, count, courts: filteredCourts };
+      })
+      .filter(v => v.count > 0)
+      .sort((a, b) => b.count - a.count || a.venue.localeCompare(b.venue));
+
+    const yrTotal = venueList.reduce((sum, v) => sum + v.count, 0);
+    combinedTotal += yrTotal;
+    combinedBpc += bucket.bpcCourts;
+
+    const brandSummary = (!bpcOnly && !nonBpcOnly && (bucket.bpcCourts > 0 || bucket.nonBpcCourts > 0))
+      ? (' _(BPC: ' + bucket.bpcCourts + (bucket.nonBpcCourts > 0 ? (', Non-BPC: ' + bucket.nonBpcCourts) : '') + (bucket.unspecifiedBrandCourts > 0 ? (', Unset: ' + bucket.unspecifiedBrandCourts) : '') + ')_')
+      : '';
+
+    const venueLines = venueList.map(v => {
+      if (v.count > 1) {
+        return ('• *' + v.venue + ':* ' + v.count + ' courts');
+      }
+      return ('• *' + v.venue + ':* 1 court');
+    }).join('\n');
+
+    sections.push(
+      '📅 *' + yr + ' — ' + yrTotal + ' Court' + (yrTotal === 1 ? '' : 's') + '*' + brandSummary +
+      (venueLines ? ('\n' + venueLines) : '')
+    );
+  }
+
+  const scopeLabel = bpcOnly ? 'BPC COURTS INSTALLED' : (nonBpcOnly ? 'THIRD-PARTY / NON-BPC COURTS' : 'COURTS INSTALLED');
+  const headerTotal = requestedYears.length > 1
+    ? ('🏆 *Combined (' + requestedYears.join(', ') + '):* *' + combinedTotal + ' Courts*' + (!bpcOnly && !nonBpcOnly ? (' _(BPC: ' + combinedBpc + ')_') : '') + '\n──────────────────────────────\n')
+    : '';
+
+  return (
+    '📊 *TITAN OS | ' + scopeLabel + '*\n' +
+    '──────────────────────────────\n' +
+    headerTotal +
+    sections.join('\n\n')
+  ).slice(0, 4000);
+}
+
 async function executeLedgerQuery(config, queryText, dispatchTarget) {
   if (/\b(a[-\s]?frames?|steel\s+crates?|forgotten\s+crates?|where\s+are\s+(?:my|the|our)\s+crates?)\b/i.test(String(queryText || '')) && whatsapp.buildReturnablesTrackerCard) {
     const freshSites = await getCachedSites(true);
@@ -2811,28 +3055,51 @@ async function executeLedgerQuery(config, queryText, dispatchTarget) {
     const customerCourts = sites.filter(s => !isExecutiveOrOperationalSite(s));
     console.log('[Ledger Query] Analyzing ' + (customerCourts.length) + ' Customer Courts, ' + (openAssignments.length) + ' Open Assignments, ' + (workers.length) + ' Workers, ' + (contacts.length) + ' Contacts');
 
+    const deterministicCard = tryBuildDeterministicInstallCountCard(queryText, customerCourts);
+    if (deterministicCard) {
+      return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, deterministicCard);
+    }
+
     const lookupMaps = buildRecordLookupMaps(sites, workers, contacts);
-    const fullSites = customerCourts.map(s => enrichRecordFields(s, lookupMaps));
+    const deterministicRollup = buildDeterministicSiteRollup(customerCourts);
+    const fullSites = customerCourts.map(s => {
+      const enriched = enrichRecordFields(s, lookupMaps);
+      delete enriched.record_id;
+      enriched['Venue Group'] = deriveVenueGroupName(s);
+      enriched['Brand Classification'] = classifySiteBrand(s);
+      return enriched;
+    });
     const fullAssignments = openAssignments.map(a => {
       const enriched = enrichRecordFields(a, lookupMaps);
+      delete enriched.record_id;
       if (typeof enriched['Notes'] === 'string' && enriched['Notes'].length > 300) {
         enriched['Notes'] = enriched['Notes'].slice(0, 300);
       }
       return enriched;
     });
-    const fullWorkers = workers.map(w => enrichRecordFields(w, lookupMaps));
-    const fullContacts = contacts.slice(0, 150).map(c => enrichRecordFields(c, lookupMaps));
+    const fullWorkers = workers.map(w => {
+      const enriched = enrichRecordFields(w, lookupMaps);
+      delete enriched.record_id;
+      return enriched;
+    });
+    const fullContacts = contacts.slice(0, 150).map(c => {
+      const enriched = enrichRecordFields(c, lookupMaps);
+      delete enriched.record_id;
+      return enriched;
+    });
 
     const systemPrompt = (
       'You are Titan OS, the enterprise data analyst for Bounce Padel.\n' +
       'Current Date: ' + (new Date().toISOString().split('T')[0]) + '\n' +
       'The user asked: "' + (queryText) + '"\n\n' +
-      'Calculate the exact answer strictly from the live Airtable JSON tables provided below.\n' +
+      'Calculate the exact answer strictly from the pre-computed deterministic rollup and live Airtable JSON tables provided below.\n' +
       'Rules:\n' +
-      '1. Count and list matching records accurately (inspect all fields on every record, including \'Deposit Status\', \'Year Installed\', \'Total Courts\', \'Site Status\', \'Workflow Mode\', \'Slab Pour Date\', \'Current Gate\', \'Manufacturer\', \'Model Type\', \'Steel Color\', \'Turf Color\', \'Turf Supplier\', \'Lights\', \'A-Frames On Site\', \'Steel Crates On Site\', \'A-Frames Retrieved\', \'Site location\', \'Client Name\', \'Partner\', and Worker \'Role\', \'Pay Tier\', \'Flat Court Rate\', \'Turf Rate\', \'Hourly Rate\', \'QBO Vendor Name\').\n' +
-      '2. If \'Total Courts\' is specified on a site record, report both the site record count and the sum of courts.\n' +
-      '3. Never hallucinate numbers or records. If a specific year does not appear on any record, list what deposit statuses or installation years ARE currently documented in the ledger.\n' +
+      '1. ALWAYS trust the PRE-COMPUTED DETERMINISTIC YEAR & VENUE ROLLUP for court counts, multi-year totals, multi-court venue groupings (e.g., Blue Cat = 3 courts), and BPC vs Non-BPC splits. Never miscount.\n' +
+      '2. Inspect all fields on every record when needed (including \'Deposit Status\', \'Year Installed\', \'Total Courts\', \'Site Status\', \'Workflow Mode\', \'Slab Pour Date\', \'Current Gate\', \'Manufacturer\', \'Model Type\', \'Steel Color\', \'Turf Color\', \'Turf Supplier\', \'Lights\', \'A-Frames On Site\', \'Steel Crates On Site\', \'A-Frames Retrieved\', \'Site location\', \'Client Name\', \'Partner\', and Worker \'Role\', \'Pay Tier\', \'Flat Court Rate\', \'Turf Rate\', \'Hourly Rate\', \'QBO Vendor Name\').\n' +
+      '3. NEVER output raw Airtable record IDs (like rec...) in your response.\n' +
       '4. Format concisely for WhatsApp with *bold* highlights and bullet points (no markdown tables).\n\n' +
+      'PRE-COMPUTED DETERMINISTIC YEAR & VENUE ROLLUP:\n' +
+      (JSON.stringify(deterministicRollup)) + '\n\n' +
       'AIRTABLE CUSTOMER SITES (' + (fullSites.length) + ' records):\n' +
       (JSON.stringify(fullSites)) + '\n\n' +
       'OPEN DAILY ASSIGNMENTS / TICKETS (' + (fullAssignments.length) + ' records):\n' +
@@ -3094,6 +3361,207 @@ async function evaluateVirtualSiteReadiness(config, siteNameStr, dispatchTarget)
 // ====================================================================
 
 const CH5_ISO_DATE_RX = new RegExp('^\\d{4}-\\d{2}-\\d{2}' + RX_END);
+
+function pruneExpiredBroadcastTrackers() {
+  const now = Date.now();
+  for (const [id, entry] of activeAssignmentBroadcasts.entries()) {
+    if (now - (entry.createdAtMs || 0) > BROADCAST_TRACKER_TTL_MS) {
+      activeAssignmentBroadcasts.delete(id);
+    }
+  }
+}
+async function broadcastAssignableTicket(config, opts = {}) {
+  try {
+    pruneExpiredBroadcastTrackers();
+    const {
+      existingAssignmentId = null,
+      assignmentType = 'Service',
+      taskCategory = 'Maintenance',
+      scheduledDate = new Date().toISOString().split('T')[0],
+      priority = 'High',
+      site = null,
+      allWorkers = null,
+      title = 'Actionable Ticket',
+      summary = '',
+      requesterLabel = 'Titan OS',
+      clientPhone = null,
+      clientName = null,
+      photoUrl = null,
+      excludePhone = null
+    } = opts;
+
+    const workersList = Array.isArray(allWorkers) && allWorkers.length > 0
+      ? allWorkers
+      : await getCachedWorkers();
+
+    let assignmentId = existingAssignmentId;
+    const siteName = site ? getSiteDisplayName(site) : 'Unbound / General';
+
+    if (!assignmentId) {
+      const payload = {
+        'Assignment Type': assignmentType,
+        'Task Category': taskCategory,
+        'Date': scheduledDate,
+        'Status': 'Open',
+        'Priority': priority,
+        'Notes': ('[' + String(assignmentType).toUpperCase() + ' BROADCAST] ' + title + ' | From: ' + requesterLabel + (summary ? ('\n' + summary) : '') + (photoUrl ? ('\nPhoto: ' + photoUrl) : ''))
+      };
+      if (site?.id) payload['Sites'] = [site.id];
+      const created = await airtableWriteWithAutoDrop('Daily Assignments', payload);
+      assignmentId = created?.record?.id || ('tmp_' + Date.now());
+    }
+
+    const isSales = String(assignmentType).toLowerCase() === 'sales' || String(taskCategory).toLowerCase() === 'sales';
+    const botDigits = String(config?.meta?.botPhoneNumber || '12892217329').replace(/\D/g, '');
+    const cleanExclude = excludePhone ? String(excludePhone).replace(/\D/g, '') : '';
+
+    const targets = [];
+    const notifiedNames = [];
+
+    for (const w of workersList) {
+      if (!w?.fields || w.fields['Active'] === false) continue;
+      const rawRoles = w.fields['Role'];
+      const roles = Array.isArray(rawRoles)
+        ? rawRoles.map(r => String(r || '').trim().toLowerCase())
+        : String(rawRoles || '').split(',').map(r => r.trim().toLowerCase());
+
+      const matchesPill = isSales
+        ? roles.some(r => r.includes('sales') || r.includes('executive'))
+        : roles.some(r => r.includes('supervisor') || r.includes('inoc') || r.includes('executive'));
+      if (!matchesPill) continue;
+
+      let digits = String(w.fields['WhatsApp Number'] || w.fields['Phone E164'] || w.fields['Phone'] || w.fields['Mobile'] || '').replace(/\D/g, '');
+      if (digits.length === 10) digits = '1' + digits;
+      if (!digits || digits === botDigits || (cleanExclude && digits === cleanExclude)) continue;
+      if (!targets.includes(digits)) {
+        targets.push(digits);
+        notifiedNames.push(w.fields['Full Name'] || ('+' + digits));
+      }
+    }
+
+    if (targets.length === 0 && config?.meta?.targetVerifiedPhone && config.meta.targetVerifiedPhone !== cleanExclude) {
+      targets.push(config.meta.targetVerifiedPhone);
+      notifiedNames.push('Executive HQ');
+    }
+
+    activeAssignmentBroadcasts.set(assignmentId, {
+      assignmentId,
+      assignmentType,
+      taskCategory,
+      siteName,
+      title,
+      summary,
+      requesterLabel,
+      clientPhone,
+      clientName,
+      targetPhones: targets,
+      claimedByName: null,
+      claimedByPhone: null,
+      createdAtMs: Date.now()
+    });
+
+    const headerEmoji = isSales ? '💼' : '🛠️';
+    const pillLabel = isSales ? 'SALES LEAD' : 'SUPERVISOR TICKET';
+    const card =
+      headerEmoji + ' *TITAN OS | ' + pillLabel + '*\n' +
+      '━━━━━━━━━━━━━━━━━━━━\n' +
+      (site ? ('🏟️ *Court:* ' + siteName + '\n') : '') +
+      ('📌 *Title:* ' + title + '\n') +
+      ('👤 *From:* ' + requesterLabel + '\n') +
+      (summary ? ('📝 *Details:* ' + String(summary).slice(0, 420) + '\n') : '') +
+      (photoUrl ? ('📸 *Photo:* ' + photoUrl + '\n') : '') +
+      '━━━━━━━━━━━━━━━━━━━━\n' +
+      'Tap below to claim ownership:';
+
+    const buttons = [
+      { id: ('CLAIM_ASSIGN_' + assignmentId), title: isSales ? 'Claim Lead' : 'Claim Ticket' },
+      { id: ('DONE_ASSIGN_' + assignmentId), title: 'Mark Complete' }
+    ];
+    if (clientPhone) {
+      buttons.push({ id: ('REPLY_CLIENT_' + clientPhone), title: 'Reply to Client' });
+    }
+
+    for (const phone of targets) {
+      if (clientPhone) {
+        clientReplySessions.set(phone, {
+          active: false,
+          targetPhone: clientPhone,
+          clientName: clientName || ('+' + clientPhone),
+          siteName,
+          timestamp: Date.now()
+        });
+      }
+      await whatsapp.sendWhatsAppButtons(config, phone, card, buttons).catch(err => {
+        console.warn('[Broadcast Ticket Send Warning] ' + phone + ':', err.message);
+      });
+    }
+
+    return { assignmentId, notifiedNames, targetPhones: targets };
+  } catch (err) {
+    console.error('[broadcastAssignableTicket Error]:', err.message);
+    return { assignmentId: null, notifiedNames: [], targetPhones: [] };
+  }
+}
+
+async function handleBroadcastAssignmentAction(buttonId, worker, callerIdentity, speakerPhone, dispatchTarget, allSites = [], allWorkers = []) {
+  try {
+    const isDone = buttonId.startsWith('DONE_ASSIGN_');
+    const assignmentId = buttonId.replace(/^(?:CLAIM_ASSIGN_|DONE_ASSIGN_)/, '').trim();
+    const tracker = activeAssignmentBroadcasts.get(assignmentId) || null;
+    const nowIso = new Date().toISOString();
+
+    if (!isDone && tracker?.claimedByPhone && tracker.claimedByPhone !== speakerPhone) {
+      return await whatsapp.sendWhatsAppMessage(
+        CONFIG,
+        dispatchTarget,
+        ('🔒 *Already Claimed*\n*' + tracker.claimedByName + '* already claimed "' + tracker.title + '" (' + tracker.siteName + ').')
+      );
+    }
+
+    if (assignmentId && !assignmentId.startsWith('tmp_')) {
+      const patch = { 'Status': isDone ? 'Complete' : 'In Progress' };
+      if (worker?.id) patch['Worker'] = [worker.id];
+      if (isDone) patch['End Time'] = nowIso;
+      else patch['Start Time'] = nowIso;
+      await airtableWriteWithAutoDrop('Daily Assignments', patch, assignmentId);
+      getCachedOpenAssignments(true).catch(() => {});
+    }
+
+    const label = tracker ? ('*' + tracker.title + '* (' + tracker.siteName + ')') : ('ticket `' + assignmentId + '`');
+
+    if (tracker) {
+      if (isDone) {
+        activeAssignmentBroadcasts.delete(assignmentId);
+      } else {
+        tracker.claimedByName = callerIdentity.name;
+        tracker.claimedByPhone = speakerPhone;
+      }
+    }
+
+    await whatsapp.sendWhatsAppMessage(
+      CONFIG,
+      dispatchTarget,
+      isDone
+        ? ('✅ *Ticket Completed*\n' + callerIdentity.name + ' marked ' + label + ' as Complete.')
+        : ('✅ *Ownership Claimed*\n' + callerIdentity.name + ' is now assigned to ' + label + '.')
+    );
+
+    if (tracker && Array.isArray(tracker.targetPhones)) {
+      const peerMsg = isDone
+        ? ('✅ *Completed by ' + callerIdentity.name + ':* ' + label)
+        : ('🔒 *Claimed by ' + callerIdentity.name + ':* ' + label + '\n_Stand down — ' + callerIdentity.name + ' owns this ticket._');
+      for (const peerPhone of tracker.targetPhones) {
+        if (peerPhone === speakerPhone || peerPhone === dispatchTarget) continue;
+        await whatsapp.sendWhatsAppMessage(CONFIG, peerPhone, peerMsg).catch(() => {});
+      }
+    }
+  } catch (err) {
+    console.error('[handleBroadcastAssignmentAction Error]:', err.message);
+    await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('⚠️ Failed to update ticket status: ' + err.message));
+  }
+}
+
+
 function applyConversationalCcDirectives(textInput, session, allContacts = []) {
   if (!session || !textInput) return session;
   const raw = String(textInput).trim();
@@ -3853,7 +4321,6 @@ async function handleExternalSubscriberReply(message, speakerPhone, dispatchTarg
     console.error('[External Subscriber Handler Error]:', err.message);
   }
 }
-
 // ====================================================================
 // 3D. SCHEDULED ROLE-PILL DIGESTS (FRIDAY EXECUTIVE + BOOKKEEPING WEEKLY & EOM)
 // ====================================================================
@@ -4614,7 +5081,6 @@ async function handleMetaTemplateDiagnosticOrTest(config, rawCommand, activeSite
     return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, ('⚠️ Template test error: ' + (err.message)));
   }
 }
-
 async function handleAmbientMentionRouting(config, rawText, callerIdentity, speakerPhone, dispatchTarget, allWorkers, allSites, lookupMaps) {
   try {
     const s = String(rawText || '').trim();
@@ -5523,7 +5989,6 @@ async function handleSupplierPipelineIntent({
     return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('⚠️ Error logging supplier steel update: ' + (err.message)));
   }
 }
-
 CONFIG.routeSupplierMediaIfApplicable = async ({
   currentBatch,
   coldGroundTruth,
@@ -6309,7 +6774,6 @@ app.post('/webhook', async (req, res) => {
       } catch (e) {
         console.error('[Meta API] Reaction Error:', e.message);
       }
-
       const userLat = message.location?.latitude;
       const userLon = message.location?.longitude;
 
@@ -6794,7 +7258,197 @@ app.post('/webhook', async (req, res) => {
         }
 
         if (pendingCourtSelections.has(speakerPhone)) {
-          // ------------------------------------------------------------------
+          const pendingSel = pendingCourtSelections.get(speakerPhone);
+          if (Date.now() - pendingSel.timestamp <= MULTI_COURT_SELECT_TTL_MS && whatsapp.resolveCourtSelection) {
+            const chosenSite = whatsapp.resolveCourtSelection(transcript, pendingSel.candidates);
+            if (chosenSite) {
+              pendingCourtSelections.delete(speakerPhone);
+              await completeSiteBindingFlow(chosenSite, worker, callerIdentity, dispatchTarget, speakerPhone);
+              return;
+            }
+          } else {
+            pendingCourtSelections.delete(speakerPhone);
+          }
+        }
+
+        if (
+          transcript &&
+          finance &&
+          typeof finance.handleConversationalRentPayment === 'function' &&
+          /\brent\b/i.test(transcript) &&
+          /\b(paid|pay|sent|send|e-?transfer|etransfer|interac|cash|received|got|voucher|receipt|\$?\s*800)\b/i.test(transcript)
+        ) {
+          return await finance.handleConversationalRentPayment(
+            CONFIG,
+            transcript,
+            dispatchTarget,
+            dM,
+            (cfg, target, body, btns) => whatsapp.sendWhatsAppButtons(cfg || CONFIG, target, body, btns),
+            callerIdentity,
+            airtableWriteWithAutoDrop
+          );
+        }
+
+        const spokenEarlyPayoutReq = extractEarlyCourtPayoutRequest(transcript);
+        if (spokenEarlyPayoutReq && !hasFinanceAccess) {
+          return await handleEarlyCourtPayoutRequest(
+            CONFIG,
+            worker,
+            callerIdentity,
+            spokenEarlyPayoutReq,
+            allSites,
+            lookupMaps,
+            dispatchTarget,
+            dM,
+            dB
+          );
+        }
+
+        const spokenNlpHours = spokenTriage.reported_hours ?? spokenTriage.structured_payload?.reported_hours ?? extractDeterministicWeeklyHours(transcript);
+        if ((spokenTriage.intent === 'WEEKLY_HOURS_LOG' || extractDeterministicWeeklyHours(transcript) !== null) && spokenNlpHours) {
+          return await handleWeeklyHoursSubmission(CONFIG, worker, callerIdentity, spokenNlpHours, transcript, dispatchTarget, dM, dB);
+        }
+
+        if (spokenTriage.intent === 'RETURNABLES_QUERY' || spokenTriage.structured_payload?.returnables_lookup === true) {
+          const freshSites = await getCachedSites(true);
+          return await dM(dispatchTarget, whatsapp.buildReturnablesTrackerCard(freshSites));
+        }
+
+        if (
+          spokenTriage.intent === 'RETURNABLES_PICKUP' ||
+          (/\b(pick(?:ed|ing)?\s+up|retriev(?:ed|ing)|grab(?:bed|bing)?|taking\s+back|clearing)\b/i.test(transcriptLower) &&
+           /\b(a[-\s]?frames?|crates?)\b/i.test(transcriptLower))
+        ) {
+          return await handleReturnablesPickupFlow(spokenTriage, transcript, allSites, activeBoundSite, lookupMaps, callerIdentity, dispatchTarget, dM);
+        }
+
+        if (detectFieldSubstrateOrBlockerReport(transcript)) {
+          return await handleFieldBlockerOrProgressReport(
+            CONFIG,
+            spokenTriage,
+            transcript,
+            allSites,
+            activeBoundSite,
+            lookupMaps,
+            callerIdentity,
+            worker,
+            speakerPhone,
+            dispatchTarget,
+            allWorkers
+          );
+        }
+
+        if (spokenTriage.intent === 'CREATE_MAINTENANCE_TICKET') {
+          return await handleMaintenanceTicketCreation(CONFIG, spokenTriage, transcript, allSites, activeBoundSite, lookupMaps, callerIdentity, worker, speakerPhone, dispatchTarget, dM);
+        }
+
+        if (spokenTriage.intent === 'SUPPLIER_STEEL_DISPATCH' || spokenTriage.intent === 'SUPPLIER_CRATE_READY') {
+          return await handleSupplierPipelineIntent({
+            intent: spokenTriage.intent,
+            triage: spokenTriage,
+            rawText: transcript,
+            mediaUrls: [],
+            crateAudit: null,
+            allSites,
+            allWorkers,
+            allContacts,
+            boundSite: activeBoundSite,
+            lookupMaps,
+            callerIdentity,
+            speakerPhone,
+            dispatchTarget
+          });
+        }
+
+        if (spokenTriage.intent === 'LOGISTICS_DISPATCH') {
+          return await dispatchLogisticsSwarmBroadcast({
+            triage: spokenTriage,
+            rawText: transcript,
+            allSites,
+            boundSite: activeBoundSite,
+            lookupMaps,
+            allWorkers,
+            callerIdentity,
+            speakerPhone,
+            dispatchTarget,
+            displayBotPhone,
+            dM
+          });
+        }
+
+        if (spokenTriage.intent === 'LEDGER_QUERY') {
+          return await executeLedgerQuery(CONFIG, transcript, dispatchTarget);
+        }
+
+        if (spokenTriage.intent === 'COURT_SPECS_QUERY') {
+          return await handleCourtSpecsQuery(CONFIG, transcript, spokenTriage.referenced_site_name, activeBoundSite, dispatchTarget);
+        }
+
+        if (spokenTriage.intent === 'CREATE_ESTIMATE' && finance?.handleEstimateCreation) {
+          if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
+          return await finance.handleEstimateCreation(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM, dB);
+        }
+
+        if (spokenTriage.intent === 'CONVERT_ESTIMATE' && finance?.handleInvoiceApproval) {
+          if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
+          return await finance.handleInvoiceApproval(CONFIG, spokenTriage, dispatchTarget, dM, dB);
+        }
+
+        if (spokenTriage.intent === 'CREATE_INVOICE' && finance?.handleInvoiceCreation) {
+          if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
+          return await finance.handleInvoiceCreation(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM, dB);
+        }
+
+        if (spokenTriage.intent === 'CHANGE_ORDER' && finance?.handleConversationalChangeOrder) {
+          if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
+          return await finance.handleConversationalChangeOrder(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM, dB, callerIdentity);
+        }
+
+        if (spokenTriage.intent === 'AR_LOOKUP') {
+          if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial ledger queries are restricted to Executive Leadership, Finance, or Sales roles.');
+          if (finance?.handleARLookup) return await finance.handleARLookup(CONFIG, dispatchTarget, dM, callerIdentity, transcript);
+        }
+
+        if (spokenTriage.intent === 'ORACLE_QUERY' && oracle?.handleOracleQuery) {
+          return await oracle.handleOracleQuery(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM);
+        }
+
+        if (spokenTriage.intent === 'INVENTORY_QUERY' && inventory?.handleSpokenInventorySnapshot) {
+          if (!hasInventoryAccess && !hasBookkeepingAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Inventory queries require Fabrication, Central Warehouse and Inventory, Bookkeeping, or Executive roles.');
+          if (metrics && metrics.incrementMetric) metrics.incrementMetric('inventory_queries');
+          return await inventory.handleSpokenInventorySnapshot(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
+        }
+
+        if (spokenTriage.intent === 'INVENTORY_UPDATE' && inventory?.handleSpokenInventoryUpdate) {
+          if (!hasInventoryAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Inventory mutations require Fabrication or Central Warehouse and Inventory roles.');
+          callerIdentity.activeSite = activeBoundSite;
+          return await inventory.handleSpokenInventoryUpdate(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
+        }
+
+        if (spokenTriage.intent === 'EQUIPMENT_QUERY' && inventory?.handleSpokenEquipmentQuery) {
+          if (!hasInventoryAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Equipment queries require Logistics, Warehouse, iNOC, or Executive roles.');
+          return await inventory.handleSpokenEquipmentQuery(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
+        }
+
+        if (spokenTriage.intent === 'EQUIPMENT_UPDATE' && inventory?.handleSpokenEquipmentUpdate) {
+          if (!hasInventoryAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Equipment mutations require Logistics, Warehouse, iNOC, or Executive roles.');
+          return await inventory.handleSpokenEquipmentUpdate(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
+        }
+
+        if (spokenTriage.intent === 'READINESS_QUERY') {
+          const targetSiteName = spokenTriage.qbo_customer_name || spokenTriage.referenced_site_name || (activeBoundSite ? getSiteDisplayName(activeBoundSite) : null);
+          if (!targetSiteName) return await dM(dispatchTarget, '⚠️ Please specify a court name.');
+          return await evaluateVirtualSiteReadiness(CONFIG, targetSiteName, dispatchTarget);
+        }
+
+        if (transcript) {
+          await dM(dispatchTarget, ('🎙️ *Heard:* "' + transcript.slice(0, 220) + '"\n_Logged. Drop a 📍 Pin or specify a court/action if you want me to update a ledger._'));
+        }
+      }
+      return;
+    }
+
+    // ------------------------------------------------------------------
     // ROUTE E: TEXT COMMANDS & NATURAL LANGUAGE TRIAGE
     // ------------------------------------------------------------------
     const payloadText = message.text?.body || message.interactive?.button_reply?.title || '';
@@ -6963,7 +7617,6 @@ app.post('/webhook', async (req, res) => {
           return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('⚠️ Failed to rebuild cache: ' + (e.message)));
         }
       }
-
       if (
         /^\/(?:report|reports|field|fab|fabrication|inoc|bookkeeping|month-end)\b/i.test(lTxt) ||
         /\b(field\s+report|fab(?:rication)?\s+report|backlog\s+report|executive\s+report|v1\s+report|inoc\s+(?:report|brief|status)|bookkeep(?:ing)?\s+(?:digest|summary|report)|month[-\s]*end\s+inventory)\b/i.test(lTxt)
@@ -6971,7 +7624,7 @@ app.post('/webhook', async (req, res) => {
         return await handleRoleScopedReportRequest(CONFIG, txt, callerIdentity, isMasterAdmin, dispatchTarget);
       }
 
-      if (/^(?:\/(?:checkin|bind)\b|(?:check\s*(?:me\s*)?in(?:to|\s+to)|bind\s+to)\s+\S+)/i.test(txt)) {
+      if (/^(?:\/(?:checkin|bind|link)\b|(?:check\s*(?:me\s*)?in(?:to|\s+to)|bind\s+to)\s+\S+)/i.test(txt)) {
         return await handleRemoteSiteCheckIn(txt, allSites, lookupMaps, worker, callerIdentity, dispatchTarget, speakerPhone, canRemoteBind);
       }
 
@@ -7388,7 +8041,6 @@ app.post('/webhook', async (req, res) => {
           if (!hasInventoryAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Equipment queries require Logistics, Warehouse, iNOC, or Executive roles.');
           return await inventory.handleSpokenEquipmentQuery(CONFIG, txt, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
         }
-
         if (triage.intent === 'EQUIPMENT_UPDATE' && inventory?.handleSpokenEquipmentUpdate) {
           if (!hasInventoryAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Equipment mutations require Logistics, Warehouse, iNOC, or Executive roles.');
           return await inventory.handleSpokenEquipmentUpdate(CONFIG, txt, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
@@ -7522,6 +8174,7 @@ app.post('/webhook', async (req, res) => {
             const englishTxt = await translateTextToEnglish(txt);
             const payload = { 'Last Note': ('[TEXT UPDATE] ' + (callerIdentity.name) + ': "' + (englishTxt) + '"'), 'Last Intent': 'DYNAMIC_SITE_UPDATE' };
             for (const [key, value] of Object.entries(normalized)) {
+              if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) continue;
               if (!protectedColumns.includes(key) && !/^(Summary|Headline|Title)\s*\(/i.test(key)) {
                 payload[key] = value;
               }
