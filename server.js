@@ -7114,7 +7114,31 @@ app.post('/webhook', async (req, res) => {
     } catch (e) {}
   }
 });
-console.log('[Email Ingress] Processing webhook email from ' + (fromAddr || 'Unknown') + ': "' + (subjectLine).slice(0, 80) + '"');
+async function processInboundEmailWebhook(req, res) {
+  res.sendStatus(200);
+
+  try {
+    const b = req.body || {};
+    const fromAddr = b.from || b.sender || b.From || b.email || b.Email || '';
+    const replyToAddr = b.replyTo || b.reply_to || b['Reply-To'] || '';
+    const subjectLine = b.subject || b.Subject || b.title || 'Inbound Commercial Inquiry';
+
+    let rawText = '';
+    if (b.text || b.body_plain || b.content || b.message) {
+      rawText = b.text || b.body_plain || b.content || b.message;
+    } else if (!b.html) {
+      rawText = JSON.stringify(b);
+    }
+
+    const cleanText = typeof rawText === 'string' ? rawText.replace(/<[^>]*>?/gm, '').trim() : JSON.stringify(rawText);
+    const htmlBody = typeof b.html === 'string' ? b.html.trim() : '';
+
+    if ((cleanText.length < 5 || cleanText === '{}') && htmlBody.length < 5) {
+      console.warn('[Email Ingress] Ignored malformed empty payload.');
+      return;
+    }
+
+    console.log('[Email Ingress] Processing webhook email from ' + (fromAddr || 'Unknown') + ': "' + (subjectLine).slice(0, 80) + '"');
 
     const wrappedWebhookEmailConfig = {
       ...CONFIG,
