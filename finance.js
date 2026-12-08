@@ -1,9 +1,9 @@
 /**
- * TITAN OS V6.4.0 — HEADLESS FINANCE, LIVE WORKER HST REFRESH, PAYROLL-PILL RBAC,
+ * TITAN OS V6.4.2 — HEADLESS FINANCE, LIVE WORKER HST REFRESH, PAYROLL-PILL RBAC,
  * ZERO-UI RENT LEDGER ($800 E-TRANSFER / CASH -> QBO SALESRECEIPT + NATIVE PDF RENT VOUCHER),
  * RETROACTIVE QBO BILL HST AMENDER, OUT-OF-POCKET HST RECEIPT PASS-THROUGH VS. COMPANY CARD,
  * LIVE QBO-BACKED BOOKKEEPING DIGEST, QBO INVENTORY SYNC & NATIVE PDF TAX VOUCHERS
- * Module: finance.js
+ * Module: finance.js (CHUNK 1 OF 3)
  * Purpose: Intuit OAuth2 & Supabase Vault Sync (28s AbortController Guard for 45s QBO Limit),
  *          Live Airtable Workers Refresh on Payout Staging & Approval (Zero Stale HST Misses),
  *          Zero-UI Conversational Rent Collection ($800 Default, E-Transfer Triage & Cash Direct Post,
@@ -40,6 +40,51 @@ const pendingPayoutBatches = new Map();
 const pendingReceiptsById = new Map(); // receiptId -> staged receipt object
 const pendingRentClaimsById = new Map(); // claimId -> staged rent payment object
 const settledWeeklyEvents = []; // rolling in-memory ledger merged with live QBO queries for Bookkeeping digest
+
+function sanitizeQboInvoicePayload(rawPayload = {}, opts = {}) {
+  try {
+    const payload = JSON.parse(JSON.stringify(rawPayload && typeof rawPayload === 'object' ? rawPayload : {}));
+    const allowRentDoc = opts.isRentInvoice === true;
+    const staleRentOrTenantRegex = /\bRNT-[A-Z0-9]+-[A-Z0-9]+\b|\bMORR\b/gi;
+
+    if (typeof payload.DocNumber === 'string') {
+      const trimmedDoc = payload.DocNumber.trim();
+      if (!trimmedDoc || (!allowRentDoc && (/^RNT[-_]/i.test(trimmedDoc) || staleRentOrTenantRegex.test(trimmedDoc)))) {
+        delete payload.DocNumber;
+      }
+    }
+
+    if (!allowRentDoc) {
+      if (typeof payload.PrivateNote === 'string') {
+        payload.PrivateNote = payload.PrivateNote.replace(staleRentOrTenantRegex, '').replace(/\s{2,}/g, ' ').trim();
+        if (!payload.PrivateNote) delete payload.PrivateNote;
+      }
+      if (payload.CustomerMemo && typeof payload.CustomerMemo.value === 'string') {
+        payload.CustomerMemo.value = payload.CustomerMemo.value.replace(staleRentOrTenantRegex, '').replace(/\s{2,}/g, ' ').trim();
+        if (!payload.CustomerMemo.value) delete payload.CustomerMemo;
+      }
+      if (Array.isArray(payload.Line)) {
+        payload.Line = payload.Line.map(line => {
+          if (!line || typeof line !== 'object') return line;
+          const nextLine = { ...line };
+          if (typeof nextLine.Description === 'string') {
+            nextLine.Description = nextLine.Description
+              .replace(staleRentOrTenantRegex, '')
+              .replace(/\(\s*\)|\[\s*\]/g, '')
+              .replace(/\s{2,}/g, ' ')
+              .trim();
+          }
+          return nextLine;
+        });
+      }
+    }
+
+    return payload;
+  } catch (err) {
+    console.warn('[Finance Invoice Sanitizer Warning]:', err.message);
+    return rawPayload;
+  }
+}
 
 // ====================================================================
 // 0. SHARED UTILITIES, LIVE WORKER HYDRATION, HST HELPERS & RBAC PILLS
@@ -527,7 +572,7 @@ function buildSubcontractorVoucherPdfBuffer({
   } else {
     hLine(328, 552, summaryTopY - 50, 0.6, 0.72, 0.84, 0.76);
     txt(330, summaryTopY - 70, 'F2', 11, 0.06, 0.38, 0.18, 'TOTAL APPROVED:');
-    txt(448, summaryTopY - 70, 'F2', 11.5, 0.06, 0.38, formattedTotal);
+    txt(448, summaryTopY - 70, 'F2', 11.5, 0.06, 0.38, 0.18, formattedTotal);
   }
 
   const noteBoxY = 124;
@@ -3564,6 +3609,7 @@ async function dispatchBookkeepingWeeklyDigest(config, sendWhatsAppMessage, over
     return { ok: false, error: err.message };
   }
 }
+
 // ====================================================================
 // 4. SUBCONTRACTOR CHANGE-ORDER ENGINE
 // ====================================================================
@@ -3704,7 +3750,6 @@ JSON SCHEMA:
     await sendWhatsAppMessage(dispatchTarget, `⚠️ Failed to compute change-order scope: ${err.message}`);
   }
 }
-
 // ====================================================================
 // 5. CUSTOMER PROVISIONING & DATA HYDRATION
 // ====================================================================
@@ -4074,7 +4119,8 @@ async function handleInvoiceCreation(config, nlp, dispatchTarget, oracleFileURIs
     }
   }
 
-  const createRes = await qboApiRequest(config, '/invoice', 'POST', invoicePayload);
+  const cleanInvoicePayload = sanitizeQboInvoicePayload(invoicePayload, { isRentInvoice: false });
+  const createRes = await qboApiRequest(config, '/invoice', 'POST', cleanInvoicePayload);
 
   if (createRes && createRes.Invoice) {
     if (metrics && typeof metrics.incrementMetric === 'function') {
