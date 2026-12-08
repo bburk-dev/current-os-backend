@@ -6,16 +6,18 @@ const RX_END = String.fromCharCode(36);
  * // ====================================================================
  * Module: server.js (CHUNK 1 OF 12)
  * Purpose: Single-Threaded Atomic Boot (WEB_CONCURRENCY=1), Loud Module Boot Diagnostics,
- *          Express Singleton Initialization, Native Meta Webhooks (v21.0) with Async
- *          Delivery Telemetry, /deliveries Ring Buffer & Error 131047 Auto-Replay Hook,
- *          Auto-Discovered Owning WABA Alignment & Native Meta Media-ID Cold Joy Cannon
- *          Engine (court_status_update_v2 4-Slot Schema + Automatic Active Fallback +
- *          Fresh Keyframe Extraction from LAST Video in Batch), Conditional 3-Mode
+ *          Express Singleton Initialization, Native Meta Webhooks (v21.0 / v25.0 MAID) with
+ *          Async Delivery Telemetry, /deliveries Ring Buffer & Error 131047 Auto-Replay Hook,
+ *          Multi-Account Portfolio WABA Audit & Native Meta Media-ID Cold Joy Cannon Engine
+ *          (court_status_update_v2 4-Slot Schema + messaging_account_id + Automatic Active
+ *          Fallback + Fresh Keyframe Extraction from LAST Video in Batch), Conditional 3-Mode
  *          Lighting Engine ('No' | 'Yes' | 'Perimeter Lighting' + Gate 6 BOM Trigger),
- *          100% Text / Voice / Video+Audio Intent Parity (including Spoken Directions &
- *          Passive Zero-Ledger Dark Matter Capture), Thread-Aware Gmail Copilot with
- *          Session Registration & Loud OAuth Diagnostics, Peer-Locked Logistics Swarm,
- *          Phase 1 JFab Supplier Pipeline, and Role-Pill Broadcast & Claim Ownership.
+ *          18h Stale Site-Binding Expiry + /checkout, Multi-Court Voice & Text Site Creation,
+ *          100% Text / Voice / Video+Audio Intent Parity (including Spoken Directions,
+ *          Voice Estimates & Passive Zero-Ledger Dark Matter Capture), Thread-Aware Gmail
+ *          Copilot with Session Registration & Loud OAuth Diagnostics, Peer-Locked Logistics
+ *          Swarm with Anti-False-Trigger Guardrail, Phase 1 JFab Supplier Pipeline, and
+ *          Role-Pill Broadcast & Claim Ownership.
  */
 
 // ====================================================================
@@ -201,21 +203,36 @@ const GATE_CATALOG = {
   }
 };
 
-function getSiteLightingMode(siteRecord) {
-  if (!siteRecord || !siteRecord.fields) return 'none';
-  const raw = siteRecord.fields['Lights'];
-  if (raw === true) return 'standard';
-  if (raw === false) return 'none';
-  const val = String(raw || '').trim().toLowerCase();
-  if (!val || val === 'no' || val === 'n' || val === 'false' || val === '0' || val === 'none') {
-    return 'none';
-  }
+const CANONICAL_LIGHTS_OPTIONS = {
+  YES: 'Yes',
+  NO: 'No',
+  PERIMETER: 'Perimeter Lighting'
+};
+
+function normalizeLightsSelectValue(rawValue) {
+  if (rawValue === undefined || rawValue === null) return null;
+  if (rawValue === true) return CANONICAL_LIGHTS_OPTIONS.YES;
+  if (rawValue === false) return CANONICAL_LIGHTS_OPTIONS.NO;
+
+  const val = String(rawValue).trim().toLowerCase();
+  if (!val) return null;
   if (val.includes('perimeter')) {
-    return 'perimeter';
+    return CANONICAL_LIGHTS_OPTIONS.PERIMETER;
+  }
+  if (val === 'no' || val === 'n' || val === 'false' || val === '0' || val === 'none' || val.includes('no light')) {
+    return CANONICAL_LIGHTS_OPTIONS.NO;
   }
   if (val === 'yes' || val === 'y' || val === 'true' || val === '1' || val.includes('standard') || val.includes('post') || val.includes('light')) {
-    return 'standard';
+    return CANONICAL_LIGHTS_OPTIONS.YES;
   }
+  return null;
+}
+
+function getSiteLightingMode(siteRecord) {
+  if (!siteRecord || !siteRecord.fields) return 'none';
+  const canonical = normalizeLightsSelectValue(siteRecord.fields['Lights']);
+  if (canonical === CANONICAL_LIGHTS_OPTIONS.PERIMETER) return 'perimeter';
+  if (canonical === CANONICAL_LIGHTS_OPTIONS.YES) return 'standard';
   return 'none';
 }
 
@@ -359,6 +376,8 @@ function extractMilestoneTitleFromText(text, siteRecord = null) {
 }
 
 CONFIG.GATE_CATALOG = GATE_CATALOG;
+CONFIG.CANONICAL_LIGHTS_OPTIONS = CANONICAL_LIGHTS_OPTIONS;
+CONFIG.normalizeLightsSelectValue = normalizeLightsSelectValue;
 CONFIG.getSiteLightingMode = getSiteLightingMode;
 CONFIG.siteHasLights = siteHasLights;
 CONFIG.getActiveGateNumbersForSite = getActiveGateNumbersForSite;
@@ -1519,6 +1538,10 @@ function fireAutonomousGateBomTriggers(siteRecord, gateNumbers = []) {
   }
 }
 
+function isComputedAirtableFieldType(fieldType) {
+  return fieldType === 'formula' || fieldType === 'rollup' || fieldType === 'multipleLookupValues' || fieldType === 'count';
+}
+
 function buildForensicLedgerPayloads({
   siteRecord,
   workerRecord,
@@ -1554,8 +1577,8 @@ function buildForensicLedgerPayloads({
 
   if (!isMaintenance) {
     siteFields['Current Gate'] = progress.currentGateLabel;
-    if (sitesColumns.length === 0 || sitesColumns.includes('Completion %')) {
-      const colType = sitesTypes['Completion %'];
+    const colType = sitesTypes['Completion %'];
+    if ((sitesColumns.length === 0 || sitesColumns.includes('Completion %')) && !isComputedAirtableFieldType(colType)) {
       siteFields['Completion %'] = colType === 'number' ? progress.percentInt : Number(progress.ratio.toFixed(2));
     }
   }
@@ -1669,6 +1692,12 @@ function createForensicAirtableWriter(baseWriteFn, batchContext) {
       const gateStr = String(enrichedPayload['Current Gate'] || '');
       const singleGateMatch = gateStr.match(/Gate\s*(\d+)/i);
       const ratioMatch = gateStr.match(/(\d+)\s*\/\s*(\d+)/);
+      const compColType = airtableSchemaCache.sitesFieldTypes['Completion %'];
+      const compIsComputed = isComputedAirtableFieldType(compColType);
+
+      if (compIsComputed && enrichedPayload['Completion %'] !== undefined) {
+        delete enrichedPayload['Completion %'];
+      }
 
       if (!isMaintenance) {
         if (singleGateMatch) {
@@ -1676,11 +1705,10 @@ function createForensicAirtableWriter(baseWriteFn, batchContext) {
           if (targetSite) fireAutonomousGateBomTriggers(targetSite, gNum);
 
           const progress = computeSiteGateProgress(targetSite, gNum);
-          const colType = airtableSchemaCache.sitesFieldTypes['Completion %'];
 
           enrichedPayload['Current Gate'] = progress.currentGateLabel;
-          if (enrichedPayload['Completion %'] === undefined) {
-            enrichedPayload['Completion %'] = colType === 'number'
+          if (!compIsComputed && enrichedPayload['Completion %'] === undefined) {
+            enrichedPayload['Completion %'] = compColType === 'number'
               ? progress.percentInt
               : Number(progress.ratio.toFixed(2));
           }
@@ -1697,7 +1725,6 @@ function createForensicAirtableWriter(baseWriteFn, batchContext) {
           const verifiedCount = parseInt(ratioMatch[1], 10);
           const totalCount = parseInt(ratioMatch[2], 10) || 9;
           const ratio = Math.min(1, Math.max(0, verifiedCount / totalCount));
-          const colType = airtableSchemaCache.sitesFieldTypes['Completion %'];
 
           if (targetSite) {
             const lowerG = gateStr.toLowerCase();
@@ -1708,12 +1735,14 @@ function createForensicAirtableWriter(baseWriteFn, batchContext) {
           }
 
           enrichedPayload['Current Gate'] = replaceGateNumbersWithNames(gateStr, 'en', targetSite);
-          if (enrichedPayload['Completion %'] === undefined) {
-            enrichedPayload['Completion %'] = colType === 'number'
-              ? Math.round(ratio * 100)
-              : Number(ratio.toFixed(2));
-          } else if (colType === 'number' && enrichedPayload['Completion %'] <= 1 && ratio > 0) {
-            enrichedPayload['Completion %'] = Math.round(enrichedPayload['Completion %'] * 100);
+          if (!compIsComputed) {
+            if (enrichedPayload['Completion %'] === undefined) {
+              enrichedPayload['Completion %'] = compColType === 'number'
+                ? Math.round(ratio * 100)
+                : Number(ratio.toFixed(2));
+            } else if (compColType === 'number' && enrichedPayload['Completion %'] <= 1 && ratio > 0) {
+              enrichedPayload['Completion %'] = Math.round(enrichedPayload['Completion %'] * 100);
+            }
           }
         } else if (gateStr) {
           if (targetSite) {
@@ -1969,14 +1998,42 @@ async function replayPendingUnboundMediaBatch(speakerPhone, boundSite, dispatchT
   }
 }
 
+const STALE_SITE_BINDING_TTL_MS = 18 * 60 * 60 * 1000;
+const workerSessionBoundAtMs = new Map();
+const manuallyUnboundPhones = new Set();
+
 function hydrateUserSiteMap(phone, siteId) {
   if (!phone || !siteId || !whatsapp.userActiveSiteMap) return;
   const cleanDigits = String(phone).replace(/\D/g, '');
   if (!cleanDigits) return;
+  manuallyUnboundPhones.delete(cleanDigits);
+  workerSessionBoundAtMs.set(cleanDigits, Date.now());
   whatsapp.userActiveSiteMap.set(cleanDigits, siteId);
-  if (cleanDigits.length === 10) whatsapp.userActiveSiteMap.set('1' + cleanDigits, siteId);
-  else if (cleanDigits.length === 11 && cleanDigits.startsWith('1')) whatsapp.userActiveSiteMap.set(cleanDigits.slice(1), siteId);
+  if (cleanDigits.length === 10) {
+    manuallyUnboundPhones.delete('1' + cleanDigits);
+    workerSessionBoundAtMs.set('1' + cleanDigits, Date.now());
+    whatsapp.userActiveSiteMap.set('1' + cleanDigits, siteId);
+  } else if (cleanDigits.length === 11 && cleanDigits.startsWith('1')) {
+    manuallyUnboundPhones.delete(cleanDigits.slice(1));
+    workerSessionBoundAtMs.set(cleanDigits.slice(1), Date.now());
+    whatsapp.userActiveSiteMap.set(cleanDigits.slice(1), siteId);
+  }
 }
+
+function clearUserSiteBinding(phone) {
+  const cleanDigits = String(phone || '').replace(/\D/g, '');
+  if (!cleanDigits) return;
+  const variants = [cleanDigits];
+  if (cleanDigits.length === 10) variants.push('1' + cleanDigits);
+  else if (cleanDigits.length === 11 && cleanDigits.startsWith('1')) variants.push(cleanDigits.slice(1));
+  for (const v of variants) {
+    manuallyUnboundPhones.add(v);
+    workerSessionBoundAtMs.delete(v);
+    if (whatsapp.userActiveSiteMap) whatsapp.userActiveSiteMap.delete(v);
+  }
+}
+
+CONFIG.clearUserSiteBinding = clearUserSiteBinding;
 
 async function completeSiteBindingFlow(selectedSite, worker, callerIdentity, dispatchTarget, speakerPhone) {
   const userLat = whatsapp.lastDroppedCoordinates?.get(speakerPhone)?.lat;
@@ -2105,17 +2162,45 @@ async function handleRemoteSiteCheckIn(rawSiteQuery, allSites, lookupMaps, worke
 }
 
 async function recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget) {
+  const cleanSpeaker = String(speakerPhone || dispatchTarget || '').replace(/\D/g, '');
+  if (cleanSpeaker && manuallyUnboundPhones.has(cleanSpeaker)) {
+    return null;
+  }
+
+  const isSiteReportFresh = (siteId) => {
+    if (!siteId) return false;
+    const sessionTs = workerSessionBoundAtMs.get(cleanSpeaker) || 0;
+    if (sessionTs && (Date.now() - sessionTs <= STALE_SITE_BINDING_TTL_MS)) {
+      return true;
+    }
+    const matched = Array.isArray(allSites) ? allSites.find(s => s.id === siteId) : null;
+    if (!matched || isExecutiveOrOperationalSite(matched)) return false;
+    const lastReportIso = matched.fields?.['Last Report Time'];
+    if (!lastReportIso) return false;
+    const ageMs = Date.now() - new Date(lastReportIso).getTime();
+    return Number.isFinite(ageMs) && ageMs >= 0 && ageMs <= STALE_SITE_BINDING_TTL_MS;
+  };
+
   let boundId = whatsapp.getUserBoundSiteId
     ? (whatsapp.getUserBoundSiteId(dispatchTarget) || whatsapp.getUserBoundSiteId(speakerPhone))
     : null;
 
+  if (boundId && !isSiteReportFresh(boundId)) {
+    console.log('[Session Recovery] Expired stale RAM binding ' + boundId + ' (>18h old) for ' + (callerIdentity?.name || speakerPhone));
+    clearUserSiteBinding(cleanSpeaker);
+    manuallyUnboundPhones.delete(cleanSpeaker);
+    boundId = null;
+  }
+
   if (!boundId && whatsapp && typeof whatsapp.recoverDurableWorkerBinding === 'function') {
     try {
       const durableId = await whatsapp.recoverDurableWorkerBinding(CONFIG, speakerPhone || dispatchTarget);
-      if (durableId) {
+      if (durableId && isSiteReportFresh(durableId)) {
         boundId = durableId;
         hydrateUserSiteMap(speakerPhone, boundId);
-        console.log('[Session Recovery] Restored durable Supabase binding for ' + (callerIdentity?.name || speakerPhone) + ' -> ' + (boundId));
+        console.log('[Session Recovery] Restored fresh Supabase binding for ' + (callerIdentity?.name || speakerPhone) + ' -> ' + (boundId));
+      } else if (durableId) {
+        console.log('[Session Recovery] Ignored stale Supabase binding ' + durableId + ' (>18h old) for ' + (callerIdentity?.name || speakerPhone));
       }
     } catch (err) {
       console.warn('[Session Recovery] Durable Supabase binding lookup failed:', err.message);
@@ -2125,7 +2210,7 @@ async function recoverPersistedSiteForWorker(allSites, worker, callerIdentity, s
   if (!boundId && worker?.fields?.['Current Site Bound']) {
     const persisted = worker.fields['Current Site Bound'];
     const persistedId = Array.isArray(persisted) ? persisted[0] : persisted;
-    if (persistedId && typeof persistedId === 'string') {
+    if (persistedId && typeof persistedId === 'string' && isSiteReportFresh(persistedId)) {
       boundId = persistedId;
       hydrateUserSiteMap(speakerPhone, boundId);
     }
@@ -2134,7 +2219,11 @@ async function recoverPersistedSiteForWorker(allSites, worker, callerIdentity, s
   if (!boundId && Array.isArray(allSites) && callerIdentity?.name) {
     const escapedName = String(callerIdentity.name).replace(new RegExp('[.*+?^\\x24{}()|[\\]\\\\]', 'g'), (m) => '\\' + m);
     const checkInRegex = new RegExp('\\[SITE BOUND\\]\\s*' + (escapedName) + '\\s+checked in', 'i');
-    const matchingSites = allSites.filter(s => !isExecutiveOrOperationalSite(s) && checkInRegex.test(String(s.fields?.['Last Note'] || '')));
+    const matchingSites = allSites.filter(s =>
+      !isExecutiveOrOperationalSite(s) &&
+      checkInRegex.test(String(s.fields?.['Last Note'] || '')) &&
+      isSiteReportFresh(s.id)
+    );
 
     if (matchingSites.length > 0) {
       matchingSites.sort((a, b) => {
@@ -2144,7 +2233,7 @@ async function recoverPersistedSiteForWorker(allSites, worker, callerIdentity, s
       });
       boundId = matchingSites[0].id;
       hydrateUserSiteMap(speakerPhone, boundId);
-      console.log('[Session Recovery] Restored persisted site check-in for ' + (callerIdentity.name) + ' -> ' + (getSiteDisplayName(matchingSites[0])));
+      console.log('[Session Recovery] Restored fresh site check-in for ' + (callerIdentity.name) + ' -> ' + (getSiteDisplayName(matchingSites[0])));
     }
   }
 
@@ -2231,7 +2320,9 @@ function resolveMultipleSitesForSubscriberAssignment(allSites = [], instructionT
 
   const lowerRaw = cleanedRaw.toLowerCase();
   const matchedById = new Map();
-  const validCustomerSites = allSites.filter(s => !isExecutiveOrOperationalSite(s));
+  const validCustomerSites = allSites.filter(
+    s => !isExecutiveOrOperationalSite(s) && Boolean(String(s.fields?.['Site Name'] || '').trim())
+  );
 
   for (const s of validCustomerSites) {
     const sName = getSiteDisplayName(s);
@@ -2713,7 +2804,9 @@ async function buildV1FieldOperationsReport(config) {
       getCachedOpenAssignments(true)
     ]);
 
-    const customerSites = sites.filter(s => !isExecutiveOrOperationalSite(s));
+    const customerSites = sites.filter(
+      s => !isExecutiveOrOperationalSite(s) && Boolean(String(s.fields?.['Site Name'] || '').trim())
+    );
 
     const activeInstalls = customerSites.filter(s => {
       const f = s.fields || {};
@@ -2801,7 +2894,9 @@ async function buildINocManagerBrief(config) {
         : Promise.resolve([])
     ]);
 
-    const customerSites = sites.filter(s => !isExecutiveOrOperationalSite(s));
+    const customerSites = sites.filter(
+      s => !isExecutiveOrOperationalSite(s) && Boolean(String(s.fields?.['Site Name'] || '').trim())
+    );
     const siteNameById = new Map();
     sites.forEach(s => siteNameById.set(s.id, getSiteDisplayName(s)));
 
@@ -3029,6 +3124,7 @@ function findMatchingSite(allSites, queryText, fallbackBoundSite = null, lookupM
   let bestScore = 0;
 
   for (const site of allSites) {
+    if (!String(site?.fields?.['Site Name'] || '').trim()) continue;
     if (isExecutiveOrOperationalSite(site) && !qClean.includes('factory')) continue;
 
     const enriched = enrichRecordFields(site, lookupMaps);
@@ -3226,7 +3322,7 @@ async function handleCourtSpecsQuery(config, rawQuestion, siteHint, boundSite, d
   const siteName = getSiteDisplayName(targetSite);
   const lightingMode = getSiteLightingMode(targetSite);
   const lightingContextHint = lightingMode === 'perimeter'
-    ? 'Perimeter LED Lighting Kit (dedicated perimeter LED kit — does NOT use standard light posts or 2-LED post fixtures)'
+    ? 'Perimeter Lighting (dedicated perimeter LED kit — does NOT use standard light posts or 2-LED post fixtures)'
     : (lightingMode === 'standard'
         ? 'Standard Court Lights (light posts & post-mounted LED fixtures)'
         : 'No lights in scope (lighting milestone excluded from completion gates)');
@@ -3243,7 +3339,7 @@ async function handleCourtSpecsQuery(config, rawQuestion, siteHint, boundSite, d
     '  - Site Name, Client Name / Partner, & Site location\n' +
     '  - Model Type, Manufacturer, & Foundation Type (note: any BPC Outdoor Super Panoramic court uses galvanized steel)\n' +
     '  - Steel Color, Turf Color, & Turf Supplier\n' +
-    '  - Lights (from the "Lights" field — note whether Standard Post Lights, Perimeter Lighting Kit without light posts, or No Lights) & Returnables on site ("A-Frames On Site", "Steel Crates On Site") if populated\n' +
+    '  - Lights (from the "Lights" field — note whether Standard Post Lights, Perimeter Lighting without light posts, or No Lights) & Returnables on site ("A-Frames On Site", "Steel Crates On Site") if populated\n' +
     '  - Current Milestone (from "Current Gate"), Completion %, Site Status, Workflow Mode, Year Installed, & Deposit Status (if populated)\n' +
     '3. If a specific field requested (such as Lights, Turf Supplier, or Steel Color) is not populated in the record, clearly state that it is not documented in the Airtable ledger yet.\n' +
     '4. Keep formatting concise, scannable, and WhatsApp-friendly (use *bold* bullets, no tables).'
@@ -3474,7 +3570,9 @@ async function executeLedgerQuery(config, queryText, dispatchTarget) {
       );
     }
 
-    const customerCourts = sites.filter(s => !isExecutiveOrOperationalSite(s));
+    const customerCourts = sites.filter(
+      s => !isExecutiveOrOperationalSite(s) && Boolean(String(s.fields?.['Site Name'] || '').trim())
+    );
     console.log('[Ledger Query] Analyzing ' + (customerCourts.length) + ' Customer Courts, ' + (openAssignments.length) + ' Open Assignments, ' + (workers.length) + ' Workers, ' + (contacts.length) + ' Contacts');
 
     const deterministicCard = tryBuildDeterministicInstallCountCard(queryText, customerCourts);
@@ -4621,6 +4719,7 @@ function resolveExternalSubscriberContext(speakerPhone, allSites = [], allContac
   const matchedSites = allSites.filter(s => {
     if (isExecutiveOrOperationalSite(s)) return false;
     const f = s.fields || {};
+    if (!String(f['Site Name'] || '').trim()) return false;
     const combinedRaw = [
       f['Subscribed Phones'],
       f['Subscriber Phones'],
@@ -5187,7 +5286,9 @@ async function dispatchExecutiveNewsletter() {
     getCachedWorkers(true)
   ]);
 
-  const customerSites = sites.filter(s => !isExecutiveOrOperationalSite(s));
+  const customerSites = sites.filter(
+    s => !isExecutiveOrOperationalSite(s) && Boolean(String(s.fields?.['Site Name'] || '').trim())
+  );
   const activeBuilds = customerSites.filter(s => s.fields['Workflow Mode'] === 'INSTALLATION').length;
   const nominalMaintenance = customerSites.filter(s => s.fields['Workflow Mode'] === 'MAINTENANCE' && s.fields['Site Status'] !== 'WINTERIZED_CLOSED').length;
   const forgottenReturnables = customerSites.filter(s => {
@@ -5319,7 +5420,23 @@ async function dispatchLogisticsSwarmBroadcast({
   try {
     pruneExpiredLogisticsSwarms();
 
-    const requestedItem = triage?.structured_payload?.item || triage?.transcript_en || rawText || 'Logistics Items';
+    const requestedItem = String(triage?.structured_payload?.item || triage?.transcript_en || rawText || '').trim();
+    const normalizedItem = requestedItem.toLowerCase().replace(/[^a-z0-9\s]/g, '').trim();
+    const blockedGenericSwarmWords = new Set([
+      '', 'deliveries', 'delivery', 'delivery receipts', 'templates', 'template',
+      'checkout', 'check out', 'unbind', 'status', 'update', 'updates',
+      'help', 'test', 'check', 'ok', 'okay', 'thanks', 'thank you', 'yes', 'no',
+      'logistics', 'logistics items', 'pulse', 'refresh'
+    ]);
+
+    if (blockedGenericSwarmWords.has(normalizedItem)) {
+      console.warn('[Logistics Swarm Guardrail] Blocked generic non-item broadcast: "' + requestedItem + '"');
+      return await dM(
+        dispatchTarget,
+        '📦 *Clarify Dispatch Request:* Tell me what item(s) you need delivered (e.g., *"Need 2 boxes of M8 bolts and silicone at Trounce Court 1"*), or send `/deliveries` to view Meta delivery receipts.'
+      );
+    }
+
     const explicitSiteHint = triage?.referenced_site_name && !/^(none|null|n\/a|unknown)$/i.test(String(triage.referenced_site_name).trim())
       ? triage.referenced_site_name
       : null;
@@ -6057,7 +6174,9 @@ async function handleAmbientMentionRouting(
 
     // 2. Check if @handle matches a Court / Site (e.g. "@courtside1 great progress thank you")
     const spacedHandle = handleRaw.replace(/([a-zA-Z])(\d)/g, '$1 $2').replace(/[_-]+/g, ' ');
-    const customerSites = (allSites || []).filter(st => !isExecutiveOrOperationalSite(st));
+    const customerSites = (allSites || []).filter(
+      st => !isExecutiveOrOperationalSite(st) && Boolean(String(st.fields?.['Site Name'] || '').trim())
+    );
     const matchedSite = findMatchingSite(customerSites, spacedHandle, null, lookupMaps);
 
     if (matchedSite) {
@@ -6199,6 +6318,523 @@ async function trySiteNoteBackedSubscriberFlow({
     lookupMaps,
     isAuthorized
   });
+}
+
+async function handleDynamicSiteUpdate({
+  config,
+  rawText,
+  triage,
+  allSites,
+  boundSite,
+  lookupMaps,
+  callerIdentity,
+  dispatchTarget,
+  sourceTag = 'TEXT UPDATE'
+}) {
+  try {
+    const txt = String(rawText || '').trim();
+    const explicitRef = triage?.referenced_site_name && !/^(none|null|n\/a|unknown|unbound)$/i.test(String(triage.referenced_site_name).trim())
+      ? String(triage.referenced_site_name).trim()
+      : null;
+
+    const activeTargetSite = explicitRef
+      ? findMatchingSite(allSites, explicitRef, null, lookupMaps)
+      : findMatchingSite(allSites, txt, boundSite, lookupMaps);
+
+    if (!activeTargetSite) {
+      return await whatsapp.sendWhatsAppMessage(
+        config,
+        dispatchTarget,
+        explicitRef
+          ? ('⚠️ Could not match "' + (explicitRef) + '" in `Sites` — skipped update so no bound court was touched.')
+          : 'Got it. Which site does this update apply to?'
+      );
+    }
+
+    const sitesFieldTypes = airtableSchemaCache.sitesFieldTypes || {};
+    const protectedColumns = [
+      'Site Name', airtableSchemaCache.sitesPrimaryField || 'Site Name', 'Name', 'Court Name', 'Project Name',
+      'Current Gate', 'Gate Number', 'Current Gate Rank', 'Completion %', 'Build Readiness Gate',
+      'Workflow Mode', 'Site Mode', 'Site Status', 'Deposit Status',
+      'WhatsApp Group ID', 'Client Whatsapp Group ID', 'Client WhatsApp Group ID', 'Subscribed Phones',
+      'Last Note', 'Last Intent', 'Last Report Time', 'Worker', 'Assigned Workers',
+      'Assignment ID', 'Daily Assignments', 'Open Tickets', 'Site Record ID',
+      'Current Task ID', 'Current Pulse Report ID', 'Site location', 'Site Location', 'Map Cache',
+      'Cleared Milestones', 'Verified Milestones', 'Milestone Timestamps',
+      'Milestone Timestamps JSON', 'Reports 2', 'Reports 2 (2)', 'Inbound Messages 2',
+      'Technical Docs', 'Latest Video Link', 'ToolKit URL', 'Finance & AR'
+    ];
+
+    const knownColumns = new Set([
+      'Lights',
+      'Maintenance Subscribers',
+      'A-Frames On Site',
+      'Steel Crates On Site',
+      'A-Frames Retrieved'
+    ]);
+
+    allSites.forEach(s => {
+      if (s.fields) {
+        Object.keys(s.fields).forEach(k => {
+          if (
+            !protectedColumns.includes(k) &&
+            !/^(Summary|Headline|Title)\s*\(/i.test(k) &&
+            !isComputedAirtableFieldType(sitesFieldTypes[k])
+          ) {
+            knownColumns.add(k);
+          }
+        });
+      }
+    });
+
+    const preExtracted = (triage?.structured_payload && Object.keys(triage.structured_payload).length > 0 && !triage.structured_payload.item)
+      ? { ...triage.structured_payload }
+      : null;
+
+    let parsed = preExtracted;
+    if (!parsed) {
+      const extractPrompt = (
+        'Extract key-value pairs for Airtable Sites table update:\n"' + (txt) + '"\n' +
+        'Known Columns: ' + (JSON.stringify(Array.from(knownColumns))) + '\n' +
+        'NEVER extract "Site Name" or rename a court.\n' +
+        'For "Lights", you MUST use ONLY one of these exact Airtable Single Select strings:\n' +
+        '- "Perimeter Lighting" (when perimeter lighting or perimeter LED kit is mentioned)\n' +
+        '- "Yes" (for standard post lights)\n' +
+        '- "No" (when no lights are included)\n' +
+        'Format other Single Select dropdowns in Title Case and Checkboxes as boolean true/false.\n' +
+        'Return JSON strictly matching Known Columns.'
+      );
+      const geminiRes = await callGeminiResilient(config, {
+        contents: [{ role: 'user', parts: [{ text: extractPrompt }] }],
+        generationConfig: { temperature: 0.0, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } }
+      }, false);
+
+      if (geminiRes && geminiRes.ok) {
+        const data = await geminiRes.json();
+        const rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (rawJson) {
+          parsed = JSON.parse(rawJson.replace(/^```json\s*/i, '').replace(new RegExp('```\\s*' + RX_END, 'i'), '').trim());
+        }
+      }
+    }
+
+    if (!parsed || Object.keys(parsed).length === 0) {
+      if (/\bperimeter\s*(?:led\s*)?(?:lighting|lights?)(?:\s*kit)?\b/i.test(txt)) {
+        parsed = { 'Lights': CANONICAL_LIGHTS_OPTIONS.PERIMETER };
+      } else {
+        return await whatsapp.sendWhatsAppMessage(
+          config,
+          dispatchTarget,
+          ('⚠️ Could not extract a valid column change for *' + (getSiteDisplayName(activeTargetSite)) + '*.')
+        );
+      }
+    }
+
+    const normalized = whatsapp.normalizeSitePayload ? whatsapp.normalizeSitePayload(parsed, activeTargetSite) : { ...parsed };
+
+    if (/\bperimeter\s*(?:led\s*)?(?:lighting|lights?)(?:\s*kit)?\b/i.test(txt)) {
+      normalized['Lights'] = CANONICAL_LIGHTS_OPTIONS.PERIMETER;
+    } else if (normalized['Lights'] !== undefined && normalized['Lights'] !== null) {
+      const exactLightOption = normalizeLightsSelectValue(normalized['Lights']);
+      if (exactLightOption) {
+        normalized['Lights'] = exactLightOption;
+      } else {
+        delete normalized['Lights'];
+      }
+    }
+
+    const englishTxt = await translateTextToEnglish(txt);
+    const payload = {
+      'Last Note': ('[' + (sourceTag) + '] ' + (callerIdentity.name) + ': "' + (englishTxt) + '"'),
+      'Last Intent': 'DYNAMIC_SITE_UPDATE'
+    };
+
+    for (const [key, value] of Object.entries(normalized)) {
+      if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) continue;
+      if (
+        !protectedColumns.includes(key) &&
+        !/^(Summary|Headline|Title)\s*\(/i.test(key) &&
+        !isComputedAirtableFieldType(sitesFieldTypes[key])
+      ) {
+        payload[key] = value;
+      }
+    }
+
+    const writeResult = await airtableWriteWithAutoDrop('Sites', payload, activeTargetSite.id);
+    await getCachedSites(true);
+    if (metrics && metrics.incrementMetric) metrics.incrementMetric('sites_updated');
+
+    if (writeResult && writeResult.success) {
+      const writtenKeys = Object.keys(writeResult.writtenFields).filter(k => k !== 'Last Note' && k !== 'Last Intent');
+      if (writtenKeys.length > 0) {
+        const writtenSummary = writtenKeys.map(k => ('' + (k) + ': *' + (writeResult.writtenFields[k]) + '*')).join('\n• ');
+        return await whatsapp.sendWhatsAppMessage(
+          config,
+          dispatchTarget,
+          ('✅ Logged to the *' + (getSiteDisplayName(activeTargetSite)) + '* ledger.\n\n*Successfully Updated:*\n• ' + (writtenSummary))
+        );
+      }
+      return await whatsapp.sendWhatsAppMessage(
+        config,
+        dispatchTarget,
+        ('⚠️ Logged to the *' + (getSiteDisplayName(activeTargetSite)) + '* ledger, but Airtable rejected the specific column updates (Schema mismatch).')
+      );
+    }
+
+    return await whatsapp.sendWhatsAppMessage(
+      config,
+      dispatchTarget,
+      ('❌ Failed to update the *' + (getSiteDisplayName(activeTargetSite)) + '* ledger.')
+    );
+  } catch (err) {
+    console.error('[handleDynamicSiteUpdate Error]:', err.message);
+    return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, ('⚠️ Failed to update site ledger: ' + (err.message)));
+  }
+}
+
+function detectConversationalSiteCreationIntent(rawText = '') {
+  const s = String(rawText || '').trim();
+  if (!s || s.startsWith('/')) return false;
+  if (/\b(estimate|quote|proposal|invoice|bill|change\s+order|assign\s+.*\s+subscriber|maintenance\s+ticket)\b/i.test(s)) {
+    return false;
+  }
+  return (
+    /^(?:create|add|new|register|set\s*up)\s+(?:a\s+|an\s+|the\s+)?(?:new\s+)?(?:\d+\s+|one\s+|two\s+|three\s+|four\s+|five\s+|six\s+|seven\s+|eight\s+|nine\s+|ten\s+)?(?:new\s+)?(?:court\s*sites?|courts?|sites?)\b/i.test(s) ||
+    /\b(?:i'?d\s+like\s+to|i\s+want\s+to|please|can\s+you|let'?s|need\s+to)\s+(?:create|add|register|set\s*up)\s+(?:a\s+|an\s+)?(?:\d+\s+|one\s+|two\s+|three\s+|four\s+|five\s+|six\s+|seven\s+|eight\s+|nine\s+|ten\s+)?(?:new\s+)?(?:court\s*sites?|courts?|sites?)\b/i.test(s)
+  );
+}
+
+function collectKnownSiteDropdownOptions(allSites = []) {
+  const trackedFields = [
+    'Manufacturer',
+    'Model Type',
+    'Steel Color',
+    'Turf Color',
+    'Turf Supplier',
+    'Foundation Type',
+    'Workflow Mode',
+    'Site Status',
+    'Deposit Status',
+    'Court Classification'
+  ];
+  const optionSets = {};
+  for (const col of trackedFields) optionSets[col] = new Set();
+
+  for (const s of (Array.isArray(allSites) ? allSites : [])) {
+    const f = s?.fields || {};
+    for (const col of trackedFields) {
+      const val = f[col];
+      if (typeof val === 'string' && val.trim()) {
+        optionSets[col].add(val.trim());
+      }
+    }
+  }
+
+  const out = {};
+  for (const col of trackedFields) {
+    out[col] = Array.from(optionSets[col]).slice(0, 30);
+  }
+  out['Lights'] = ['Yes', 'No', 'Perimeter Lighting'];
+  return out;
+}
+
+function matchExistingOptionCaseInsensitive(rawVal, allowedList = []) {
+  const clean = String(rawVal || '').trim();
+  if (!clean) return null;
+  const hit = (Array.isArray(allowedList) ? allowedList : []).find(
+    opt => String(opt).trim().toLowerCase() === clean.toLowerCase()
+  );
+  return hit || clean;
+}
+
+async function handleConversationalSiteCreation({
+  config,
+  rawText = '',
+  audioBuffer = null,
+  mimeType = null,
+  allSites = [],
+  callerIdentity,
+  speakerPhone,
+  dispatchTarget,
+  isAuthorized = false,
+  sourceTag = 'VOICE SITE CREATE'
+}) {
+  try {
+    const pendingGeo = pendingNewSiteRequests.get(speakerPhone) || null;
+    if (!isAuthorized && !pendingGeo) {
+      return await whatsapp.sendWhatsAppMessage(
+        config,
+        dispatchTarget,
+        '🔒 Creating new court sites remotely requires *Executive Leadership*, *Supervisor*, *iNOC Manager*, or *Sales* access (field crew can drop an unmapped 📍 Location Pin on-site to register a court).'
+      );
+    }
+
+    const cleanTrimmed = String(rawText || '').trim();
+    if (!audioBuffer && /^yes[.!]?$/i.test(cleanTrimmed)) {
+      return await whatsapp.sendWhatsAppMessage(
+        config,
+        dispatchTarget,
+        '🏟️ Send or speak the new court name(s) and specs now (e.g., *"CREATE SITE: Fairgrounds Yorkdale Court 1"* or voice multiple courts with Manufacturer, Model Type, Colors, Lights, and Year Installed).'
+      );
+    }
+
+    await whatsapp.sendWhatsAppMessage(
+      config,
+      dispatchTarget,
+      '🏗️ Extracting court specifications and creating digital twin(s) in Airtable...'
+    );
+
+    const primaryField = airtableSchemaCache.sitesPrimaryField || 'Site Name';
+    const locationColName = (airtableSchemaCache.sitesFields || []).find(k => k.toLowerCase() === 'site location') || 'Site location';
+    const sitesFieldTypes = airtableSchemaCache.sitesFieldTypes || {};
+    const knownOptions = collectKnownSiteDropdownOptions(allSites);
+    const currentYear = new Date().getFullYear();
+
+    let parsed = null;
+    try {
+      const extractPrompt =
+        'You are Titan OS, the headless ERP architect for Bounce Padel.\n' +
+        'Listen to the ENTIRE audio clip (if attached) AND inspect the transcript/text carefully—do not miss details spoken after pauses (such as Year Installed, Lights, Turf Supplier, Deposit Status, or Address).\n' +
+        'Extract ALL new court sites requested so each court becomes its own record in the Airtable `Sites` table.\n\n' +
+        'Existing Airtable Dropdown Options (match exact spelling/casing whenever possible):\n' +
+        JSON.stringify(knownOptions, null, 2) + '\n\n' +
+        'Rules:\n' +
+        '1. If the user asks for multiple courts (e.g., "Courtland Commons Court 1, Courtland Commons Court 2" or "3 courts at Courtland Commons"), output one object per court in the `sites` array and apply all shared specs (Manufacturer, Model Type, Steel Color, Turf Color, Turf Supplier, Lights, Year Installed, Client Name, Site location, etc.) to every court unless overridden per court.\n' +
+        '2. Set `Parent Venue / Complex` to the shared venue/complex name when creating numbered courts (e.g., "Courtland Commons").\n' +
+        '3. For `Lights`, output ONLY `"Perimeter Lighting"`, `"Yes"`, or `"No"` (or null if unmentioned).\n' +
+        '4. For `Year Installed`, output a 4-digit integer (e.g., 2027) if stated, else null.\n' +
+        '5. For `Workflow Mode`, default to `"INSTALLATION"` unless the user explicitly states it is an existing `"MAINTENANCE"` court.\n' +
+        '6. For `Site Status`, use `"PLANNING"` for future builds (year > ' + currentYear + ' or unstarted), or `"ACTIVE"` if actively installing now.\n' +
+        '7. Leave unmentioned fields as null. Never hallucinate addresses or specs.\n\n' +
+        'Return STRICTLY JSON:\n' +
+        '{\n' +
+        '  "full_transcript": "complete verbatim English transcript",\n' +
+        '  "sites": [\n' +
+        '    {\n' +
+        '      "Site Name": "Exact Court Name",\n' +
+        '      "Parent Venue / Complex": null,\n' +
+        '      "Client Name": null,\n' +
+        '      "Partner": null,\n' +
+        '      "Site location": null,\n' +
+        '      "Manufacturer": null,\n' +
+        '      "Court Classification": null,\n' +
+        '      "Model Type": null,\n' +
+        '      "Steel Color": null,\n' +
+        '      "Turf Color": null,\n' +
+        '      "Turf Supplier": null,\n' +
+        '      "Lights": null,\n' +
+        '      "Foundation Type": null,\n' +
+        '      "Year Installed": null,\n' +
+        '      "Workflow Mode": "INSTALLATION",\n' +
+        '      "Site Status": "PLANNING",\n' +
+        '      "Deposit Status": null,\n' +
+        '      "Slab Pour Date": null,\n' +
+        '      "Notes": null\n' +
+        '    }\n' +
+        '  ]\n' +
+        '}\n\n' +
+        (cleanTrimmed ? ('Reference Text / Initial Transcript:\n"' + cleanTrimmed + '"') : 'Extract directly from the attached audio.');
+
+      const parts = [{ text: extractPrompt }];
+      if (audioBuffer && audioBuffer.length > 0) {
+        parts.push({
+          inline_data: {
+            mime_type: mimeType || 'audio/ogg',
+            data: audioBuffer.toString('base64')
+          }
+        });
+      }
+
+      const aiRes = await callGeminiResilient(config, {
+        contents: [{ role: 'user', parts }],
+        generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }
+      }, false);
+
+      if (aiRes && aiRes.ok) {
+        const aiData = await aiRes.json();
+        const rawJson = (aiData.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+        if (rawJson) {
+          parsed = JSON.parse(rawJson.replace(/^```json\s*/i, '').replace(new RegExp('```\\s*' + RX_END, 'i'), '').trim());
+        }
+      }
+    } catch (extractErr) {
+      console.warn('[Site Creation Extractor Fallback]:', extractErr.message);
+    }
+
+    let requestedSites = Array.isArray(parsed?.sites)
+      ? parsed.sites.filter(s => s && String(s['Site Name'] || '').trim().length >= 2)
+      : [];
+
+    // Deterministic fallback for simple "CREATE SITE: [Name]" text commands if LLM is unavailable
+    if (requestedSites.length === 0 && cleanTrimmed) {
+      const directMatch = cleanTrimmed.match(/^(?:create\s+site|new\s+site|site)\s*:?\s*(.+)$/i);
+      if (directMatch && directMatch[1].trim().length >= 2) {
+        requestedSites = [{
+          'Site Name': directMatch[1].trim(),
+          'Workflow Mode': 'INSTALLATION',
+          'Site Status': pendingGeo ? 'ACTIVE' : 'PLANNING'
+        }];
+      }
+    }
+
+    if (requestedSites.length === 0) {
+      return await whatsapp.sendWhatsAppMessage(
+        config,
+        dispatchTarget,
+        '⚠️ I heard your site creation request, but couldn\'t isolate the exact court name(s). Try saying: *"Create two new court sites: Courtland Commons Court 1 and Courtland Commons Court 2..."*'
+      );
+    }
+
+    const freshSites = await getCachedSites(true);
+    const existingNamesLower = new Set(
+      (Array.isArray(freshSites) ? freshSites : allSites)
+        .filter(s => Boolean(String(s.fields?.['Site Name'] || '').trim()))
+        .map(s => getSiteDisplayName(s).trim().toLowerCase())
+        .filter(Boolean)
+    );
+
+    const allowedCreateColumns = [
+      'Parent Venue / Complex',
+      'Client Name',
+      'Partner',
+      'Manufacturer',
+      'Court Classification',
+      'Model Type',
+      'Steel Color',
+      'Turf Color',
+      'Turf Supplier',
+      'Lights',
+      'Foundation Type',
+      'Year Installed',
+      'Workflow Mode',
+      'Site Status',
+      'Deposit Status',
+      'Slab Pour Date',
+      'Notes'
+    ];
+
+    const createdSummaries = [];
+    const skippedDuplicates = [];
+    const failedNames = [];
+    const fullNoteTranscript = String(parsed?.full_transcript || cleanTrimmed || '').trim();
+
+    for (const item of requestedSites) {
+      const siteName = String(item['Site Name'] || '').trim();
+      if (!siteName) continue;
+
+      if (existingNamesLower.has(siteName.toLowerCase())) {
+        skippedDuplicates.push(siteName);
+        continue;
+      }
+
+      const payload = {
+        [primaryField]: siteName,
+        'Workflow Mode': matchExistingOptionCaseInsensitive(item['Workflow Mode'] || 'INSTALLATION', knownOptions['Workflow Mode']),
+        'Site Status': matchExistingOptionCaseInsensitive(
+          item['Site Status'] || (pendingGeo ? 'ACTIVE' : 'PLANNING'),
+          knownOptions['Site Status']
+        ),
+        'Last Intent': 'CREATE_SITE',
+        'Last Note': ('[' + sourceTag + '] ' + (callerIdentity?.name || 'Executive') + ': "' + fullNoteTranscript.slice(0, 420) + '"')
+      };
+
+      if (
+        (airtableSchemaCache.sitesFields || []).includes('Total Courts') &&
+        !isComputedAirtableFieldType(sitesFieldTypes['Total Courts'])
+      ) {
+        payload['Total Courts'] = 1;
+      }
+
+      const explicitLocation = String(item['Site location'] || '').trim();
+      if (explicitLocation) {
+        payload[locationColName] = explicitLocation;
+      } else if (pendingGeo && pendingGeo.lat && pendingGeo.lon) {
+        payload[locationColName] = ('' + pendingGeo.lat.toFixed(6) + ', ' + pendingGeo.lon.toFixed(6));
+      }
+
+      for (const col of allowedCreateColumns) {
+        if (isComputedAirtableFieldType(sitesFieldTypes[col])) continue;
+        const rawVal = item[col];
+        if (rawVal === null || rawVal === undefined || String(rawVal).trim() === '') continue;
+
+        if (col === 'Lights') {
+          const normLight = normalizeLightsSelectValue(rawVal);
+          if (normLight) payload['Lights'] = normLight;
+        } else if (col === 'Year Installed') {
+          const yrMatch = String(rawVal).match(/\b(20\d{2})\b/);
+          if (yrMatch) {
+            const yrNum = parseInt(yrMatch[1], 10);
+            const colType = sitesFieldTypes['Year Installed'];
+            payload['Year Installed'] = (colType === 'singleLineText' || colType === 'multilineText')
+              ? String(yrNum)
+              : yrNum;
+          }
+        } else if (knownOptions[col] && knownOptions[col].length > 0) {
+          payload[col] = matchExistingOptionCaseInsensitive(rawVal, knownOptions[col]);
+        } else {
+          payload[col] = String(rawVal).trim();
+        }
+      }
+
+      if (!payload['Court Classification'] && payload['Manufacturer'] && !isComputedAirtableFieldType(sitesFieldTypes['Court Classification'])) {
+        const mfgLower = String(payload['Manufacturer']).toLowerCase();
+        if (mfgLower.includes('bpc') || mfgLower.includes('bounce')) {
+          payload['Court Classification'] = matchExistingOptionCaseInsensitive('BPC', knownOptions['Court Classification']);
+        }
+      }
+
+      const writeRes = await airtableWriteWithAutoDrop('Sites', payload);
+      if (writeRes?.success) {
+        existingNamesLower.add(siteName.toLowerCase());
+        if (metrics && metrics.incrementMetric) metrics.incrementMetric('sites_updated');
+        const wf = writeRes.writtenFields || payload;
+        const specParts = [];
+        if (wf['Manufacturer']) specParts.push('Mfg: ' + wf['Manufacturer']);
+        if (wf['Model Type']) specParts.push('Model: ' + wf['Model Type']);
+        if (wf['Steel Color']) specParts.push('Steel: ' + wf['Steel Color']);
+        if (wf['Turf Color'] || wf['Turf Supplier']) {
+          specParts.push('Turf: ' + [wf['Turf Color'], wf['Turf Supplier']].filter(Boolean).join(' / '));
+        }
+        if (wf['Lights']) specParts.push('Lights: ' + wf['Lights']);
+        if (wf['Year Installed']) specParts.push('Year: ' + wf['Year Installed']);
+        if (wf[locationColName]) specParts.push('Loc: ' + wf[locationColName]);
+
+        createdSummaries.push('• *' + siteName + '*\n  _' + (specParts.join(' | ') || 'Digital twin active') + '_');
+      } else {
+        failedNames.push(siteName);
+      }
+    }
+
+    if (createdSummaries.length > 0) {
+      pendingNewSiteRequests.delete(speakerPhone);
+      await getCachedSites(true);
+    }
+
+    const lines = [
+      '🏟️ *TITAN OS | NEW SITE' + (createdSummaries.length === 1 ? '' : 'S') + ' REGISTERED*',
+      '──────────────────────────────'
+    ];
+    if (createdSummaries.length > 0) {
+      lines.push('✅ *Created (' + createdSummaries.length + '):*\n' + createdSummaries.join('\n'));
+    }
+    if (skippedDuplicates.length > 0) {
+      lines.push('ℹ️ *Already Existed (Skipped):* ' + skippedDuplicates.join(', '));
+    }
+    if (failedNames.length > 0) {
+      lines.push('⚠️ *Failed to Write:* ' + failedNames.join(', '));
+    }
+    lines.push('──────────────────────────────');
+    lines.push('_RAM cache hydrated. Ready for check-ins, specs, subscribers, and BOM deductions._');
+
+    return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, lines.join('\n'));
+  } catch (err) {
+    console.error('[handleConversationalSiteCreation Error]:', err.message);
+    return await whatsapp.sendWhatsAppMessage(
+      config,
+      dispatchTarget,
+      ('⚠️ Failed to create site(s) in Airtable: ' + (err.message))
+    );
+  }
 }
 
 app.post('/webhook', async (req, res) => {
@@ -6859,7 +7495,7 @@ app.post('/webhook', async (req, res) => {
         const nearby = [];
 
         for (const s of currentSites) {
-          if (isExecutiveOrOperationalSite(s)) continue;
+          if (isExecutiveOrOperationalSite(s) || !String(s.fields?.['Site Name'] || '').trim()) continue;
           try {
             const coords = await whatsapp.resolveCoordinates(CONFIG, memoryCache, s, airtableWriteWithAutoDrop);
             if (coords) {
@@ -6926,9 +7562,9 @@ app.post('/webhook', async (req, res) => {
             ('Coordinates: `' + (userLat.toFixed(5)) + ', ' + (userLon.toFixed(5)) + '`\n') +
             'No Bounce Padel courts were located within 800m.\n\n' +
             'Would you like to register this as a *NEW SITE*?\n\n' +
-            'Reply with the site name:\n' +
+            'Send a *voice note* or *text* with the site name & specs:\n' +
             '*CREATE SITE: [Site Name]*\n' +
-            '_(e.g., CREATE SITE: Fairgrounds Yorkdale Court 1)_';
+            '_(e.g., CREATE SITE: Fairgrounds Yorkdale Court 1 — or voice multiple courts with specs)_';
 
           await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, promptMsg);
         }
@@ -7201,10 +7837,12 @@ app.post('/webhook', async (req, res) => {
           if (hasVideo && !currentBatch.site) {
             const latestVidHit = getLatestVideoItemFromBatch(currentBatch.items);
             if (latestVidHit) {
-              const registeredNames = allSites.filter(s => !isExecutiveOrOperationalSite(s)).map(s => getSiteDisplayName(s)).filter(Boolean);
+              const registeredNames = allSites
+                .filter(s => !isExecutiveOrOperationalSite(s) && Boolean(String(s.fields?.['Site Name'] || '').trim()))
+                .map(s => getSiteDisplayName(s))
+                .filter(Boolean);
               const vidSpeech = await extractVideoVisualAndSpokenIntent(CONFIG, latestVidHit.item, registeredNames, currentBatch.site);
               if (vidSpeech?.has_spoken_voice && vidSpeech?.spoken_transcript_en) {
-                // Inject spoken narration into caption so processMediaBatch also benefits if bound later
                 latestVidHit.item.caption = (latestVidHit.item.caption ? (latestVidHit.item.caption + ' | ') : '') + ('[Spoken in Video]: ' + vidSpeech.spoken_transcript_en);
                 if (vidSpeech.is_pure_command_query) {
                   const cmdIntent = vidSpeech.command_intent;
@@ -7318,7 +7956,10 @@ app.post('/webhook', async (req, res) => {
         return;
       }
 
-      const registeredSiteNames = allSites.filter(s => !isExecutiveOrOperationalSite(s)).map(s => getSiteDisplayName(s)).filter(Boolean);
+      const registeredSiteNames = allSites
+        .filter(s => !isExecutiveOrOperationalSite(s) && Boolean(String(s.fields?.['Site Name'] || '').trim()))
+        .map(s => getSiteDisplayName(s))
+        .filter(Boolean);
       const boundSiteId = await recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget);
       const activeBoundSite = boundSiteId ? allSites.find(s => s.id === boundSiteId) : site;
 
@@ -7402,12 +8043,56 @@ app.post('/webhook', async (req, res) => {
           }
         }
 
+        // Spoken checkout / unbind ("Check me out" / "Clear site binding")
+        if (/^(?:check\s*(?:me\s*)?out|clear\s+(?:site\s+)?binding|unbind\s*(?:site)?)$/i.test(transcript.trim())) {
+          clearUserSiteBinding(speakerPhone);
+          clearUserSiteBinding(dispatchTarget);
+          return await dM(dispatchTarget, '🔓 Cleared active court binding.');
+        }
+
         // Spoken remote site binding ("Check me into Courtside 1")
         if (/^(?:check\s*(?:me\s*)?in(?:to|\s+to)|bind\s+to|switch\s+to)\s+\S+/i.test(transcript.trim())) {
           return await handleRemoteSiteCheckIn(transcript, allSites, lookupMaps, worker, callerIdentity, dispatchTarget, speakerPhone, canRemoteBind);
         }
 
-        // Spoken directions / navigation intent (fixes 39218.png voice directions!)
+        // Spoken multi-court or single-court site creation ("Create two new court sites...")
+        if (
+          spokenTriage.intent === 'CREATE_SITE' ||
+          detectConversationalSiteCreationIntent(transcript)
+        ) {
+          return await handleConversationalSiteCreation({
+            config: CONFIG,
+            rawText: transcript,
+            audioBuffer,
+            mimeType,
+            allSites,
+            callerIdentity,
+            speakerPhone,
+            dispatchTarget,
+            isAuthorized: canAssignSubscribers,
+            sourceTag: 'VOICE SITE CREATE'
+          });
+        }
+
+        // Spoken dynamic site update (e.g., update Lights to "Perimeter Lighting")
+        if (
+          spokenTriage.intent === 'DYNAMIC_SITE_UPDATE' ||
+          /\b(update\s+site|change\s+site|set\s+site|perimeter\s+(?:led\s+)?lighting)\b/i.test(transcriptLower)
+        ) {
+          return await handleDynamicSiteUpdate({
+            config: CONFIG,
+            rawText: transcript,
+            triage: spokenTriage,
+            allSites,
+            boundSite: activeBoundSite,
+            lookupMaps,
+            callerIdentity,
+            dispatchTarget,
+            sourceTag: 'VOICE UPDATE'
+          });
+        }
+
+        // Spoken directions / navigation intent
         if (
           spokenTriage.intent === 'NAVIGATION_QUERY' ||
           /\b(?:directions?\s+(?:to|for)|location\s+(?:for|of|to)|address\s+(?:for|of|to)|map\s+(?:of|for|to)|how\s+do\s+i\s+get\s+to)\b/i.test(transcriptLower)
@@ -7536,9 +8221,16 @@ app.post('/webhook', async (req, res) => {
           return await handleCourtSpecsQuery(CONFIG, transcript, spokenTriage.referenced_site_name, activeBoundSite, dispatchTarget);
         }
 
-        if (spokenTriage.intent === 'CREATE_ESTIMATE' && finance?.handleEstimateCreation) {
+        const wantsVoiceEstimate =
+          spokenTriage.intent === 'CREATE_ESTIMATE' ||
+          (/\b(create|make|build|draft|generate|prepare|new)\b/i.test(transcriptLower) &&
+           /\b(estimate|quote|proposal)\b/i.test(transcriptLower) &&
+           !/\bconvert\b/i.test(transcriptLower));
+
+        if (wantsVoiceEstimate && finance?.handleEstimateCreation) {
           if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
-          return await finance.handleEstimateCreation(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM, dB);
+          const estTriage = { ...spokenTriage, intent: 'CREATE_ESTIMATE' };
+          return await finance.handleEstimateCreation(CONFIG, estTriage, dispatchTarget, getActiveOracleURIs(), dM, dB);
         }
 
         if (spokenTriage.intent === 'CONVERT_ESTIMATE' && finance?.handleInvoiceApproval) {
@@ -7719,11 +8411,12 @@ app.post('/webhook', async (req, res) => {
         }
       }
 
-      if (!interactiveButtonId && (lTxt === '/templates' || lTxt === '/joy-test' || lTxt.startsWith('/joy-test '))) {
+      if (!interactiveButtonId && (/^\/?templates$/i.test(lTxt) || /^\/?joy-test(?:\s+.+)?$/i.test(lTxt))) {
         if (!canAssignSubscribers) {
           return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Template diagnostics require Executive Leadership, Supervisor, or Sales access.');
         }
-        return await handleMetaTemplateDiagnosticOrTest(CONFIG, txt, site, dispatchTarget);
+        const normalizedCmd = lTxt === 'templates' ? '/templates' : (lTxt === 'joy-test' ? '/joy-test' : txt);
+        return await handleMetaTemplateDiagnosticOrTest(CONFIG, normalizedCmd, site, dispatchTarget);
       }
 
       if (!interactiveButtonId && (lTxt === '/pulse' || /\bmonthly\s+(?:health|pulse|rag)\b/i.test(lTxt))) {
@@ -7756,11 +8449,17 @@ app.post('/webhook', async (req, res) => {
         if (mentionOutcome?.handled) return;
       }
 
-      if (lTxt === '/deliveries' || lTxt === '/delivery') {
+      if (/^\/?deliver(?:y|ies)$/i.test(lTxt)) {
         if (!canAssignSubscribers) {
           return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Outbound delivery logs require Executive Leadership, Supervisor, Sales, or iNOC Manager roles.');
         }
         return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, buildMetaDeliveriesCard(allWorkers, allContacts));
+      }
+
+      if (!interactiveButtonId && /^\/?(?:checkout|unbind)$/i.test(lTxt)) {
+        clearUserSiteBinding(speakerPhone);
+        clearUserSiteBinding(dispatchTarget);
+        return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔓 Cleared active court binding.');
       }
 
       if (lTxt === '/refresh') {
@@ -8000,30 +8699,24 @@ app.post('/webhook', async (req, res) => {
         }
       }
 
-      if (lTxt.startsWith('create site') || lTxt.startsWith('new site') || (pendingNewSiteRequests.has(speakerPhone) && (lTxt.startsWith('yes') || lTxt.startsWith('site:')))) {
-        const siteName = txt.replace(/^create\s+site:?/i, '').replace(/^new\s+site:?/i, '').replace(/^site:?/i, '').trim();
-        const pendingGeo = pendingNewSiteRequests.get(speakerPhone) || whatsapp.lastDroppedCoordinates.get(speakerPhone);
-
-        if (!pendingGeo) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '📍 Drop a WhatsApp pin first, then reply with CREATE SITE: [Name]');
-        }
-
-        const primaryField = airtableSchemaCache.sitesPrimaryField || 'Site Name';
-        const locationColName = (airtableSchemaCache.sitesFields || []).find(k => k.toLowerCase() === 'site location') || 'Site location';
-
-        const newRecord = await airtableWriteWithAutoDrop('Sites', {
-          [primaryField]: siteName,
-          'Workflow Mode': 'INSTALLATION',
-          'Site Status': 'ACTIVE',
-          [locationColName]: ('' + (pendingGeo.lat.toFixed(6)) + ', ' + (pendingGeo.lon.toFixed(6)))
+      if (
+        lTxt.startsWith('create site') ||
+        lTxt.startsWith('new site') ||
+        detectConversationalSiteCreationIntent(txt) ||
+        (pendingNewSiteRequests.has(speakerPhone) && (lTxt.startsWith('yes') || lTxt.startsWith('site:')))
+      ) {
+        return await handleConversationalSiteCreation({
+          config: CONFIG,
+          rawText: txt,
+          audioBuffer: null,
+          mimeType: null,
+          allSites,
+          callerIdentity,
+          speakerPhone,
+          dispatchTarget,
+          isAuthorized: canAssignSubscribers,
+          sourceTag: 'TEXT SITE CREATE'
         });
-
-        if (newRecord?.success) {
-          pendingNewSiteRequests.delete(speakerPhone);
-          await getCachedSites(true);
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('🏟️ *NEW SITE CREATED*\nDigital twin active for *' + (siteName) + '* at `' + (pendingGeo.lat.toFixed(5)) + ', ' + (pendingGeo.lon.toFixed(5)) + '`.'));
-        }
-        return;
       }
 
       if (/\b(where\s+are\s+(?:my|our|the)\s+(?:a[-\s]?frames?|crates?)|which\s+(?:courts?|sites?)\s+have\s+(?:a[-\s]?frames?|crates?))\b/i.test(lTxt) && whatsapp.buildReturnablesTrackerCard) {
@@ -8031,7 +8724,10 @@ app.post('/webhook', async (req, res) => {
         return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, whatsapp.buildReturnablesTrackerCard(freshSites));
       }
 
-      const registeredSiteNames = allSites.filter(s => !isExecutiveOrOperationalSite(s)).map(s => getSiteDisplayName(s)).filter(Boolean);
+      const registeredSiteNames = allSites
+        .filter(s => !isExecutiveOrOperationalSite(s) && Boolean(String(s.fields?.['Site Name'] || '').trim()))
+        .map(s => getSiteDisplayName(s))
+        .filter(Boolean);
       const boundSiteId = await recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget);
       const boundSite = boundSiteId ? allSites.find(s => s.id === boundSiteId) : site;
 
@@ -8210,105 +8906,17 @@ app.post('/webhook', async (req, res) => {
         const isQuestion = /\b(what|who|when|where|which|how|does|do|is|are|tell me|details|config|lights?)\b/i.test(lTxt) || txt.endsWith('?');
 
         if (isUpdate) {
-          const explicitRef = triage?.referenced_site_name && !/^(none|null|n\/a|unknown|unbound)$/i.test(String(triage.referenced_site_name).trim())
-            ? String(triage.referenced_site_name).trim()
-            : null;
-          const activeTargetSite = explicitRef
-            ? findMatchingSite(allSites, explicitRef, null, lookupMaps)
-            : findMatchingSite(allSites, txt, boundSite, lookupMaps);
-          if (!activeTargetSite) {
-            return await dM(
-              dispatchTarget,
-              explicitRef
-                ? ('⚠️ Could not match "' + (explicitRef) + '" in `Sites` — skipped update so no bound court was touched.')
-                : 'Got it. Which site does this update apply to?'
-            );
-          }
-
-          const protectedColumns = [
-            'Site Name', airtableSchemaCache.sitesPrimaryField || 'Site Name', 'Name', 'Court Name', 'Project Name',
-            'Current Gate', 'Gate Number', 'Current Gate Rank', 'Completion %',
-            'Workflow Mode', 'Site Mode', 'Site Status', 'Deposit Status',
-            'WhatsApp Group ID', 'Client Whatsapp Group ID', 'Client WhatsApp Group ID', 'Subscribed Phones',
-            'Last Note', 'Last Intent', 'Last Report Time', 'Worker', 'Assigned Workers',
-            'Assignment ID', 'Daily Assignments', 'Open Tickets', 'Site Record ID',
-            'Current Task ID', 'Current Pulse Report ID', 'Site location', 'Site Location', 'Map Cache',
-            'Cleared Milestones', 'Verified Milestones', 'Milestone Timestamps',
-            'Milestone Timestamps JSON', 'Reports 2', 'Reports 2 (2)', 'Inbound Messages 2',
-            'Technical Docs', 'Latest Video Link', 'ToolKit URL', 'Finance & AR'
-          ];
-          const knownColumns = new Set([
-            'Maintenance Subscribers',
-            'A-Frames On Site',
-            'Steel Crates On Site',
-            'A-Frames Retrieved'
-          ]);
-          allSites.forEach(s => {
-            if (s.fields) {
-              Object.keys(s.fields).forEach(k => {
-                if (!protectedColumns.includes(k) && !/^(Summary|Headline|Title)\s*\(/i.test(k)) {
-                  knownColumns.add(k);
-                }
-              });
-            }
+          return await handleDynamicSiteUpdate({
+            config: CONFIG,
+            rawText: txt,
+            triage,
+            allSites,
+            boundSite,
+            lookupMaps,
+            callerIdentity,
+            dispatchTarget,
+            sourceTag: 'TEXT UPDATE'
           });
-
-          const preExtracted = (triage.structured_payload && Object.keys(triage.structured_payload).length > 0 && !triage.structured_payload.item)
-            ? triage.structured_payload
-            : null;
-
-          let parsed = preExtracted;
-          if (!parsed) {
-            const extractPrompt = ('Extract key-value pairs for Airtable Sites table update:\n"' + (txt) + '"\nKnown Columns: ' + (JSON.stringify(Array.from(knownColumns))) + '\nNEVER extract \'Site Name\' or rename a court. For \'Lights\', normalize to "Perimeter Lighting" if perimeter LED lights are mentioned, "Yes" for standard court lights, or "No" if no lights. Format other Single Select dropdowns in Title Case and Checkboxes as boolean true/false.\nReturn JSON strictly matching Known Columns.');
-            const geminiRes = await callGeminiResilient(CONFIG, {
-              contents: [{ role: 'user', parts: [{ text: extractPrompt }] }],
-              generationConfig: { temperature: 0.0, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } }
-            }, false);
-
-            if (geminiRes && geminiRes.ok) {
-              const data = await geminiRes.json();
-              const rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text;
-              if (rawJson) {
-                parsed = JSON.parse(rawJson.replace(/^```json\s*/i, '').replace(new RegExp('```\\s*' + RX_END, 'i'), '').trim());
-              }
-            }
-          }
-
-          if (parsed && Object.keys(parsed).length > 0) {
-            const normalized = whatsapp.normalizeSitePayload ? whatsapp.normalizeSitePayload(parsed, activeTargetSite) : { ...parsed };
-            // Normalize Perimeter Lighting vs Yes vs No explicitly
-            if (/\bperimeter\s*(?:led\s*)?light/i.test(txt)) {
-              normalized['Lights'] = 'Perimeter Lighting';
-            } else if (normalized['Lights'] !== undefined && normalized['Lights'] !== null) {
-              const lVal = String(normalized['Lights']).trim().toLowerCase();
-              if (lVal.includes('perimeter')) normalized['Lights'] = 'Perimeter Lighting';
-              else if (lVal === 'yes' || lVal === 'true' || lVal === '1') normalized['Lights'] = 'Yes';
-              else if (lVal === 'no' || lVal === 'false' || lVal === '0') normalized['Lights'] = 'No';
-            }
-
-            const englishTxt = await translateTextToEnglish(txt);
-            const payload = { 'Last Note': ('[TEXT UPDATE] ' + (callerIdentity.name) + ': "' + (englishTxt) + '"'), 'Last Intent': 'DYNAMIC_SITE_UPDATE' };
-            for (const [key, value] of Object.entries(normalized)) {
-              if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) continue;
-              if (!protectedColumns.includes(key) && !/^(Summary|Headline|Title)\s*\(/i.test(key)) {
-                payload[key] = value;
-              }
-            }
-
-            const writeResult = await airtableWriteWithAutoDrop('Sites', payload, activeTargetSite.id);
-            await getCachedSites(true);
-            if (metrics && metrics.incrementMetric) metrics.incrementMetric('sites_updated');
-
-            if (writeResult && writeResult.success) {
-              const writtenKeys = Object.keys(writeResult.writtenFields).filter(k => k !== 'Last Note' && k !== 'Last Intent');
-              if (writtenKeys.length > 0) {
-                const writtenSummary = writtenKeys.map(k => ('' + (k) + ': *' + (writeResult.writtenFields[k]) + '*')).join('\n• ');
-                return await dM(dispatchTarget, ('✅ Logged to the *' + (getSiteDisplayName(activeTargetSite)) + '* ledger.\n\n*Successfully Updated:*\n• ' + (writtenSummary)));
-              }
-              return await dM(dispatchTarget, ('⚠️ Logged to the *' + (getSiteDisplayName(activeTargetSite)) + '* ledger, but Airtable rejected the specific column updates (Schema mismatch).'));
-            }
-            return await dM(dispatchTarget, ('❌ Failed to update the *' + (getSiteDisplayName(activeTargetSite)) + '* ledger.'));
-          }
         }
 
         if (isQuestion) {
@@ -8521,7 +9129,10 @@ async function verifyWabaPhoneAlignmentDirect(config) {
     configuredPhoneId: phoneNumberId || 'MISSING',
     phoneFoundInWaba: false,
     phoneDetails: null,
+    wabaDetails: null,
+    subscribedApps: [],
     wabaPhones: [],
+    allPortfolioMessagingAccounts: [],
     discoveredOwnerWabas: [],
     error: null
   };
@@ -8534,7 +9145,7 @@ async function verifyWabaPhoneAlignmentDirect(config) {
   try {
     if (phoneNumberId) {
       const pRes = await fetch(
-        ('' + (baseUrl) + '/' + (phoneNumberId) + '?fields=id,display_phone_number,verified_name,code_verification_status,quality_rating,status,name_status,platform_type'),
+        ('' + (baseUrl) + '/' + (phoneNumberId) + '?fields=id,display_phone_number,verified_name,code_verification_status,quality_rating,status,name_status,platform_type,account_mode,is_on_biz_app,throughput'),
         { headers: { 'Authorization': ('Bearer ' + (accessToken)) } }
       );
       const pJson = await pRes.json().catch(() => ({}));
@@ -8546,10 +9157,21 @@ async function verifyWabaPhoneAlignmentDirect(config) {
     }
 
     if (wabaId) {
-      const wRes = await fetch(
-        ('' + (baseUrl) + '/' + (wabaId) + '/phone_numbers?fields=id,display_phone_number,verified_name,status,name_status,quality_rating'),
-        { headers: { 'Authorization': ('Bearer ' + (accessToken)) } }
-      );
+      const [wRes, wMetaRes, appsRes] = await Promise.all([
+        fetch(
+          ('' + (baseUrl) + '/' + (wabaId) + '/phone_numbers?fields=id,display_phone_number,verified_name,status,name_status,quality_rating,account_mode'),
+          { headers: { 'Authorization': ('Bearer ' + (accessToken)) } }
+        ),
+        fetch(
+          ('' + (baseUrl) + '/' + (wabaId) + '?fields=id,name,account_review_status,business_verification_status,message_template_namespace,ownership_type,currency'),
+          { headers: { 'Authorization': ('Bearer ' + (accessToken)) } }
+        ),
+        fetch(
+          ('' + (baseUrl) + '/' + (wabaId) + '/subscribed_apps'),
+          { headers: { 'Authorization': ('Bearer ' + (accessToken)) } }
+        )
+      ]);
+
       const wJson = await wRes.json().catch(() => ({}));
       if (wRes.ok && Array.isArray(wJson?.data)) {
         report.wabaPhones = wJson.data;
@@ -8557,34 +9179,69 @@ async function verifyWabaPhoneAlignmentDirect(config) {
       } else if (wJson?.error) {
         report.error = (report.error ? (report.error + ' | ') : '') + ('WABA phones error: ' + (wJson.error.message || wRes.status));
       }
+
+      const wMetaJson = await wMetaRes.json().catch(() => ({}));
+      if (wMetaRes.ok && wMetaJson?.id) {
+        report.wabaDetails = wMetaJson;
+      }
+
+      const appsJson = await appsRes.json().catch(() => ({}));
+      if (appsRes.ok && Array.isArray(appsJson?.data)) {
+        report.subscribedApps = appsJson.data.map(a => a?.whatsapp_business_api_data?.name || a?.whatsapp_business_api_data?.id || JSON.stringify(a));
+      }
     }
 
-    if (!report.phoneFoundInWaba && phoneNumberId) {
-      try {
-        const bizRes = await fetch(
-          ('' + (baseUrl) + '/me/businesses?fields=id,name,owned_whatsapp_business_accounts{id,name},client_whatsapp_business_accounts{id,name}'),
-          { headers: { 'Authorization': ('Bearer ' + (accessToken)) } }
-        );
-        const bizJson = await bizRes.json().catch(() => ({}));
-        const wabaCandidates = [];
-        for (const b of (bizJson?.data || [])) {
-          for (const acct of [...(b.owned_whatsapp_business_accounts?.data || []), ...(b.client_whatsapp_business_accounts?.data || [])]) {
-            if (acct?.id && !wabaCandidates.some(x => x.id === acct.id)) {
-              wabaCandidates.push({ id: String(acct.id), name: acct.name || b.name || 'WABA' });
-            }
+    // Always inspect ALL reachable Messaging accounts in the portfolio to detect multi-account ambiguity
+    try {
+      const bizRes = await fetch(
+        ('' + (baseUrl) + '/me/businesses?fields=id,name,owned_whatsapp_business_accounts{id,name},client_whatsapp_business_accounts{id,name}'),
+        { headers: { 'Authorization': ('Bearer ' + (accessToken)) } }
+      );
+      const bizJson = await bizRes.json().catch(() => ({}));
+      const wabaCandidates = [];
+      for (const b of (bizJson?.data || [])) {
+        for (const acct of [...(b.owned_whatsapp_business_accounts?.data || []), ...(b.client_whatsapp_business_accounts?.data || [])]) {
+          if (acct?.id && !wabaCandidates.some(x => x.id === String(acct.id))) {
+            wabaCandidates.push({ id: String(acct.id), name: acct.name || b.name || 'Messaging Account' });
           }
         }
-        for (const cand of wabaCandidates.slice(0, 10)) {
-          const chkRes = await fetch(
-            ('' + (baseUrl) + '/' + (cand.id) + '/phone_numbers?fields=id,display_phone_number'),
-            { headers: { 'Authorization': ('Bearer ' + (accessToken)) } }
-          );
-          const chkJson = await chkRes.json().catch(() => ({}));
-          if (chkRes.ok && Array.isArray(chkJson?.data) && chkJson.data.some(p => String(p.id).trim() === String(phoneNumberId).trim())) {
+      }
+
+      for (const cand of wabaCandidates.slice(0, 10)) {
+        try {
+          const [chkPhonesRes, chkTplsRes] = await Promise.all([
+            fetch(
+              ('' + (baseUrl) + '/' + (cand.id) + '/phone_numbers?fields=id,display_phone_number'),
+              { headers: { 'Authorization': ('Bearer ' + (accessToken)) } }
+            ),
+            fetch(
+              ('' + (baseUrl) + '/' + (cand.id) + '/message_templates?fields=name,status&limit=50'),
+              { headers: { 'Authorization': ('Bearer ' + (accessToken)) } }
+            )
+          ]);
+          const chkPhonesJson = await chkPhonesRes.json().catch(() => ({}));
+          const chkTplsJson = await chkTplsRes.json().catch(() => ({}));
+          const linkedPhones = Array.isArray(chkPhonesJson?.data) ? chkPhonesJson.data : [];
+          const hasConfiguredPhone = Boolean(phoneNumberId && linkedPhones.some(p => String(p.id).trim() === String(phoneNumberId).trim()));
+          const tplCount = Array.isArray(chkTplsJson?.data) ? chkTplsJson.data.length : 0;
+
+          report.allPortfolioMessagingAccounts.push({
+            id: cand.id,
+            name: cand.name,
+            hasConfiguredPhone,
+            phoneCount: linkedPhones.length,
+            templateCount: tplCount
+          });
+
+          if (hasConfiguredPhone) {
             report.discoveredOwnerWabas.push(cand);
           }
+        } catch (acctErr) {
+          console.warn('[WABA Portfolio Audit] Skipped ' + cand.id + ':', acctErr.message);
         }
-      } catch (e) {}
+      }
+    } catch (bizErr) {
+      console.warn('[WABA Portfolio Audit] Business lookup skipped:', bizErr.message);
     }
   } catch (err) {
     report.error = err.message;
@@ -8642,17 +9299,22 @@ async function syncOwningWabaAndTemplates(config, force = false) {
   return cachedRawWabaTemplates;
 }
 
-async function uploadJpegBufferToMetaMedia(config, jpegBuffer, filename = 'joy_cannon_hero.jpg') {
+async function uploadJpegBufferToMetaMedia(config, imageBuffer, filename = 'joy_cannon_hero.jpg', mimeTypeOverride = null) {
   const phoneNumberId = cleanEnv(config?.meta?.phoneNumberId || process.env.META_PHONE_NUMBER_ID);
   const accessToken = cleanEnv(config?.meta?.accessToken || process.env.META_ACCESS_TOKEN);
   const baseUrl = config?.meta?.graphApiUrl || ('https://graph.facebook.com/' + NORMALIZED_GRAPH_VER);
 
-  if (!phoneNumberId || !accessToken || !jpegBuffer || jpegBuffer.length === 0) return null;
+  if (!phoneNumberId || !accessToken || !imageBuffer || imageBuffer.length === 0) return null;
   try {
+    const isPng = mimeTypeOverride
+      ? mimeTypeOverride.toLowerCase().includes('png')
+      : (filename.toLowerCase().endsWith('.png') || (imageBuffer[0] === 0x89 && imageBuffer[1] === 0x50));
+    const resolvedMime = mimeTypeOverride || (isPng ? 'image/png' : 'image/jpeg');
+
     const form = new FormData();
     form.append('messaging_product', 'whatsapp');
-    form.append('type', 'image/jpeg');
-    form.append('file', new Blob([jpegBuffer], { type: 'image/jpeg' }), filename);
+    form.append('type', resolvedMime);
+    form.append('file', new Blob([imageBuffer], { type: resolvedMime }), filename);
 
     const res = await fetch(('' + (baseUrl) + '/' + (phoneNumberId) + '/media'), {
       method: 'POST',
@@ -8674,7 +9336,7 @@ async function resolveJoyCannonHeaderMediaId(config, activeSite = null, override
   try {
     // 1. Explicit JPEG buffer passed directly (e.g., fresh keyframe extracted from LAST video in batch)
     if (overrideJpegBuffer && overrideJpegBuffer.length > 0) {
-      const freshId = await uploadJpegBufferToMetaMedia(config, overrideJpegBuffer, 'joy_video_frame.jpg');
+      const freshId = await uploadJpegBufferToMetaMedia(config, overrideJpegBuffer, 'joy_video_frame.jpg', 'image/jpeg');
       if (freshId) {
         cachedMetaHeaderMediaId = freshId;
         cachedMetaHeaderMediaIdAt = Date.now();
@@ -8689,7 +9351,7 @@ async function resolveJoyCannonHeaderMediaId(config, activeSite = null, override
         return siteHero.metaMediaId;
       }
       if (siteHero?.jpegBuffer) {
-        const siteMediaId = await uploadJpegBufferToMetaMedia(config, siteHero.jpegBuffer, 'joy_site_frame.jpg');
+        const siteMediaId = await uploadJpegBufferToMetaMedia(config, siteHero.jpegBuffer, 'joy_site_frame.jpg', 'image/jpeg');
         if (siteMediaId) {
           siteHero.metaMediaId = siteMediaId;
           siteHero.metaMediaIdAt = Date.now();
@@ -8726,9 +9388,11 @@ async function resolveJoyCannonHeaderMediaId(config, activeSite = null, override
       try {
         const dlRes = await fetch(imgUrl);
         if (dlRes && dlRes.ok) {
+          const contentType = String(dlRes.headers?.get?.('content-type') || 'image/jpeg').split(';')[0].trim();
           const buf = Buffer.from(await dlRes.arrayBuffer());
           if (buf.length > 500) {
-            const uploadedId = await uploadJpegBufferToMetaMedia(config, buf, 'joy_court_photo.jpg');
+            const ext = contentType.includes('png') ? 'png' : 'jpg';
+            const uploadedId = await uploadJpegBufferToMetaMedia(config, buf, ('joy_court_photo.' + ext), contentType);
             if (uploadedId) {
               cachedMetaHeaderMediaId = uploadedId;
               cachedMetaHeaderMediaIdAt = Date.now();
@@ -8741,7 +9405,7 @@ async function resolveJoyCannonHeaderMediaId(config, activeSite = null, override
 
     // 5. Fallback 1x1 branded court-green PNG so image-header templates NEVER fail with missing header media
     const tinyPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-    const fallbackId = await uploadJpegBufferToMetaMedia(config, Buffer.from(tinyPngBase64, 'base64'), 'bounce_padel_badge.png');
+    const fallbackId = await uploadJpegBufferToMetaMedia(config, Buffer.from(tinyPngBase64, 'base64'), 'bounce_padel_badge.png', 'image/png');
     if (fallbackId) {
       cachedMetaHeaderMediaId = fallbackId;
       cachedMetaHeaderMediaIdAt = Date.now();
@@ -8753,128 +9417,186 @@ async function resolveJoyCannonHeaderMediaId(config, activeSite = null, override
   return null;
 }
 
-async function dispatchColdJoyCannonTemplate(config, targetDigits, siteRecord, templateFields = {}, overrideJpegBuffer = null) {
-  const templates = await syncOwningWabaAndTemplates(config, false);
-  const approvedPool = templates.filter(t => t.status === 'APPROVED' || t.status === 'ACTIVE');
-  const configuredTemplate = cleanEnv(process.env.WA_CLIENT_TEMPLATE_NAME || config?.meta?.clientTemplateName, 'court_status_update_v2');
+async function postMetaTemplateWithMessagingAccount(config, basePayload) {
+  const phoneNumberId = cleanEnv(config?.meta?.phoneNumberId || process.env.META_PHONE_NUMBER_ID);
+  const wabaId = cleanEnv(config?.meta?.wabaId || process.env.META_WABA_ID || process.env.WHATSAPP_WABA_ID);
+  const accessToken = cleanEnv(config?.meta?.accessToken || process.env.META_ACCESS_TOKEN);
+  const configuredGraphUrl = config?.meta?.graphApiUrl || ('https://graph.facebook.com/' + NORMALIZED_GRAPH_VER);
 
-  // Auto-promotes court_status_update_v2 as soon as Meta flips status to APPROVED/ACTIVE; falls back to active templates while in review
-  const priorityOrder = [...new Set([
-    configuredTemplate,
-    'court_status_update_v2',
-    'court_status_update',
-    'joy_cannon_update',
-    'site_status_update'
-  ].filter(Boolean))];
-
-  const orderedTemplates = [];
-  for (const name of priorityOrder) {
-    const matches = approvedPool.filter(t => String(t.name).toLowerCase() === name.toLowerCase());
-    matches.forEach(m => orderedTemplates.push(m));
-  }
-  if (orderedTemplates.length === 0) {
-    approvedPool.forEach(t => orderedTemplates.push(t));
-  }
-
-  const sanitizeParam = (val, fallback) =>
-    String(val || fallback)
-      .replace(/[\r\n\t]+/g, ' ')
-      .replace(/\s{2,}/g, ' ')
-      .trim()
-      .slice(0, 900);
-
-  const siteLabel = sanitizeParam(
-    templateFields.courtName || (siteRecord ? getSiteDisplayName(siteRecord) : 'Bounce Padel Court'),
-    'Bounce Padel Court'
-  );
-  const phaseLabel = sanitizeParam(
-    templateFields.phaseLabel || replaceGateNumbersWithNames(String(siteRecord?.fields?.['Current Gate'] || 'Build Milestone Update'), 'en', siteRecord),
-    'Construction Milestone'
-  );
-  const progressLabel = sanitizeParam(
-    templateFields.progressLabel || 'On Track — Verified',
-    'On Track'
-  );
-  const narrativeLabel = sanitizeParam(
-    templateFields.latestUpdate || 'Site progress verified and logged to the Bounce Padel ledger.',
-    'Court construction progressing smoothly.'
-  );
-
-  const mediaId = await resolveJoyCannonHeaderMediaId(config, siteRecord, overrideJpegBuffer);
-  const metaUrl = ('' + (config.meta.graphApiUrl || ('https://graph.facebook.com/' + NORMALIZED_GRAPH_VER)) + '/' + (config.meta.phoneNumberId) + '/messages');
-
-  for (const tpl of orderedTemplates) {
-    const paramCount = Number(tpl.bodyParamCount) > 0 ? Number(tpl.bodyParamCount) : 4;
-    let rawVals;
-    if (paramCount === 1) {
-      rawVals = [siteLabel + ' — ' + phaseLabel + ': ' + narrativeLabel];
-    } else if (paramCount === 2) {
-      rawVals = [siteLabel, phaseLabel + ' (' + progressLabel + ') — ' + narrativeLabel];
-    } else if (paramCount === 3) {
-      rawVals = [siteLabel, phaseLabel + ' — ' + progressLabel, narrativeLabel];
-    } else {
-      rawVals = [siteLabel, phaseLabel, progressLabel, narrativeLabel];
-      while (rawVals.length < paramCount) {
-        rawVals.push('Bounce Padel Operations');
-      }
-    }
-
-    const bodyParams = (tpl.parameterFormat === 'NAMED' && Array.isArray(tpl.namedParamNames) && tpl.namedParamNames.length === rawVals.length)
-      ? rawVals.map((text, idx) => ({ type: 'text', parameter_name: tpl.namedParamNames[idx], text }))
-      : rawVals.map(text => ({ type: 'text', text }));
-
-    const components = [];
-    if (tpl.hasImageHeader && mediaId) {
-      components.push({
-        type: 'header',
-        parameters: [{ type: 'image', image: { id: mediaId } }]
+  const attempts = [];
+  if (wabaId) {
+    attempts.push({
+      label: 'v25.0+MAID',
+      url: ('https://graph.facebook.com/v25.0/' + (phoneNumberId) + '/messages'),
+      body: { ...basePayload, messaging_account_id: wabaId }
+    });
+    if (!configuredGraphUrl.includes('v25.0')) {
+      attempts.push({
+        label: (NORMALIZED_GRAPH_VER + '+MAID'),
+        url: ('' + (configuredGraphUrl) + '/' + (phoneNumberId) + '/messages'),
+        body: { ...basePayload, messaging_account_id: wabaId }
       });
     }
-    components.push({
-      type: 'body',
-      parameters: bodyParams
-    });
+  }
+  attempts.push({
+    label: (NORMALIZED_GRAPH_VER + '+DEFAULT'),
+    url: ('' + (configuredGraphUrl) + '/' + (phoneNumberId) + '/messages'),
+    body: { ...basePayload }
+  });
 
-    const payload = {
-      messaging_product: 'whatsapp',
-      recipient_type: 'individual',
-      to: targetDigits,
-      type: 'template',
-      template: {
-        name: tpl.name,
-        language: { code: tpl.language || 'en' },
-        components
-      }
-    };
+  let lastResult = { ok: false, status: 500, json: {}, transportLabel: 'NONE' };
 
+  for (const attempt of attempts) {
     try {
-      const res = await fetch(metaUrl, {
+      const res = await fetch(attempt.url, {
         method: 'POST',
         headers: {
-          'Authorization': ('Bearer ' + (config.meta.accessToken)),
+          'Authorization': ('Bearer ' + (accessToken)),
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(attempt.body)
       });
       const json = await res.json().catch(() => ({}));
       if (res.ok && json?.messages?.[0]?.id) {
-        console.log('[Cold Joy Cannon] Dispatched "' + tpl.name + '" [' + tpl.language + '] to +' + targetDigits + ' (MsgID: ' + json.messages[0].id + ')');
-        return { ok: true, templateName: tpl.name, language: tpl.language, messageId: json.messages[0].id };
+        return { ok: true, status: res.status, json, transportLabel: attempt.label };
       }
-      const errDetail = json?.error?.error_data?.details || json?.error?.message || res.status;
-      console.warn('[Cold Joy Cannon] Template "' + tpl.name + '" [' + tpl.language + '] rejected: ' + errDetail);
-    } catch (err) {
-      console.warn('[Cold Joy Cannon] Network error on "' + tpl.name + '":', err.message);
+
+      lastResult = { ok: false, status: res.status, json, transportLabel: attempt.label };
+      const errCode = Number(json?.error?.code || 0);
+      const errMsg = String(json?.error?.message || '');
+      console.warn('[Meta Template Transport ' + attempt.label + '] HTTP ' + res.status + ' | Code ' + errCode + ' | ' + errMsg + (json?.error?.fbtrace_id ? (' | fbtrace_id=' + json.error.fbtrace_id) : ''));
+
+      if (errCode === 100 || errCode === 132001 || res.status === 400 || res.status === 404) {
+        continue;
+      }
+      break;
+    } catch (netErr) {
+      console.warn('[Meta Template Transport ' + attempt.label + '] Network error:', netErr.message);
+      lastResult = { ok: false, status: 0, json: { error: { message: netErr.message } }, transportLabel: attempt.label };
     }
   }
 
-  return { ok: false, reason: 'All approved WABA templates rejected by Meta' };
+  return lastResult;
+}
+
+async function dispatchColdJoyCannonTemplate(config, targetDigits, siteRecord, templateFields = {}, overrideJpegBuffer = null) {
+  try {
+    const templates = await syncOwningWabaAndTemplates(config, false);
+    const approvedPool = templates.filter(t => t.status === 'APPROVED' || t.status === 'ACTIVE');
+    const configuredTemplate = cleanEnv(process.env.WA_CLIENT_TEMPLATE_NAME || config?.meta?.clientTemplateName, 'court_status_update_v2');
+
+    const priorityOrder = [...new Set([
+      configuredTemplate,
+      'court_status_update_v2',
+      'court_status_update',
+      'joy_cannon_update',
+      'site_status_update'
+    ].filter(Boolean))];
+
+    const orderedTemplates = [];
+    for (const name of priorityOrder) {
+      const matches = approvedPool.filter(t => String(t.name).toLowerCase() === name.toLowerCase());
+      matches.forEach(m => orderedTemplates.push(m));
+    }
+    if (orderedTemplates.length === 0) {
+      approvedPool.forEach(t => orderedTemplates.push(t));
+    }
+
+    const sanitizeParam = (val, fallback) =>
+      String(val || fallback)
+        .replace(/[\r\n\t]+/g, ' ')
+        .replace(/\s{2,}/g, ' ')
+        .trim()
+        .slice(0, 900);
+
+    const siteLabel = sanitizeParam(
+      templateFields.courtName || (siteRecord ? getSiteDisplayName(siteRecord) : 'Bounce Padel Court'),
+      'Bounce Padel Court'
+    );
+    const phaseLabel = sanitizeParam(
+      templateFields.phaseLabel || replaceGateNumbersWithNames(String(siteRecord?.fields?.['Current Gate'] || 'Build Milestone Update'), 'en', siteRecord),
+      'Construction Milestone'
+    );
+    const progressLabel = sanitizeParam(
+      templateFields.progressLabel || 'On Track — Verified',
+      'On Track'
+    );
+    const narrativeLabel = sanitizeParam(
+      templateFields.latestUpdate || 'Site progress verified and logged to the Bounce Padel ledger.',
+      'Court construction progressing smoothly.'
+    );
+
+    const mediaId = await resolveJoyCannonHeaderMediaId(config, siteRecord, overrideJpegBuffer);
+    const e164Target = String(targetDigits || '').startsWith('+') ? String(targetDigits) : ('+' + String(targetDigits || '').replace(/\D/g, ''));
+
+    for (const tpl of orderedTemplates) {
+      const paramCount = Number(tpl.bodyParamCount) > 0 ? Number(tpl.bodyParamCount) : 4;
+      let rawVals;
+      if (paramCount === 1) {
+        rawVals = [siteLabel + ' — ' + phaseLabel + ': ' + narrativeLabel];
+      } else if (paramCount === 2) {
+        rawVals = [siteLabel, phaseLabel + ' (' + progressLabel + ') — ' + narrativeLabel];
+      } else if (paramCount === 3) {
+        rawVals = [siteLabel, phaseLabel + ' — ' + progressLabel, narrativeLabel];
+      } else {
+        rawVals = [siteLabel, phaseLabel, progressLabel, narrativeLabel];
+        while (rawVals.length < paramCount) {
+          rawVals.push('Bounce Padel Operations');
+        }
+      }
+
+      const bodyParams = (tpl.parameterFormat === 'NAMED' && Array.isArray(tpl.namedParamNames) && tpl.namedParamNames.length === rawVals.length)
+        ? rawVals.map((text, idx) => ({ type: 'text', parameter_name: tpl.namedParamNames[idx], text }))
+        : rawVals.map(text => ({ type: 'text', text }));
+
+      const components = [];
+      if (tpl.hasImageHeader && mediaId) {
+        components.push({
+          type: 'header',
+          parameters: [{ type: 'image', image: { id: mediaId } }]
+        });
+      }
+      components.push({
+        type: 'body',
+        parameters: bodyParams
+      });
+
+      const basePayload = {
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: e164Target,
+        type: 'template',
+        template: {
+          name: tpl.name,
+          language: { policy: 'deterministic', code: tpl.language || 'en' },
+          components
+        }
+      };
+
+      const sendOutcome = await postMetaTemplateWithMessagingAccount(config, basePayload);
+      if (sendOutcome.ok && sendOutcome.json?.messages?.[0]?.id) {
+        console.log('[Cold Joy Cannon] Dispatched "' + tpl.name + '" [' + tpl.language + ' via ' + sendOutcome.transportLabel + '] to ' + e164Target + ' (MsgID: ' + sendOutcome.json.messages[0].id + ')');
+        return {
+          ok: true,
+          templateName: tpl.name,
+          language: tpl.language,
+          transport: sendOutcome.transportLabel,
+          messageId: sendOutcome.json.messages[0].id
+        };
+      }
+    }
+
+    return { ok: false, reason: 'All approved Messaging Account templates rejected by Meta' };
+  } catch (err) {
+    console.error('[dispatchColdJoyCannonTemplate Exception]:', err.message);
+    return { ok: false, reason: err.message };
+  }
 }
 
 async function handleMetaTemplateDiagnosticOrTest(config, rawCommand, activeSite, dispatchTarget) {
   try {
     const trimmed = String(rawCommand || '').trim();
-    const isTestFire = /^\/joy-test\b/i.test(trimmed);
+    const isTestFire = /^\/?joy-test\b/i.test(trimmed);
     const configuredTemplate = cleanEnv(process.env.WA_CLIENT_TEMPLATE_NAME || config?.meta?.clientTemplateName, 'court_status_update_v2');
 
     const [discoveredTemplates, alignment] = await Promise.all([
@@ -8883,29 +9605,29 @@ async function handleMetaTemplateDiagnosticOrTest(config, rawCommand, activeSite
     ]);
 
     if (!isTestFire) {
-      const ownerHint = alignment.discoveredOwnerWabas.length > 0
-        ? ('\n• *Actual WABA owning `' + (alignment.configuredPhoneId) + '` from token:* ' + alignment.discoveredOwnerWabas.map(w => ('`' + w.id + '` (' + w.name + ')')).join(', '))
-        : '';
-
       const alignmentBadge = alignment.phoneFoundInWaba
-        ? ('✅ *WABA Alignment:* Phone ID `' + (alignment.configuredPhoneId) + '` (' + (alignment.phoneDetails?.display_phone_number || 'verified') + ') belongs to WABA `' + (alignment.configuredWabaId) + '`')
-        : ('🚨 *WABA MISMATCH DETECTED:* Phone ID `' + (alignment.configuredPhoneId) + '` (' + (alignment.phoneDetails?.display_phone_number || 'unknown') + ') is *NOT* listed under WABA `' + (alignment.configuredWabaId) + '`!\n' +
-           '• *Phones inside WABA `' + (alignment.configuredWabaId) + '` (`' + (alignment.wabaPhones.length) + '`):* ' +
-           (alignment.wabaPhones.length > 0
-             ? alignment.wabaPhones.map(p => ('`' + (p.id) + '` (' + (p.display_phone_number) + ' - ' + (p.verified_name || '') + ')')).join(', ')
-             : '_0 phone numbers attached to this WABA_') +
-           ownerHint +
-           '\n👉 _Fix: Set `META_WABA_ID` in Render to the WABA that owns `' + (alignment.configuredPhoneId) + '`._');
+        ? ('✅ *WABA Alignment:* Phone ID `' + (alignment.configuredPhoneId) + '` (' + (alignment.phoneDetails?.display_phone_number || 'verified') + ') belongs to Messaging Account `' + (alignment.configuredWabaId) + '`')
+        : ('🚨 *WABA MISMATCH DETECTED:* Phone ID `' + (alignment.configuredPhoneId) + '` is *NOT* listed under Messaging Account `' + (alignment.configuredWabaId) + '`!');
 
-      const phoneHealthLine = alignment.phoneDetails
-        ? ('📞 *Sender Status:* `' + (alignment.phoneDetails.status || 'UNKNOWN') + '` | Name: `' + (alignment.phoneDetails.name_status || 'UNKNOWN') + '` | Platform: `' + (alignment.phoneDetails.platform_type || 'CLOUD_API') + '`')
-        : ('📞 *Sender Status:* ' + (alignment.error || 'Could not inspect phone ID'));
+      const pd = alignment.phoneDetails || {};
+      const wd = alignment.wabaDetails || {};
+      const phoneHealthLine =
+        ('📞 *Sender:* `' + (pd.status || 'UNKNOWN') + '` | Name: `' + (pd.name_status || 'UNKNOWN') + '` | Mode: `' + (pd.account_mode || 'UNKNOWN') + '` | Coexist: `' + String(Boolean(pd.is_on_biz_app)) + '`');
+      const wabaHealthLine =
+        ('🏢 *Messaging Account Health:* Review=`' + (wd.account_review_status || 'UNKNOWN') + '` | BizVerify=`' + (wd.business_verification_status || 'UNKNOWN') + '` | NS=`' + (wd.message_template_namespace || 'NONE') + '` | Apps=`' + (alignment.subscribedApps.join(', ') || 'NONE') + '`');
+
+      const portfolioLines = (alignment.allPortfolioMessagingAccounts && alignment.allPortfolioMessagingAccounts.length > 0)
+        ? ('🗂️ *Reachable Messaging Accounts (' + alignment.allPortfolioMessagingAccounts.length + '):*\n' +
+           alignment.allPortfolioMessagingAccounts.map(a =>
+             ('• `' + a.id + '` (' + a.name + ') — Phone Match: ' + (a.hasConfiguredPhone ? '✅' : '❌') + ' | Templates: *' + a.templateCount + '*')
+           ).join('\n') + '\n')
+        : '';
 
       const tplLines = (discoveredTemplates && discoveredTemplates.length > 0)
         ? discoveredTemplates.map(t =>
-            ('• *' + (t.name) + '* — `' + (t.status || 'APPROVED') + '` | `' + (t.language) + '` | ' + (t.category) + ' | Body Params: *' + (t.bodyParamCount) + '* | Header: ' + (t.hasImageHeader ? '🖼️ IMAGE' : (t.hasTextHeader ? '📝 TEXT' : 'None')))
+            ('• *' + (t.name) + '* — `' + (t.status || 'APPROVED') + '` | `' + (t.language) + '` | ' + (t.category) + ' | Format: `' + (t.parameterFormat) + '` | Params: *' + (t.bodyParamCount) + '* | Header: ' + (t.hasImageHeader ? '🖼️ IMAGE' : (t.hasTextHeader ? '📝 TEXT' : 'None')))
           ).join('\n')
-        : ('⚠️ Zero templates returned from WABA `' + (alignment.configuredWabaId) + '`.');
+        : ('⚠️ Zero templates returned from Messaging Account `' + (alignment.configuredWabaId) + '`.');
 
       return await whatsapp.sendWhatsAppMessage(
         config,
@@ -8914,15 +9636,17 @@ async function handleMetaTemplateDiagnosticOrTest(config, rawCommand, activeSite
         '──────────────────────────────\n' +
         (alignmentBadge + '\n') +
         (phoneHealthLine + '\n') +
-        ('⚙️ *Primary Target Template:* `' + (configuredTemplate) + '` _(auto-promotes when APPROVED; falls back to active templates meanwhile)_\n') +
+        (wabaHealthLine + '\n') +
+        portfolioLines +
+        ('⚙️ *Active Target:* `' + (configuredTemplate) + '` _(sending with `messaging_account_id=' + (alignment.configuredWabaId) + '`)_\n') +
         '──────────────────────────────\n' +
         (tplLines + '\n') +
         '──────────────────────────────\n' +
-        ('_Run `/joy-test +14379287172` to fire a live Cold Joy Cannon test now._')
+        ('_Run `/joy-test +14379287172` to fire a live Cold Joy Cannon test with `messaging_account_id`._')
       );
     }
 
-    const argsAfterCmd = trimmed.replace(/^\/joy-test\s*/i, '').trim();
+    const argsAfterCmd = trimmed.replace(/^\/?joy-test\s*/i, '').trim();
     const phoneMatch = argsAfterCmd.match(/(\+?\d[\d\s\-()]{8,18}\d)/);
     const argPhoneRaw = phoneMatch ? phoneMatch[1].trim() : '';
     const remainderText = phoneMatch ? argsAfterCmd.replace(phoneMatch[1], '').trim() : argsAfterCmd;
@@ -8935,6 +9659,7 @@ async function handleMetaTemplateDiagnosticOrTest(config, rawCommand, activeSite
       return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, '⚠️ Provide a valid E.164 phone number, e.g. `/joy-test +14379287172`.');
     }
 
+    const e164Target = '+' + targetDigits;
     const siteLabel = activeSite ? getSiteDisplayName(activeSite) : 'Trounce Court 1';
     const approvedPool = (discoveredTemplates || []).filter(t => t.status === 'APPROVED' || t.status === 'ACTIVE');
 
@@ -8948,46 +9673,31 @@ async function handleMetaTemplateDiagnosticOrTest(config, rawCommand, activeSite
         ].filter(Boolean))];
 
     const mediaId = await resolveJoyCannonHeaderMediaId(config, activeSite);
-    const metaUrl = ('' + (config.meta.graphApiUrl || ('https://graph.facebook.com/' + NORMALIZED_GRAPH_VER)) + '/' + (config.meta.phoneNumberId) + '/messages');
 
     await whatsapp.sendWhatsAppMessage(
       config,
       dispatchTarget,
-      ('⏳ Firing Cold Joy Cannon (`' + (candidateTemplateNames.join(' -> ')) + '`, Media-ID `' + (mediaId || 'none') + '`) to *+' + (targetDigits) + '* (' + (siteLabel) + ')...')
+      ('⏳ Firing Cold Joy Cannon (`' + (candidateTemplateNames.join(' -> ')) + '`, MAID=`' + (alignment.configuredWabaId) + '`, Media-ID=`' + (mediaId || 'none') + '`) to *' + (e164Target) + '* (' + (siteLabel) + ')...')
     );
 
     let lastErrCode = null;
     let lastErrMsg = 'Unknown error';
-    const attemptsLog = [];
+    let lastTraceId = '';
     const detailErrors = [];
 
     for (const tplName of candidateTemplateNames) {
       const matchingTpls = approvedPool.filter(t => String(t.name || '').toLowerCase() === tplName.toLowerCase());
-      const nonApprovedMeta = (discoveredTemplates || []).find(t => String(t.name || '').toLowerCase() === tplName.toLowerCase());
-
-      if (matchingTpls.length === 0) {
-        if (nonApprovedMeta) {
-          attemptsLog.push(tplName + ':SKIPPED(' + nonApprovedMeta.status + ')');
-          detailErrors.push(tplName + ': currently `' + nonApprovedMeta.status + '` in Meta review — cascading to active fallback');
-        } else {
-          attemptsLog.push(tplName + ':NOT_IN_WABA');
-        }
-        continue;
-      }
+      if (matchingTpls.length === 0) continue;
 
       for (const tplMeta of matchingTpls) {
         const paramCount = Number(tplMeta.bodyParamCount) > 0 ? Number(tplMeta.bodyParamCount) : 4;
-        const sampleValues = paramCount === 1
-          ? [siteLabel + ' — Glass installed (4/8 Verified): Tempered glass panels seated and clamped cleanly.']
-          : (paramCount === 2
-              ? [siteLabel, 'Glass installed (4/8 Verified) — Tempered glass panels seated and clamped cleanly.']
-              : (paramCount === 3
-                  ? [siteLabel, 'Glass installed — 50% (4/8) On Track', 'Tempered glass panels seated and clamped cleanly.']
-                  : [siteLabel, 'Glass installed', '50% (4/8) — On Track', 'Tempered glass panels seated and clamped cleanly.']));
-
-        while (sampleValues.length < paramCount) {
-          sampleValues.push('Bounce Padel Operations');
-        }
+        const sampleValues = [
+          siteLabel,
+          'Glass installed',
+          '50% (4/8) — On Track',
+          'Tempered glass panels seated and clamped cleanly.'
+        ].slice(0, paramCount);
+        while (sampleValues.length < paramCount) sampleValues.push('Bounce Padel Operations');
 
         const bodyParams = (tplMeta.parameterFormat === 'NAMED' && Array.isArray(tplMeta.namedParamNames) && tplMeta.namedParamNames.length === sampleValues.length)
           ? sampleValues.map((text, idx) => ({ type: 'text', parameter_name: tplMeta.namedParamNames[idx], text }))
@@ -8999,57 +9709,77 @@ async function handleMetaTemplateDiagnosticOrTest(config, rawCommand, activeSite
         }
         components.push({ type: 'body', parameters: bodyParams });
 
-        const payload = {
+        const basePayload = {
           messaging_product: 'whatsapp',
           recipient_type: 'individual',
-          to: targetDigits,
+          to: e164Target,
           type: 'template',
           template: {
             name: tplMeta.name,
-            language: { code: tplMeta.language || 'en' },
+            language: { policy: 'deterministic', code: tplMeta.language || 'en' },
             components
           }
         };
 
-        const metaRes = await fetch(metaUrl, {
-          method: 'POST',
-          headers: {
-            'Authorization': ('Bearer ' + (config.meta.accessToken)),
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify(payload)
-        });
-
-        const metaJson = await metaRes.json().catch(() => ({}));
-        if (metaRes.ok && metaJson?.messages?.[0]?.id) {
+        const sendOutcome = await postMetaTemplateWithMessagingAccount(config, basePayload);
+        if (sendOutcome.ok && sendOutcome.json?.messages?.[0]?.id) {
           return await whatsapp.sendWhatsAppMessage(
             config,
             dispatchTarget,
             '🎉 *COLD JOY CANNON FIRED SUCCESSFULLY!*\n' +
             '──────────────────────────────\n' +
-            ('• *Recipient:* +' + (targetDigits) + '\n') +
-            ('• *Template:* `' + (tplMeta.name) + '` (`' + (tplMeta.language) + '`, ' + (tplMeta.hasImageHeader ? 'IMAGE_ID' : 'TEXT') + ')\n') +
-            ('• *Message ID:* `' + (metaJson.messages[0].id) + '`\n') +
+            ('• *Recipient:* ' + (e164Target) + '\n') +
+            ('• *Template:* `' + (tplMeta.name) + '` (`' + (tplMeta.language) + '`, `' + (sendOutcome.transportLabel) + '`)\n') +
+            ('• *Messaging Account ID:* `' + (alignment.configuredWabaId) + '`\n') +
+            ('• *Message ID:* `' + (sendOutcome.json.messages[0].id) + '`\n') +
             ('• *Court:* ' + (siteLabel) + '\n\n') +
             '_Check `/deliveries` in 5 seconds to confirm Meta `SENT` / `DELIVERED` status!_'
           );
         }
 
-        lastErrCode = metaJson?.error?.code || metaRes.status;
-        lastErrMsg = metaJson?.error?.error_data?.details || metaJson?.error?.message || JSON.stringify(metaJson).slice(0, 220);
-        attemptsLog.push(tplMeta.name + ':' + tplMeta.language + '->' + lastErrCode);
-        detailErrors.push(tplMeta.name + ' [' + tplMeta.language + ']: ' + lastErrMsg);
+        const errObj = sendOutcome.json?.error || {};
+        lastErrCode = errObj.code || sendOutcome.status;
+        lastErrMsg = errObj.error_data?.details || errObj.message || JSON.stringify(sendOutcome.json).slice(0, 220);
+        if (errObj.fbtrace_id) lastTraceId = errObj.fbtrace_id;
+        detailErrors.push(tplMeta.name + ' [' + tplMeta.language + '/' + sendOutcome.transportLabel + ']: ' + lastErrMsg);
       }
     }
+
+    // Run Control Probes with messaging_account_id so we know immediately if Meta's backend store is desynced
+    let controlSummary = '';
+    try {
+      const [emptyOutcome, hwOutcome] = await Promise.all([
+        postMetaTemplateWithMessagingAccount(config, {
+          messaging_product: 'whatsapp',
+          to: e164Target,
+          type: 'template',
+          template: { name: 'court_status_update_v2', language: { code: 'en' } }
+        }),
+        postMetaTemplateWithMessagingAccount(config, {
+          messaging_product: 'whatsapp',
+          to: e164Target,
+          type: 'template',
+          template: { name: 'hello_world', language: { code: 'en_US' } }
+        })
+      ]);
+      const emptyCode = emptyOutcome.ok ? 'OK' : (emptyOutcome.json?.error?.code || emptyOutcome.status);
+      const hwCode = hwOutcome.ok ? 'OK' : (hwOutcome.json?.error?.code || hwOutcome.status);
+      const modeStr = alignment.phoneDetails?.account_mode || 'UNKNOWN';
+      const revStr = alignment.wabaDetails?.account_review_status || 'UNKNOWN';
+      const nsStr = alignment.wabaDetails?.message_template_namespace || 'NONE';
+      controlSummary =
+        '\n• *Control Probes (with MAID):* Empty-Params=`' + emptyCode + '` | `hello_world`=`' + hwCode + '`\n' +
+        '• *Meta Account State:* Mode=`' + modeStr + '` | Review=`' + revStr + '` | NS=`' + nsStr + '`\n' +
+        (lastTraceId ? ('• *Meta `fbtrace_id` (for Support):* `' + lastTraceId + '`') : '');
+    } catch (ctrlErr) {}
 
     return await whatsapp.sendWhatsAppMessage(
       config,
       dispatchTarget,
       '❌ *Cold Joy Cannon Rejected by Meta*\n' +
-      ('• *Recipient:* +' + (targetDigits) + '\n') +
+      ('• *Recipient:* ' + (e164Target) + '\n') +
       ('• *Last Code:* `' + (lastErrCode) + '`\n') +
-      ('• *Exact Meta Details:*\n' + (detailErrors.join('\n') || lastErrMsg) + '\n') +
-      ('• *Probed:* ' + (attemptsLog.join(' | ')))
+      ('• *Exact Meta Details:*\n' + (detailErrors.join('\n') || lastErrMsg) + controlSummary)
     );
   } catch (err) {
     return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, ('⚠️ Template test error: ' + (err.message)));
