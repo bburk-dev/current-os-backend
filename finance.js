@@ -110,11 +110,6 @@ function normalizeHstNumber(rawVal) {
   return cleaned;
 }
 
-/**
- * Force-refreshes Airtable Workers right before payout staging or QBO Bill posting so
- * newly entered HST Numbers, Hourly Rates, Flat Court Rates, or QBO Vendor Names are
- * never missed due to stale-while-revalidate RAM cache windows.
- */
 async function fetchLiveWorkersPool(config, fallbackWorkers = null) {
   if (typeof config?.getCachedWorkers === 'function') {
     try {
@@ -163,10 +158,6 @@ function resolveFreshWorkerRecord(liveWorkers = [], workerRecord = null, workerI
   return workerRecord || null;
 }
 
-/**
- * Computes subcontractor tax breakdown while keeping accepted out-of-pocket receipts
- * strictly as an untaxed 100% gross pass-through (receipt total already includes merchant HST).
- */
 function computeSubcontractorTaxBreakdown(laborSubtotalCad, rawHstNumber, reimbursementGrossCad = 0) {
   const subtotal = Number(Math.max(0, parseFloat(laborSubtotalCad || 0)).toFixed(2));
   const reimbursement = Number(Math.max(0, parseFloat(reimbursementGrossCad || 0)).toFixed(2));
@@ -194,10 +185,6 @@ function workerHasBookkeepingPill(workerRecord) {
   return getWorkerNormalizedRoles(workerRecord).some(r => r === 'bookkeeping' || r === 'bookkeeper');
 }
 
-/**
- * Resolves the WhatsApp E.164 destination(s) of active Workers holding the "Payroll"
- * role pill in Airtable (Bob only, keeping payroll, rent & receipt triage noise-free).
- */
 async function resolvePayrollApproverPhones(config, preloadedWorkers = null) {
   let workers = Array.isArray(preloadedWorkers) && preloadedWorkers.length > 0
     ? preloadedWorkers
@@ -233,10 +220,6 @@ async function resolvePayrollApproverPhones(config, preloadedWorkers = null) {
   return fallbackAdmin ? [fallbackAdmin] : [];
 }
 
-/**
- * Resolves the WhatsApp E.164 destination(s) of active Workers holding the "Bookkeeping"
- * role pill in Airtable (e.g., Vanessa Jackson).
- */
 async function resolveBookkeepingPhones(config, preloadedWorkers = null) {
   let workers = Array.isArray(preloadedWorkers) && preloadedWorkers.length > 0
     ? preloadedWorkers
