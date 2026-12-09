@@ -10330,7 +10330,7 @@ app.post('/webhook', async (req, res) => {
   }
 });
 // ====================================================================
-// 5. IDENTITY BOUNCER, DYNAMIC WABA TEMPLATE CASCADE & ATOMIC BOOT
+// 5. IDENTITY BOUNCER, DIRECT WABA TEMPLATE ENGINE & ATOMIC BOOT
 // ====================================================================
 
 async function resolveIdentity(rawPhone) {
@@ -10390,7 +10390,8 @@ async function resolveIdentity(rawPhone) {
 let cachedApprovedWabaTemplates = null;
 let cachedApprovedWabaTemplatesAtMs = 0;
 const WABA_TEMPLATE_CACHE_TTL_MS = 5 * 60 * 1000;
-const FALLBACK_PADEL_HERO_IMAGE_URL = 'https://images.unsplash.com/photo-1698246479704-aebc2fdfbc02?q=80&w=600&auto=format&fit=crop';
+const FALLBACK_PADEL_HERO_IMAGE_URL = 'https://images.unsplash.com/photo-1698246479704-aebc2fdfbc02?q=80&w=800&auto=format&fit=crop';
+const cachedMetaHeroMediaIdsByUrl = new Map();
 
 function parseWabaTemplateMetadata(rawTpl = {}) {
   const comps = Array.isArray(rawTpl.components) ? rawTpl.components : [];
@@ -10560,11 +10561,124 @@ function resolveBestHeroImageUrlForSite(activeCfg, explicitImageUrl = null, targ
     }
   }
 
+  if (Array.isArray(memoryCache.sites)) {
+    for (const s of memoryCache.sites) {
+      const rawM = s?.fields?.['Latest Video Link'];
+      if (Array.isArray(rawM)) {
+        const hit = rawM.find(a => isSafeHttpsImage(a?.url || a));
+        if (hit) return String(hit.url || hit).trim();
+      } else if (isSafeHttpsImage(rawM)) {
+        return String(rawM).trim();
+      }
+    }
+  }
+
   if (isSafeHttpsImage(activeCfg?.meta?.defaultHeroImageUrl)) {
     return activeCfg.meta.defaultHeroImageUrl.trim();
   }
 
   return FALLBACK_PADEL_HERO_IMAGE_URL;
+}
+
+/**
+ * Downloads an HTTPS image into RAM and uploads it directly to Meta's
+ * /{phoneNumberId}/media endpoint so IMAGE-header templates use a guaranteed
+ * Meta-hosted `media_id` rather than relying on Meta's servers fetching external URLs.
+ */
+async function uploadImageToMetaMediaId(activeCfg, imageUrl, optionalBuffer = null) {
+  if (!activeCfg?.meta?.phoneNumberId || !activeCfg?.meta?.accessToken) return null;
+
+  const cacheKey = optionalBuffer ? null : String(imageUrl || '').trim();
+  if (cacheKey && cachedMetaHeroMediaIdsByUrl.has(cacheKey)) {
+    const cached = cachedMetaHeroMediaIdsByUrl.get(cacheKey);
+    if (Date.now() - cached.createdAtMs < 20 * 60 * 1000) {
+      return cached.mediaId;
+    }
+    cachedMetaHeroMediaIdsByUrl.delete(cacheKey);
+  }
+
+  let imgBuf = Buffer.isBuffer(optionalBuffer) ? optionalBuffer : null;
+  let mimeType = 'image/jpeg';
+
+  if (!imgBuf && cacheKey) {
+    try {
+      const dlRes = await fetchWithExponentialBackoff(cacheKey, {
+        headers: { 'User-Agent': 'TitanOS/6.4.3', 'Accept': 'image/jpeg,image/png,image/*;q=0.8' }
+      }, 1, 12000);
+      if (dlRes && dlRes.ok) {
+        const ct = String(dlRes.headers?.get?.('content-type') || '').toLowerCase();
+        if (ct.includes('png')) mimeType = 'image/png';
+        const arrBuf = await dlRes.arrayBuffer();
+        if (arrBuf && arrBuf.byteLength > 400) {
+          imgBuf = Buffer.from(arrBuf);
+        }
+      }
+    } catch (dlErr) {
+      console.warn('[Meta Media Upload] Source image download warning:', dlErr.message);
+    }
+  }
+
+  if (!imgBuf || imgBuf.length < 400) return null;
+
+  try {
+    const boundary = '----TitanMetaMedia' + crypto.randomUUID().replace(/-/g, '');
+    const ext = mimeType === 'image/png' ? 'png' : 'jpg';
+    const pre = Buffer.from(
+      '--' + boundary + '\r\n' +
+      'Content-Disposition: form-data; name="messaging_product"\r\n\r\n' +
+      'whatsapp\r\n' +
+      '--' + boundary + '\r\n' +
+      'Content-Disposition: form-data; name="type"\r\n\r\n' +
+      mimeType + '\r\n' +
+      '--' + boundary + '\r\n' +
+      'Content-Disposition: form-data; name="file"; filename="court_update.' + ext + '"\r\n' +
+      'Content-Type: ' + mimeType + '\r\n\r\n',
+      'utf8'
+    );
+    const post = Buffer.from('\r\n--' + boundary + '--\r\n', 'utf8');
+    const multipartBody = Buffer.concat([pre, imgBuf, post]);
+
+    const mediaEndpoint = (activeCfg.meta.graphApiUrl + '/' + activeCfg.meta.phoneNumberId + '/media');
+
+    let uploadJson = null;
+    if (whatsapp && typeof whatsapp.postRawHttpsBuffer === 'function') {
+      const rawUp = await whatsapp.postRawHttpsBuffer(
+        mediaEndpoint,
+        {
+          'Authorization': ('Bearer ' + activeCfg.meta.accessToken),
+          'Content-Type': ('multipart/form-data; boundary=' + boundary)
+        },
+        multipartBody,
+        20000
+      );
+      if (rawUp && rawUp.ok) {
+        uploadJson = JSON.parse(rawUp.bodyText || '{}');
+      } else {
+        console.warn('[Meta Media Upload] HTTP ' + (rawUp ? rawUp.status : 'NET') + ': ' + String(rawUp?.bodyText || '').slice(0, 160));
+      }
+    } else {
+      const upRes = await fetchWithExponentialBackoff(mediaEndpoint, {
+        method: 'POST',
+        headers: {
+          'Authorization': ('Bearer ' + activeCfg.meta.accessToken),
+          'Content-Type': ('multipart/form-data; boundary=' + boundary)
+        },
+        body: multipartBody
+      }, 1, 20000);
+      if (upRes && upRes.ok) {
+        uploadJson = await upRes.json().catch(() => ({}));
+      }
+    }
+
+    const mediaId = uploadJson?.id ? String(uploadJson.id).trim() : null;
+    if (mediaId && cacheKey) {
+      cachedMetaHeroMediaIdsByUrl.set(cacheKey, { mediaId, createdAtMs: Date.now() });
+    }
+    return mediaId;
+  } catch (err) {
+    console.warn('[Meta Media Upload] Exception:', err.message);
+    return null;
+  }
 }
 
 function buildTemplateBodyParamsForSchema(tplMeta, fourSlots) {
@@ -10575,8 +10689,8 @@ function buildTemplateBodyParamsForSchema(tplMeta, fourSlots) {
       const lower = String(pName || '').toLowerCase();
       let val = latestUpdate;
       if (/project|site|court|club|venue|location|name/.test(lower)) val = courtName;
-      else if (/milestone|stage|gate|phase|task|status/.test(lower) && idx <= 1) val = phaseLabel;
-      else if (/progress|readiness|percent|bar/.test(lower)) val = progressLabel;
+      else if (/milestone|stage|gate|phase|task|status|alert/.test(lower) && idx <= 1) val = phaseLabel;
+      else if (/progress|readiness|percent|bar|request|from/.test(lower)) val = progressLabel;
       else if (/summary|detail|note|update|message|description/.test(lower)) val = latestUpdate;
       else if (idx === 0) val = courtName;
       else if (idx === 1) val = phaseLabel;
@@ -10597,10 +10711,11 @@ function buildTemplateBodyParamsForSchema(tplMeta, fourSlots) {
     ];
   }
   if (count === 3) {
+    // Matches titan_ops_alert (3p, no hdr) cleanly: {{1}} Court/Site, {{2}} Details, {{3}} Phase/Progress
     return [
       { type: 'text', text: courtName },
-      { type: 'text', text: sanitizeColdTemplateParam(phaseLabel + ' — ' + progressLabel) },
-      { type: 'text', text: latestUpdate }
+      { type: 'text', text: sanitizeColdTemplateParam(phaseLabel + ' (' + progressLabel + ') — ' + latestUpdate) },
+      { type: 'text', text: sanitizeColdTemplateParam(progressLabel) }
     ];
   }
 
@@ -10617,109 +10732,68 @@ function buildTemplateBodyParamsForSchema(tplMeta, fourSlots) {
 }
 
 /**
- * Dynamic Cold Joy Cannon Template Dispatcher:
- * Introspects live APPROVED templates from the WABA, matches exact language &
- * header/body parameter schemas, and cascades across court_status_update_v2 ->
- * court_status_update -> joy_cannon_update so a single template 132001 edge miss
- * never blocks delivery.
+ * Direct-Only Cold Template Dispatcher:
+ * NEVER calls whatsapp.sendWhatsAppTemplateDetailed (eliminating the en_GB / en_CA
+ * brute-force locale loop). Uses strictly the exact `language` code returned by
+ * Meta's live WABA catalog (`en`), uploads IMAGE headers to Meta's `/media` endpoint
+ * for a deterministic `media_id` (falling back to `image.link`), and cascades
+ * across court_status_update_v2 -> court_status_update -> joy_cannon_update -> titan_ops_alert.
  */
-CONFIG.dispatchColdJoyCannonTemplate = async (cfg, targetPhone, opts = {}) => {
-  const activeCfg = cfg || CONFIG;
-  const cleanRecipient = whatsapp.normalizeE164Phone
-    ? whatsapp.normalizeE164Phone(targetPhone)
-    : String(targetPhone || '').replace(/\D/g, '');
-  if (!cleanRecipient) return { ok: false, reason: 'Missing recipient phone' };
-
-  let approvedList = await fetchLiveApprovedWabaTemplates(activeCfg, false);
-  if (!Array.isArray(approvedList) || approvedList.length === 0) {
-    approvedList = await fetchLiveApprovedWabaTemplates(activeCfg, true);
-  }
-
-  const preferredNames = [
-    opts.templateName,
-    activeCfg?.meta?.clientTemplateName,
-    ACTIVE_CLIENT_TEMPLATE_NAME,
-    'court_status_update_v2',
-    'court_status_update',
-    'joy_cannon_update'
-  ].filter(Boolean);
-
-  const candidates = buildOrderedApprovedTemplateCandidates(approvedList, preferredNames);
-  if (candidates.length === 0) {
-    return {
-      ok: false,
-      reason: 'No live APPROVED/ACTIVE client templates found on WABA ' + (activeCfg?.meta?.wabaId || 'unset')
-    };
-  }
-
-  const courtName = sanitizeColdTemplateParam(opts.courtName, 'Bounce Padel Court');
-  const phaseLabel = sanitizeColdTemplateParam(opts.phaseLabel, 'In Progress');
-  const progressLabel = sanitizeColdTemplateParam(opts.progressLabel, 'On Track');
-  const latestUpdate = sanitizeColdTemplateParam(opts.latestUpdate, 'Field progress verified.');
-  const heroImageUrl = resolveBestHeroImageUrlForSite(activeCfg, opts.imageUrl, opts.targetSite || null);
-
+async function postDirectApprovedWabaTemplate(activeCfg, cleanRecipient, tpl, slotsObj = {}) {
   const endpoint = (activeCfg.meta.graphApiUrl + '/' + activeCfg.meta.phoneNumberId + '/messages');
-  const failureReasons = [];
+  const courtName = sanitizeColdTemplateParam(slotsObj.courtName, 'Bounce Padel Court');
+  const phaseLabel = sanitizeColdTemplateParam(slotsObj.phaseLabel, 'In Progress');
+  const progressLabel = sanitizeColdTemplateParam(slotsObj.progressLabel, 'On Track');
+  const latestUpdate = sanitizeColdTemplateParam(slotsObj.latestUpdate, 'Field progress verified.');
 
-  for (const tpl of candidates) {
-    if (whatsapp && typeof whatsapp.sendWhatsAppTemplateDetailed === 'function') {
-      try {
-        const waRes = await whatsapp.sendWhatsAppTemplateDetailed(
-          activeCfg,
-          cleanRecipient,
-          tpl.name,
-          {
-            projectName: courtName,
-            milestoneTitle: phaseLabel,
-            progressStr: progressLabel,
-            summary: latestUpdate
-          },
-          tpl.hasImageHeader ? heroImageUrl : null,
-          [tpl]
-        );
-        if (waRes && waRes.ok) {
-          return {
-            ok: true,
-            templateName: tpl.name,
-            language: tpl.language,
-            wamid: waRes.wamid || null
-          };
-        }
-        if (waRes?.reason) {
-          failureReasons.push(tpl.name + '[' + tpl.language + ']: ' + waRes.reason);
-        }
-      } catch (waHelperErr) {
-        console.warn('[Cold Joy Cannon] whatsapp.sendWhatsAppTemplateDetailed warning for ' + tpl.name + ':', waHelperErr.message);
-      }
-    }
+  const bodyParams = Array.isArray(slotsObj.explicitBodyParams) && slotsObj.explicitBodyParams.length === tpl.bodyParamCount
+    ? slotsObj.explicitBodyParams.map(v => ({ type: 'text', text: sanitizeColdTemplateParam(v) }))
+    : buildTemplateBodyParamsForSchema(tpl, [courtName, phaseLabel, progressLabel, latestUpdate]);
 
-    const components = [];
-    if (tpl.hasImageHeader && heroImageUrl) {
-      components.push({
-        type: 'header',
-        parameters: [{ type: 'image', image: { link: heroImageUrl } }]
+  const headerVariants = [];
+  if (tpl.hasImageHeader) {
+    const heroBuf = slotsObj.targetSite?.id ? latestSiteBatchHeroUrls.get(slotsObj.targetSite.id)?.jpegBuffer : null;
+    const heroUrl = slotsObj.heroImageUrl || resolveBestHeroImageUrlForSite(activeCfg, null, slotsObj.targetSite || null);
+    const uploadedMediaId = await uploadImageToMetaMediaId(activeCfg, heroUrl, heroBuf);
+    if (uploadedMediaId) {
+      headerVariants.push({
+        label: 'media_id',
+        comp: { type: 'header', parameters: [{ type: 'image', image: { id: uploadedMediaId } }] }
       });
-    } else if (tpl.hasTextHeader && tpl.textHeaderParamCount > 0) {
-      const hdrParams = [];
-      for (let i = 0; i < tpl.textHeaderParamCount; i++) {
-        const pObj = { type: 'text', text: courtName };
-        if (Array.isArray(tpl.headerNamedParams) && tpl.headerNamedParams[i]) {
-          pObj.parameter_name = tpl.headerNamedParams[i];
-        }
-        hdrParams.push(pObj);
-      }
-      components.push({ type: 'header', parameters: hdrParams });
     }
+    if (heroUrl) {
+      headerVariants.push({
+        label: 'image_link',
+        comp: { type: 'header', parameters: [{ type: 'image', image: { link: heroUrl } }] }
+      });
+    }
+  } else if (tpl.hasTextHeader && tpl.textHeaderParamCount > 0) {
+    const hdrParams = [];
+    for (let i = 0; i < tpl.textHeaderParamCount; i++) {
+      const pObj = { type: 'text', text: courtName };
+      if (Array.isArray(tpl.headerNamedParams) && tpl.headerNamedParams[i]) {
+        pObj.parameter_name = tpl.headerNamedParams[i];
+      }
+      hdrParams.push(pObj);
+    }
+    headerVariants.push({
+      label: 'text_hdr',
+      comp: { type: 'header', parameters: hdrParams }
+    });
+  } else {
+    headerVariants.push({ label: 'no_hdr', comp: null });
+  }
 
-    const bodyParams = Array.isArray(opts.bodyParameters) && opts.bodyParameters.length > 0 && tpl.bodyParamCount === opts.bodyParameters.length
-      ? opts.bodyParameters
-      : buildTemplateBodyParamsForSchema(tpl, [courtName, phaseLabel, progressLabel, latestUpdate]);
+  let lastReason = 'Rejected by Meta';
 
+  for (const variant of headerVariants) {
+    const components = [];
+    if (variant.comp) components.push(variant.comp);
     if (bodyParams.length > 0) {
       components.push({ type: 'body', parameters: bodyParams });
     }
 
-    const directPayload = {
+    const payload = {
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
       to: cleanRecipient,
@@ -10738,42 +10812,93 @@ CONFIG.dispatchColdJoyCannonTemplate = async (cfg, targetPhone, opts = {}) => {
           'Authorization': ('Bearer ' + activeCfg.meta.accessToken),
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify(directPayload)
+        body: JSON.stringify(payload)
       }, 0, 15000);
 
       if (res && res.ok) {
         const resJson = await res.json().catch(() => ({}));
+        const wamid = resJson?.messages?.[0]?.id || null;
+        console.log('[Direct WABA Template] Delivered "' + tpl.name + '" [' + tpl.language + ' | ' + variant.label + '] to +' + cleanRecipient + ' (wamid: ' + (wamid || 'ok') + ').');
         return {
           ok: true,
           templateName: tpl.name,
           language: tpl.language,
-          wamid: resJson?.messages?.[0]?.id || null
+          wamid
         };
       }
 
       const errTxt = res ? await res.text().catch(() => '') : 'Network error';
-      let conciseErr = 'HTTP ' + (res ? res.status : 'NET');
       try {
         const parsed = JSON.parse(errTxt);
         const mErr = parsed?.error;
-        if (mErr) {
-          conciseErr = 'Code ' + mErr.code + ': ' + (mErr.error_data?.details || mErr.message);
-        }
+        lastReason = mErr
+          ? ('Code ' + mErr.code + ': ' + (mErr.error_data?.details || mErr.error_user_msg || mErr.message))
+          : ('HTTP ' + (res ? res.status : 'NET') + ': ' + errTxt.slice(0, 140));
       } catch (e) {
-        conciseErr += ': ' + errTxt.slice(0, 120);
+        lastReason = ('HTTP ' + (res ? res.status : 'NET') + ': ' + errTxt.slice(0, 140));
       }
-      if (!failureReasons.some(r => r.startsWith(tpl.name + '['))) {
-        failureReasons.push(tpl.name + '[' + tpl.language + ']: ' + conciseErr);
-      }
-      console.warn('[Cold Joy Cannon Cascade] ' + tpl.name + '[' + tpl.language + '] rejected (' + conciseErr + '). Trying next approved template...');
+      console.warn('[Direct WABA Template] "' + tpl.name + '" [' + tpl.language + ' | ' + variant.label + '] rejected -> ' + lastReason);
     } catch (err) {
-      failureReasons.push(tpl.name + '[' + tpl.language + ']: ' + err.message);
+      lastReason = err.message;
+      console.warn('[Direct WABA Template Exception] "' + tpl.name + '" [' + tpl.language + ']:', err.message);
     }
+  }
+
+  return { ok: false, reason: lastReason };
+}
+
+CONFIG.dispatchColdJoyCannonTemplate = async (cfg, targetPhone, opts = {}) => {
+  const activeCfg = cfg || CONFIG;
+  const cleanRecipient = whatsapp.normalizeE164Phone
+    ? whatsapp.normalizeE164Phone(targetPhone)
+    : String(targetPhone || '').replace(/\D/g, '');
+  if (!cleanRecipient) return { ok: false, reason: 'Missing recipient phone' };
+
+  let approvedList = await fetchLiveApprovedWabaTemplates(activeCfg, false);
+  if (!Array.isArray(approvedList) || approvedList.length === 0) {
+    approvedList = await fetchLiveApprovedWabaTemplates(activeCfg, true);
+  }
+
+  const preferredNames = [
+    opts.templateName,
+    activeCfg?.meta?.clientTemplateName,
+    ACTIVE_CLIENT_TEMPLATE_NAME,
+    'court_status_update_v2',
+    'court_status_update',
+    'joy_cannon_update',
+    'titan_ops_alert'
+  ].filter(Boolean);
+
+  const candidates = buildOrderedApprovedTemplateCandidates(approvedList, preferredNames);
+  if (candidates.length === 0) {
+    return {
+      ok: false,
+      reason: 'No live APPROVED/ACTIVE templates found on WABA ' + (activeCfg?.meta?.wabaId || 'unset')
+    };
+  }
+
+  const heroImageUrl = resolveBestHeroImageUrlForSite(activeCfg, opts.imageUrl, opts.targetSite || null);
+  const failureReasons = [];
+
+  for (const tpl of candidates) {
+    const attempt = await postDirectApprovedWabaTemplate(activeCfg, cleanRecipient, tpl, {
+      targetSite: opts.targetSite || null,
+      heroImageUrl,
+      courtName: opts.courtName || 'Bounce Padel Court',
+      phaseLabel: opts.phaseLabel || 'In Progress',
+      progressLabel: opts.progressLabel || 'On Track',
+      latestUpdate: opts.latestUpdate || 'Field progress verified.'
+    });
+
+    if (attempt.ok) {
+      return attempt;
+    }
+    failureReasons.push(tpl.name + '[' + tpl.language + ']: ' + attempt.reason);
   }
 
   return {
     ok: false,
-    reason: failureReasons.join(' | ').slice(0, 340) || 'All live approved templates rejected by Meta'
+    reason: failureReasons.join(' | ').slice(0, 360) || 'All live approved templates rejected by Meta'
   };
 };
 
@@ -10784,14 +10909,17 @@ CONFIG.dispatchColdOpsAlertTemplate = async (cfg, targetPhone, opts = {}) => {
     : String(targetPhone || '').replace(/\D/g, '');
   if (!cleanRecipient) return { ok: false, reason: 'Missing recipient phone' };
 
-  const approvedList = await fetchLiveApprovedWabaTemplates(activeCfg, false);
+  let approvedList = await fetchLiveApprovedWabaTemplates(activeCfg, false);
+  if (!Array.isArray(approvedList) || approvedList.length === 0) {
+    approvedList = await fetchLiveApprovedWabaTemplates(activeCfg, true);
+  }
+
   const preferredNames = [
     opts.templateName,
     activeCfg?.meta?.opsAlertTemplateName,
     'titan_ops_alert',
     'court_status_update_v2',
-    'court_status_update',
-    'joy_cannon_update'
+    'court_status_update'
   ].filter(Boolean);
 
   const candidates = buildOrderedApprovedTemplateCandidates(approvedList, preferredNames);
@@ -10803,14 +10931,76 @@ CONFIG.dispatchColdOpsAlertTemplate = async (cfg, targetPhone, opts = {}) => {
   const detailsText = sanitizeColdTemplateParam(opts.details, 'Operational update available.');
   const requestedBy = sanitizeColdTemplateParam(opts.requestedBy, 'Titan OS');
 
-  return await CONFIG.dispatchColdJoyCannonTemplate(activeCfg, cleanRecipient, {
-    templateName: candidates[0].name,
-    courtName: alertTitle,
-    phaseLabel: 'Operations Alert',
-    progressLabel: ('From: ' + requestedBy),
-    latestUpdate: detailsText
-  });
+  const failureReasons = [];
+  for (const tpl of candidates) {
+    const isOps3p = tpl.name === 'titan_ops_alert' && tpl.bodyParamCount === 3;
+    const attempt = await postDirectApprovedWabaTemplate(activeCfg, cleanRecipient, tpl, {
+      explicitBodyParams: isOps3p ? [alertTitle, detailsText, requestedBy] : null,
+      courtName: alertTitle,
+      phaseLabel: 'Operations Alert',
+      progressLabel: ('From: ' + requestedBy),
+      latestUpdate: detailsText
+    });
+
+    if (attempt.ok) {
+      return {
+        ok: true,
+        templateName: attempt.templateName,
+        templateUsed: attempt.templateName,
+        language: attempt.language,
+        wamid: attempt.wamid
+      };
+    }
+    failureReasons.push(tpl.name + '[' + tpl.language + ']: ' + attempt.reason);
+  }
+
+  return {
+    ok: false,
+    reason: failureReasons.join(' | ').slice(0, 340)
+  };
 };
+
+/**
+ * Monkey-patches whatsapp.js's cold-window template helpers in RAM at boot so
+ * live field Joy Cannons (`fanOutToSubscribers`) and `131047` auto-replays
+ * also use our direct `en` + Meta `media_id` engine instead of probing `en_GB`.
+ */
+function installDirectWabaTemplateBridgeOnWhatsappModule() {
+  if (!whatsapp || whatsapp.__directTemplateBridgeInstalled) return;
+
+  whatsapp.dispatchPriorityTemplateCascade = async (cfg, toTarget, variablesObj = {}, headerImageUrl = null) => {
+    const res = await CONFIG.dispatchColdJoyCannonTemplate(cfg || CONFIG, toTarget, {
+      imageUrl: headerImageUrl,
+      courtName: variablesObj?.projectName || 'Bounce Padel Court',
+      phaseLabel: variablesObj?.milestoneTitle || 'Milestone Reached',
+      progressLabel: variablesObj?.progressStr || 'On Track',
+      latestUpdate: variablesObj?.summary || 'Field progress verified.'
+    });
+    return {
+      ok: Boolean(res?.ok),
+      reason: res?.reason || null,
+      templateUsed: res?.templateName || null,
+      wamid: res?.wamid || null
+    };
+  };
+
+  whatsapp.sendOpsAlertTemplate = async (cfg, toTarget, alertTitle, alertDetails) => {
+    const res = await CONFIG.dispatchColdOpsAlertTemplate(cfg || CONFIG, toTarget, {
+      alertOrSite: alertTitle,
+      details: alertDetails,
+      requestedBy: 'Titan OS'
+    });
+    return {
+      ok: Boolean(res?.ok),
+      reason: res?.reason || null,
+      templateUsed: res?.templateName || null,
+      wamid: res?.wamid || null
+    };
+  };
+
+  whatsapp.__directTemplateBridgeInstalled = true;
+  console.log('[WABA Template Guard] Bridged whatsapp.js cold-window cascades to direct exact-locale Meta media_id engine.');
+}
 
 async function handleMetaTemplateDiagnosticOrTest(config, rawCommand, boundSite, dispatchTarget) {
   const cmd = String(rawCommand || '').trim();
@@ -10941,16 +11131,17 @@ function installGlobalQboInvoiceSanitizerHook() {
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'online',
-    version: '6.4.3',
+    version: '6.4.4',
     uptimeSec: Math.round(process.uptime()),
     oracleDocsCount: getActiveOracleURIs().length
   });
 });
 
 async function bootTitanSystem() {
-  console.log('[Boot] Starting Titan OS V6.4.3 (Single-Threaded Atomic Orchestrator, WEB_CONCURRENCY=1)...');
+  console.log('[Boot] Starting Titan OS V6.4.4 (Single-Threaded Atomic Orchestrator, WEB_CONCURRENCY=1)...');
 
   installGlobalQboInvoiceSanitizerHook();
+  installDirectWabaTemplateBridgeOnWhatsappModule();
 
   await discoverAirtableBaseSchema(true).catch(err => {
     console.warn('[Boot Schema Discovery Warning]:', err.message);
@@ -11005,4 +11196,3 @@ process.on('uncaughtException', (err) => {
 bootTitanSystem().catch(err => {
   console.error('[Fatal Boot Error]:', err);
 });
-        
