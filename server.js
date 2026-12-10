@@ -11696,6 +11696,75 @@ async function handleWebhookVisualMediaBurst(ctx) {
 // 4C-2. VOICE & TEXT CONVERSATIONAL ROUTER (ZERO-UI "BE WATER" CORE)
 // ====================================================================
 
+/**
+ * Broad "Be Water" worker self-payout detector.
+ * Catches natural field phrasing ("I'd like payment for Trounce Court 3",
+ * "Send me installation payment for Trounce Court 3", "installation money",
+ * "pay me for...", "half share", "full install draw") so registered Workers
+ * route cleanly to the Payroll pill instead of hitting Finance AR Access Denied.
+ */
+function detectNaturalWorkerPayoutRequest(rawText = '', hasFinanceAccess = false) {
+  try {
+    const s = String(rawText || '').trim();
+    if (!s || s.startsWith('/')) return null;
+
+    // Never hijack customer-facing QBO AR / accounting / client invoicing commands
+    if (
+      /\b(?:create\s+(?:an?\s+)?(?:estimate|invoice|quote)|make\s+(?:an?\s+)?(?:estimate|invoice)|draft\s+(?:an?\s+)?(?:estimate|invoice)|convert\s+estimate|email\s+(?:the\s+)?(?:invoice|estimate)|send\s+(?:the\s+)?(?:invoice|estimate)\s+to|invoice\s+(?:the\s+)?client|bill\s+(?:the\s+)?client|charge\s+(?:the\s+)?client|who\s+owes\s+us|ar\s+aging|accounts?\s+(?:receivable|payable)|p\s*&\s*l|profit\s+and\s+loss|net\s+income|add\s+hst|change\s+order|rent\s+(?:e-?transfer|receipt|payment))\b/i.test(s)
+    ) {
+      return null;
+    }
+
+    // First check existing Chunk 9 matcher (half/full/numbered court draws)
+    if (typeof extractEarlyCourtPayoutRequest === 'function') {
+      const baseMatch = extractEarlyCourtPayoutRequest(s);
+      if (baseMatch) return baseMatch;
+    }
+
+    // Natural worker self-pay patterns (first-person or explicit installation payment/money requests)
+    const isPersonalOrInstallPayAsk =
+      /\b(?:send\s+me|give\s+me|can\s+(?:i|you)\s+(?:get|have|send\s+me)|i'?d\s+like|i\s+would\s+like|i\s+need|requesting|asking\s+for|pay\s+me|get\s+paid)\b.*\b(?:payment|pay|payout|money|draw|advance|share|install(?:ation)?\s+(?:money|pay|payment|payout|draw))\b/i.test(s) ||
+      /\b(?:install(?:ation)?\s+(?:payment|money|payout|pay|draw)|court\s+(?:payment|money|payout|pay)|my\s+(?:pay|payment|payout|draw|money))\b/i.test(s) ||
+      /\b(?:pago\s+de\s+instalaci[oó]n|necesito\s+mi\s+pago|medio\s+pago|pago\s+por\s+(?:la\s+)?(?:cancha|pista|instalaci[oó]n))\b/i.test(s);
+
+    if (!isPersonalOrInstallPayAsk) return null;
+
+    // If sender has Finance/Admin access and didn't use first-person ("me"/"my"/"I'd like"),
+    // avoid hijacking executive queries about client payments received
+    if (
+      hasFinanceAccess &&
+      !/\b(?:send\s+me|pay\s+me|i'?d\s+like|i\s+would\s+like|my\s+(?:pay|payment|payout|draw)|can\s+i\s+(?:get|have))\b/i.test(s)
+    ) {
+      return null;
+    }
+
+    const isHalf = /\b(?:half|50%|0\.5|partial|medio|mitad)\b/i.test(s);
+    const wordMap = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+    const multiMatch = s.match(/\b(one|two|three|four|five|[1-5])\s+(?:full\s+)?(?:court\s+)?install(?:ation)?s?\b/i);
+
+    let installUnits = 1;
+    let kind = 'FULL_COURT_INSTALL';
+    if (isHalf) {
+      installUnits = 0.5;
+      kind = 'HALF_COURT_DRAW';
+    } else if (multiMatch && multiMatch[1]) {
+      const tok = String(multiMatch[1]).toLowerCase();
+      installUnits = wordMap[tok] || Number(tok) || 1;
+      kind = installUnits === 1 ? 'FULL_COURT_INSTALL' : ('MULTI_COURT_INSTALL_' + installUnits);
+    }
+
+    return {
+      rawText: s,
+      kind,
+      installUnits,
+      fraction: installUnits
+    };
+  } catch (err) {
+    console.warn('[Natural Worker Payout Detector Warning]:', err.message);
+    return null;
+  }
+}
+
 async function transcribeInboundAudioNote(config, audioBuffer, mimeType = 'audio/ogg') {
   if (!config?.gemini?.apiKey || !audioBuffer || audioBuffer.length === 0) return '';
   try {
@@ -11744,6 +11813,7 @@ async function runUnifiedConversationalTriage(config, rawText, allSites = [], bo
       'Registered Courts: ' + JSON.stringify(activeSiteNames) + '\n' +
       'Inbound Message: "' + String(rawText).trim() + '"\n\n' +
       'Classify the primary intent into EXACTLY ONE of:\n' +
+      '- PAYROLL_SUBMISSION (a field worker, installer, welder, or subcontractor requesting personal payment, installation money, a half or full court draw, pay advance, or submitting weekly hours for Payroll approval — NEVER classify a worker asking to be paid as QBO_FINANCE_ACTION)\n' +
       '- NAVIGATION_QUERY (asking for directions, address, GPS, map link to a court)\n' +
       '- COURT_SPECS_QUERY (asking for specs, steel color, turf color/supplier, lights, model, foundation, status, or details of a specific court)\n' +
       '- LEDGER_QUERY (counting courts, pipeline/deposit reports, returnables/A-frames/crates tracking, open tickets, worker/contact lookups)\n' +
@@ -11756,7 +11826,7 @@ async function runUnifiedConversationalTriage(config, rawText, allSites = [], bo
       '- SUPPLIER_CRATE_READY (JFab / paint shop reporting painted steel crate ready for pickup or missing galvanized parts)\n' +
       '- INVENTORY_QUERY (checking warehouse stock, BOM inventory, or logging physical inventory count)\n' +
       '- EQUIPMENT_QUERY (locating or logging trailers, glass lifters, forklifts, power brooms, or serialized fleet assets)\n' +
-      '- QBO_FINANCE_ACTION (creating/amending/sending customer QuickBooks estimates, invoices, change orders, AR aging, or rent logging)\n' +
+      '- QBO_FINANCE_ACTION (executive/sales/finance creating, amending, or emailing customer QuickBooks estimates, customer invoices, change orders, AR aging, or rent logging)\n' +
       '- FIELD_BLOCKER (reporting a physical substrate, concrete slab, rebar, or site blocker hold)\n' +
       '- DYNAMIC_SITE_UPDATE (updating a specific spec/column on a court record like steel color, turf supplier, deposit status, lights, or foundation type)\n' +
       '- PASSIVE_CHITCHAT (greetings, acknowledgments, general commentary, or team pulse notes requiring no ledger mutation)\n\n' +
@@ -11766,7 +11836,10 @@ async function runUnifiedConversationalTriage(config, rawText, allSites = [], bo
       '  "transcript_en": "clean English version of the message",\n' +
       '  "referenced_site_name": "exact matching court name from Registered Courts if mentioned, else null",\n' +
       '  "scheduled_date": "YYYY-MM-DD if a future date is mentioned, else null",\n' +
-      '  "structured_payload": {}\n' +
+      '  "structured_payload": {\n' +
+      '    "hours_claimed": null,\n' +
+      '    "install_units": null\n' +
+      '  }\n' +
       '}';
 
     const res = await callGeminiResilient(config, {
@@ -12099,15 +12172,16 @@ async function handleWebhookVoiceAndText(ctx) {
     );
   }
 
-  // 9C. Worker Half-Court / Full-Court Install Draw Request ("half payment for Trounce Court 3", "2 installations this week")
+  // 9C. Natural Worker Court Payment / Half-Court / Full-Court Draw Request
+  // ("I'd like payment for Trounce Court 3", "Send me installation payment for Trounce Court 3", "half payment...")
   // Open to ALL registered Workers -> Routes to Payroll Pill (NEVER triggers Finance Access Denied!)
-  const earlyDrawReq = extractEarlyCourtPayoutRequest(trimmed);
-  if (earlyDrawReq) {
+  const naturalWorkerPayout = detectNaturalWorkerPayoutRequest(trimmed, hasFinanceAccess);
+  if (naturalWorkerPayout) {
     return await handleEarlyCourtPayoutRequest(
       CONFIG,
       worker,
       callerIdentity,
-      earlyDrawReq,
+      naturalWorkerPayout,
       allSites,
       lookupMaps,
       dispatchTarget,
@@ -12303,6 +12377,45 @@ async function handleWebhookVoiceAndText(ctx) {
   console.log('[Intent Router] ' + (callerIdentity.name) + ' -> ' + intent + (siteHint ? (' (' + siteHint + ')') : ''));
 
   switch (intent) {
+    case 'PAYROLL_SUBMISSION': {
+      const aiHours = Number(triage?.structured_payload?.hours_claimed);
+      if (Number.isFinite(aiHours) && aiHours > 0 && aiHours <= 115) {
+        return await handleWeeklyHoursSubmission(
+          CONFIG,
+          worker,
+          callerIdentity,
+          aiHours,
+          triage?.transcript_en || trimmed,
+          dispatchTarget,
+          dM,
+          dB
+        );
+      }
+
+      const aiUnitsRaw = Number(triage?.structured_payload?.install_units);
+      const isHalfHint = /\b(?:half|50%|0\.5|partial|medio)\b/i.test(trimmed);
+      const resolvedUnits = (Number.isFinite(aiUnitsRaw) && aiUnitsRaw > 0)
+        ? aiUnitsRaw
+        : (isHalfHint ? 0.5 : 1);
+
+      return await handleEarlyCourtPayoutRequest(
+        CONFIG,
+        worker,
+        callerIdentity,
+        {
+          rawText: triage?.transcript_en || trimmed,
+          kind: resolvedUnits === 0.5 ? 'HALF_COURT_DRAW' : 'FULL_COURT_INSTALL',
+          installUnits: resolvedUnits,
+          fraction: resolvedUnits
+        },
+        allSites,
+        lookupMaps,
+        dispatchTarget,
+        dM,
+        dB
+      );
+    }
+
     case 'NAVIGATION_QUERY':
       return await sendSiteDirectionsCard(CONFIG, trimmed, siteHint, allSites, site, lookupMaps, dispatchTarget);
 
@@ -12414,10 +12527,36 @@ async function handleWebhookVoiceAndText(ctx) {
     }
 
     case 'QBO_FINANCE_ACTION': {
+      // Safety net: if a non-Finance field worker is asking to get paid (not issuing a client invoice),
+      // route cleanly to Payroll instead of blocking them with Access Denied.
+      if (
+        !hasFinanceAccess &&
+        /\b(?:pay|payment|payout|money|draw|advance|hours|install(?:ation)?|share)\b/i.test(trimmed) &&
+        !/\b(?:create\s+estimate|email\s+invoice|send\s+invoice|client\s+invoice|ar\s+aging|p\s*&\s*l)\b/i.test(trimmed)
+      ) {
+        const isHalfFallback = /\b(?:half|50%|0\.5|partial|medio)\b/i.test(trimmed);
+        return await handleEarlyCourtPayoutRequest(
+          CONFIG,
+          worker,
+          callerIdentity,
+          {
+            rawText: triage?.transcript_en || trimmed,
+            kind: isHalfFallback ? 'HALF_COURT_DRAW' : 'FULL_COURT_INSTALL',
+            installUnits: isHalfFallback ? 0.5 : 1,
+            fraction: isHalfFallback ? 0.5 : 1
+          },
+          allSites,
+          lookupMaps,
+          dispatchTarget,
+          dM,
+          dB
+        );
+      }
+
       if (!hasFinanceAccess) {
         return await dM(
           dispatchTarget,
-          '⚠️ Access Denied. Customer invoicing and QuickBooks AR operations require Executive Leadership, Finance, or Sales roles.\n_(If you are submitting your weekly hours or a court installation draw for Payroll, state your hours or "half installation draw on [Court]" and Titan will route it to Payroll.)_'
+          '⚠️ Access Denied. Customer invoicing and QuickBooks AR operations require Executive Leadership, Finance, or Sales roles.'
         );
       }
       if (finance && typeof finance.handleConversationalFinanceAction === 'function') {
