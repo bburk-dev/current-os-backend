@@ -1,17 +1,19 @@
+// === START OF FINANCE.JS CHUNK 1 OF 3 ===
 /**
- * TITAN OS V6.4.2 — HEADLESS FINANCE, LIVE WORKER HST REFRESH, PAYROLL-PILL RBAC,
- * ZERO-UI RENT LEDGER ($800 E-TRANSFER / CASH -> QBO SALESRECEIPT + NATIVE PDF RENT VOUCHER),
+ * TITAN OS V6.5.0 — HEADLESS FINANCE, STRICT SEQUENTIAL NUMERIC INVOICE GUARD,
+ * LIVE WORKER HST REFRESH, PAYROLL-PILL RBAC, ZERO-UI RENT LEDGER (NO DOCNUMBER POLLUTION),
  * RETROACTIVE QBO BILL HST AMENDER, OUT-OF-POCKET HST RECEIPT PASS-THROUGH VS. COMPANY CARD,
  * LIVE QBO-BACKED BOOKKEEPING DIGEST, QBO INVENTORY SYNC & NATIVE PDF TAX VOUCHERS
  * Module: finance.js (CHUNK 1 OF 3)
  * Purpose: Intuit OAuth2 & Supabase Vault Sync (28s AbortController Guard for 45s QBO Limit),
+ *          Strict Sequential Numeric Invoice Discovery (`getNextInvoiceNumber`),
  *          Live Airtable Workers Refresh on Payout Staging & Approval (Zero Stale HST Misses),
  *          Zero-UI Conversational Rent Collection ($800 Default, E-Transfer Triage & Cash Direct Post,
- *          QBO SalesReceipt + Attached 1-Page PDF Rent Voucher + WhatsApp Delivery),
+ *          QBO SalesReceipt w/ PaymentRefNum + Attached 1-Page PDF Rent Voucher + WhatsApp Delivery),
  *          Zero-UI Retroactive QBO Bill HST Amender + Guaranteed Payroll PDF Copy (/amend-hst),
  *          RFC-Strict HTTPS Multipart /upload + /attachable Fallback (Zero "Attached: No" Misses),
- *          "Payroll" Role Pill Exclusive Approver Routing (Bob Only), "Bookkeeping" Role Pill
- *          Reboot-Proof QBO Digest Routing (Vanessa), Hold-Until-Payout Out-of-Pocket Receipts
+ *          "Payroll" Role Pill Exclusive Approver Routing, "Bookkeeping" Role Pill
+ *          Reboot-Proof QBO Digest Routing, Hold-Until-Payout Out-of-Pocket Receipts
  *          (100% Gross Receipt Total incl. HST Pass-Through) vs. Company-Card Direct QBO Expense,
  *          CRA 13% Ontario HST Subcontractor Bill & 1-Page Native PDF Tax Voucher Generator,
  *          Non-Blocking QBO Inventory QtyOnHand Sync + QBO Item ID Auto-Backfill, AR & Estimates.
@@ -571,7 +573,7 @@ function buildSubcontractorVoucherPdfBuffer({
   txt(60, noteBoxY + 8, 'F1', 8.5, 0.30, 0.35, 0.43, `4. Synchronized with QuickBooks Online AP (Bill #${docNumber || billId} / Txn ID ${billId}).`);
 
   hLine(48, 564, 88, 0.5, 0.82, 0.85, 0.90);
-  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS V6.4.0 on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
+  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS V6.5.0 on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
   txt(412, 72, 'F1', 8, 0.48, 0.53, 0.60, 'Bounce Padel Courts Ltd. - Confidential');
 
   return compileSinglePagePdfBufferFromOps(ops);
@@ -682,7 +684,7 @@ function buildRentReceiptVoucherPdfBuffer({
   txt(60, noteBoxY + 9, 'F1', 8.5, 0.30, 0.35, 0.43, '3. Thank you for your prompt rent payment.');
 
   hLine(48, 564, 88, 0.5, 0.82, 0.85, 0.90);
-  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS V6.4.0 on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
+  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS V6.5.0 on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
   txt(412, 72, 'F1', 8, 0.48, 0.53, 0.60, 'Bounce Padel Courts Ltd. - Official Receipt');
 
   return compileSinglePagePdfBufferFromOps(ops);
@@ -1723,6 +1725,27 @@ async function getNextEstimateNumber(config) {
   return `1001`;
 }
 
+async function getNextInvoiceNumber(config) {
+  try {
+    const res = await qboApiRequest(config, `select DocNumber, Id from Invoice MAXRESULTS 500`);
+    const invoices = res?.QueryResponse?.Invoice || [];
+
+    if (invoices.length > 0) {
+      const numbers = invoices
+        .map(inv => String(inv.DocNumber || '').trim())
+        .filter(doc => /^\d+$/.test(doc))
+        .map(doc => parseInt(doc, 10))
+        .filter(n => Number.isFinite(n) && n > 0);
+      if (numbers.length > 0) {
+        return String(Math.max(...numbers) + 1);
+      }
+    }
+  } catch (e) {
+    console.warn('[QBO Invoice Number Discovery Error]:', e.message);
+  }
+  return `1001`;
+}
+
 // ====================================================================
 // 2. ACCOUNTS RECEIVABLE & AGING
 // ====================================================================
@@ -1830,6 +1853,8 @@ async function handleARLookup(config, dispatchTarget, dM, callerIdentity = null,
     return await dM(dispatchTarget, `⚠️ AR Ledger offline: ${error.message}`);
   }
 }
+// === END OF FINANCE.JS CHUNK 1 OF 3 ===
+// === START OF FINANCE.JS CHUNK 2 OF 3 ===
 // ====================================================================
 // 3. HOLD-UNTIL-PAYOUT RECEIPTS (OUT-OF-POCKET 100% INCL. HST VS. COMPANY CARD -> QBO)
 // ====================================================================
@@ -3514,7 +3539,7 @@ async function buildWeeklyBookkeepingDigest(config, lookbackDays = 7) {
         rentReceiptsByKey.set(idStr, {
           kind: 'RENT_SALES_RECEIPT',
           qboSalesReceiptId: idStr,
-          voucherNumber: sr.DocNumber || idStr,
+          voucherNumber: sr.PaymentRefNum || sr.DocNumber || idStr,
           tenantName: sr.CustomerRef?.name || 'Tenant',
           totalAmount: Number(parseFloat(sr.TotalAmt || 0).toFixed(2))
         });
@@ -3592,7 +3617,8 @@ async function dispatchBookkeepingWeeklyDigest(config, sendWhatsAppMessage, over
     return { ok: false, error: err.message };
   }
 }
-
+// === END OF FINANCE.JS CHUNK 2 OF 3 ===
+// === START OF FINANCE.JS CHUNK 3 OF 3 ===
 // ====================================================================
 // 4. SUBCONTRACTOR CHANGE-ORDER ENGINE
 // ====================================================================
@@ -3733,6 +3759,7 @@ JSON SCHEMA:
     await sendWhatsAppMessage(dispatchTarget, `⚠️ Failed to compute change-order scope: ${err.message}`);
   }
 }
+
 // ====================================================================
 // 5. CUSTOMER PROVISIONING & DATA HYDRATION
 // ====================================================================
@@ -3893,7 +3920,7 @@ OUTPUT STRICTLY JSON:
 }
 
 // ====================================================================
-// 7. INVOICE & ESTIMATE ORCHESTRATION (ONE-TAP DISPATCH)
+// 7. INVOICE & ESTIMATE ORCHESTRATION (ONE-TAP DISPATCH + STRICT NUMERIC SEQUENCE)
 // ====================================================================
 
 async function handleEstimateCreation(config, nlp, dispatchTarget, oracleFileURIs, sendWhatsAppMessage, sendWhatsAppButtons) {
@@ -4068,7 +4095,10 @@ async function handleInvoiceCreation(config, nlp, dispatchTarget, oracleFileURIs
     });
   }
 
+  const nextInvoiceNum = await getNextInvoiceNumber(config);
+
   const invoicePayload = {
+    DocNumber: nextInvoiceNum,
     CustomerRef: {
       value: String(customerRef.value),
       name: customerRef.name
@@ -4103,7 +4133,14 @@ async function handleInvoiceCreation(config, nlp, dispatchTarget, oracleFileURIs
   }
 
   const cleanInvoicePayload = sanitizeQboInvoicePayload(invoicePayload, { isRentInvoice: false });
-  const createRes = await qboApiRequest(config, '/invoice', 'POST', cleanInvoicePayload);
+  let createRes = await qboApiRequest(config, '/invoice', 'POST', cleanInvoicePayload);
+
+  if ((!createRes || !createRes.Invoice) && cleanInvoicePayload.DocNumber) {
+    console.warn(`[QBO Invoice DocNumber Retry] Retrying invoice without explicit DocNumber (${cleanInvoicePayload.DocNumber})...`);
+    const fallbackPayload = { ...cleanInvoicePayload };
+    delete fallbackPayload.DocNumber;
+    createRes = await qboApiRequest(config, '/invoice', 'POST', fallbackPayload);
+  }
 
   if (createRes && createRes.Invoice) {
     if (metrics && typeof metrics.incrementMetric === 'function') {
@@ -4112,7 +4149,7 @@ async function handleInvoiceCreation(config, nlp, dispatchTarget, oracleFileURIs
     }
 
     const inv = createRes.Invoice;
-    const invDocNumber = inv.DocNumber || inv.Id || 'Issued';
+    const invDocNumber = inv.DocNumber || inv.Id || nextInvoiceNum;
     const finalTotal = inv.TotalAmt ? parseFloat(inv.TotalAmt).toFixed(2) : computedSubtotal.toFixed(2);
     const taxAmt = (parseFloat(finalTotal) - computedSubtotal).toFixed(2);
 
@@ -4253,27 +4290,28 @@ async function postVerifiedRentReceiptToQboAndDispatchVoucher(
     const exemptTaxRef = await resolveQboTaxCode(config, false);
     const depositAccount = await resolveQboRentDepositAccount(config);
     const issueDate = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
-    const cleanDocNum = String(claim.voucherNumber).slice(0, 21);
+    const cleanVoucherRef = String(claim.voucherNumber).slice(0, 21);
 
-    const escapedDoc = cleanDocNum.replace(/'/g, "\\'");
+    const escapedRef = cleanVoucherRef.replace(/'/g, "\\'");
     const dupRes = await qboApiRequest(
       config,
-      `select Id, DocNumber, TotalAmt from SalesReceipt where DocNumber = '${escapedDoc}' MAXRESULTS 1`
+      `select Id, DocNumber, PaymentRefNum, TotalAmt from SalesReceipt where PaymentRefNum = '${escapedRef}' MAXRESULTS 1`
     );
     const existingReceipt = dupRes?.QueryResponse?.SalesReceipt?.[0] || null;
     let qboSalesReceiptId = existingReceipt?.Id || null;
 
     if (!existingReceipt) {
+      // Intentionally omit DocNumber on SalesReceipt so QBO's shared Invoice/SalesReceipt
+      // auto-numbering sequence stays strictly numeric and never inherits "RNT-..." prefixes.
       const srPayload = {
-        DocNumber: cleanDocNum,
         TxnDate: issueDate,
         CustomerRef: {
           value: String(customerRef.value),
           name: customerRef.name
         },
-        PaymentRefNum: cleanDocNum,
+        PaymentRefNum: cleanVoucherRef,
         GlobalTaxCalculation: 'NotApplicable',
-        PrivateNote: `Titan OS Rent Receipt #${cleanDocNum} | Period: ${claim.rentalPeriodLabel} | Method: ${claim.paymentMethodLabel} | Tenant: ${customerName} | Note: ${String(claim.rawNote || '').slice(0, 180)}`,
+        PrivateNote: `Titan OS Rent Receipt #${cleanVoucherRef} | Period: ${claim.rentalPeriodLabel} | Method: ${claim.paymentMethodLabel} | Tenant: ${customerName} | Note: ${String(claim.rawNote || '').slice(0, 180)}`,
         Line: [{
           Amount: Number(claim.amountCad.toFixed(2)),
           DetailType: 'SalesItemLineDetail',
@@ -4320,7 +4358,7 @@ async function postVerifiedRentReceiptToQboAndDispatchVoucher(
     }
 
     const pdfBuffer = buildRentReceiptVoucherPdfBuffer({
-      voucherNumber: cleanDocNum,
+      voucherNumber: cleanVoucherRef,
       qboSalesReceiptId,
       issueDate,
       tenantName: customerName,
@@ -4332,7 +4370,7 @@ async function postVerifiedRentReceiptToQboAndDispatchVoucher(
     });
 
     const safeTenantSlug = customerName.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 22) || 'Tenant';
-    const pdfFileName = `Rent_Receipt_${safeTenantSlug}_${cleanDocNum}.pdf`;
+    const pdfFileName = `Rent_Receipt_${safeTenantSlug}_${cleanVoucherRef}.pdf`;
     const signedVaultUrl = await archivePdfToSupabaseVault(config, pdfBuffer, pdfFileName);
 
     const qboAttached = await attachFileToQboEntity(
@@ -4346,7 +4384,7 @@ async function postVerifiedRentReceiptToQboAndDispatchVoucher(
     );
 
     const caption =
-      `🧾 *OFFICIAL RENT RECEIPT VOUCHER (#${cleanDocNum})*\n` +
+      `🧾 *OFFICIAL RENT RECEIPT VOUCHER (#${cleanVoucherRef})*\n` +
       `──────────────────────────────\n` +
       `👤 *Tenant:* ${customerName}\n` +
       `📅 *Period:* ${claim.rentalPeriodLabel}\n` +
@@ -4375,7 +4413,7 @@ async function postVerifiedRentReceiptToQboAndDispatchVoucher(
 
     if (cleanApproverPhone && cleanApproverPhone !== cleanTenantPhone) {
       const adminCaption =
-        `✅ *RENT POSTED TO QUICKBOOKS (#${cleanDocNum})*\n` +
+        `✅ *RENT POSTED TO QUICKBOOKS (#${cleanVoucherRef})*\n` +
         `• *Tenant:* ${customerName}\n` +
         `• *Period:* ${claim.rentalPeriodLabel}\n` +
         `• *Amount:* *$${claim.amountCad.toFixed(2)} CAD* (${claim.paymentMethodLabel})\n` +
@@ -4396,7 +4434,7 @@ async function postVerifiedRentReceiptToQboAndDispatchVoucher(
 
     recordSettledBookkeepingEvent({
       kind: 'RENT_SALES_RECEIPT',
-      voucherNumber: cleanDocNum,
+      voucherNumber: cleanVoucherRef,
       qboSalesReceiptId,
       tenantName: customerName,
       rentalPeriodLabel: claim.rentalPeriodLabel,
@@ -4408,7 +4446,7 @@ async function postVerifiedRentReceiptToQboAndDispatchVoucher(
     if (typeof writer === 'function') {
       writer('Event Log', {
         'Event Type': 'RENT_RECEIPT_POSTED_QBO',
-        'Notes': `[#${cleanDocNum}] $${claim.amountCad.toFixed(2)} CAD (${claim.paymentMethodLabel}) for ${claim.rentalPeriodLabel} — ${customerName} (QBO SalesReceipt #${qboSalesReceiptId})`
+        'Notes': `[#${cleanVoucherRef}] $${claim.amountCad.toFixed(2)} CAD (${claim.paymentMethodLabel}) for ${claim.rentalPeriodLabel} — ${customerName} (QBO SalesReceipt #${qboSalesReceiptId})`
       }).catch(() => {});
     }
 
@@ -4418,7 +4456,7 @@ async function postVerifiedRentReceiptToQboAndDispatchVoucher(
 
     return {
       ok: true,
-      voucherNumber: cleanDocNum,
+      voucherNumber: cleanVoucherRef,
       qboSalesReceiptId,
       qboAttached,
       tenantPdfDelivered
@@ -4702,6 +4740,8 @@ module.exports = {
   buildWeeklyBookkeepingDigest,
   dispatchBookkeepingWeeklyDigest,
   expandLineItemsWithOracle,
+  getNextEstimateNumber,
+  getNextInvoiceNumber,
   handleEstimateCreation,
   handleInvoiceCreation,
   handleInvoiceApproval,
@@ -4716,3 +4756,4 @@ module.exports = {
   handleConversationalRentPayment,
   handleRentDecision
 };
+// === END OF FINANCE.JS CHUNK 3 OF 3 ===
