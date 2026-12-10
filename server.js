@@ -10477,7 +10477,7 @@ async function handleWebhookInteractiveAction(ctx) {
     return true;
   }
 
-  // 4. Legacy QBO Batch Supplier Bills Post / Skip (Payroll Pill)
+  // 4. QBO Batch Supplier Bills Post / Skip (Payroll Pill — Weekly Hours & Native PDF Vouchers)
   if (interactiveButtonId.startsWith('QBO_POST_BILLS_') || interactiveButtonId.startsWith('QBO_SKIP_BILLS_')) {
     if (!hasPayrollAccess) {
       await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Access Denied. Approving crew payouts and Supplier Bills requires the *Payroll* role pill.');
@@ -11275,13 +11275,13 @@ async function handleWebhookVisualMediaBurst(ctx) {
       let isReceipt = hasReceiptKeyword;
       let isScreenshot = false;
 
-      // 1. Image Triage: Paper/Digital Expense Receipt vs. Inbox Screenshot -> Sales Fan-Out vs. Court Photo
+      // 1. Image Triage: Paper/Digital Expense Receipt vs. External Email/Lead Screenshot vs. Court Photo
       if (!hasVideo && currentBatch.items.length > 0) {
         try {
           const firstImg = currentBatch.items[0];
           const checkPrompt =
-            'Determine if this image is a paper/digital financial receipt/invoice/store bill, a screenshot of an email/inbox/text message, OR a construction/padel court scene. ' +
-            'Return JSON strictly: {"is_receipt": boolean, "is_message_screenshot": boolean, "sender_name": "sender\'s name if visible on message screenshot, else null", "sender_email": "sender\'s email address if visible on message screenshot, else null", "cc_emails": ["any CC or secondary email addresses visible on screenshot"], "subject": "email subject if visible, else null", "ocr_text": "extracted text if message screenshot, else null"}';
+            'Determine if this image is a paper/digital financial receipt/invoice/store bill, a screenshot of an external email/lead/text message, OR a construction/padel court scene. ' +
+            'Return JSON strictly: {"is_receipt": boolean, "is_message_screenshot": boolean, "is_titan_os_self_screenshot": boolean (true if this is a screenshot of a WhatsApp chat with Titan OS itself showing Titan OS bot replies or Access Denied messages), "sender_name": "sender\'s name if visible on message screenshot, else null", "sender_email": "sender\'s email address if visible on message screenshot, else null", "cc_emails": ["any CC or secondary email addresses visible on screenshot"], "subject": "email subject if visible, else null", "ocr_text": "extracted text if message screenshot, else null"}';
 
           const imgPart = firstImg.uri
             ? { file_data: { mime_type: firstImg.mimeType, file_uri: firstImg.uri } }
@@ -11297,13 +11297,31 @@ async function handleWebhookVisualMediaBurst(ctx) {
             const rawCheckTxt = (checkData.candidates?.[0]?.content?.parts?.[0]?.text || '{}').trim();
             const parsedCheck = JSON.parse(stripServerJsonFences(rawCheckTxt));
             if (parsedCheck.is_receipt === true) isReceipt = true;
+
+            const extractedOcrCheck = String(parsedCheck.ocr_text || '').trim();
+            const senderNameCheck = String(parsedCheck.sender_name || '').trim();
+            const looksLikeSelfTitanScreenshot =
+              parsedCheck.is_titan_os_self_screenshot === true ||
+              /^titan\s*os\b/i.test(senderNameCheck) ||
+              /\b(?:TITAN OS\s*\||Access Denied\.\s*(?:Customer invoicing|Financial operations)|Cuenta de empresa.*Titan OS)\b/i.test(extractedOcrCheck);
+
+            if (looksLikeSelfTitanScreenshot && parsedCheck.is_message_screenshot === true) {
+              console.log('[Screenshot Guard] Ignored self-screenshot of Titan OS WhatsApp chat from ' + speakerPhone + ' (zero false Sales fan-out).');
+              await whatsapp.sendWhatsAppMessage(
+                CONFIG,
+                dispatchTarget,
+                '📸 Received your Titan OS chat screenshot — ignored by the Sales lead router so it doesn\'t create a duplicate ticket.'
+              );
+              return;
+            }
+
             if (parsedCheck.is_message_screenshot === true && CONFIG.gmail?.screenshotSalesFanoutEnabled !== false) {
               isScreenshot = true;
             }
 
-            // Inbox Screenshot -> Sales Pill Fan-Out + Outbound Email Drafting Copilot
+            // External Inbox / Lead Screenshot -> Sales Pill Fan-Out + Outbound Email Drafting Copilot
             if (isScreenshot) {
-              const extractedOcr = String(parsedCheck.ocr_text || '').trim();
+              const extractedOcr = extractedOcrCheck;
               const selfEmail = String(CONFIG?.gmail?.authenticatedEmail || 'bburk@bouncepadelcourts.com').toLowerCase().trim();
               let resolvedTargetEmail = parsedCheck.sender_email ? String(parsedCheck.sender_email).trim().toLowerCase() : null;
 
@@ -11318,7 +11336,7 @@ async function handleWebhookVisualMediaBurst(ctx) {
                 addr => addr && addr !== resolvedTargetEmail && addr !== selfEmail
               );
 
-              let candidateName = parsedCheck.sender_name ? String(parsedCheck.sender_name).trim() : '';
+              let candidateName = senderNameCheck;
               if (!candidateName) {
                 const greetingMatch = extractedOcr.match(/\b(?:From:|Hi|Hello|Dear|Hey)\s+([A-Z][a-z]{2,20})\b/);
                 if (greetingMatch) candidateName = greetingMatch[1];
@@ -11431,69 +11449,54 @@ async function handleWebhookVisualMediaBurst(ctx) {
         }
       }
 
-      // 2. Expense Receipt Triage -> Finance Module + Payroll Pill Routing
+      // 2. Expense Receipt Triage -> Direct `finance.handleReceiptUpload` (OCR + Reimburse vs. Company Card + QBO Photo)
       if (isReceipt && !hasVideo) {
+        if (finance && typeof finance.handleReceiptUpload === 'function') {
+          await finance.handleReceiptUpload(
+            CONFIG,
+            currentBatch,
+            dispatchTarget,
+            (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m),
+            callerIdentity,
+            airtableWriteWithAutoDrop,
+            (cfg, t, b, btns) => whatsapp.sendWhatsAppButtons(cfg || CONFIG, t, b, btns)
+          );
+          return;
+        }
+
         for (const item of currentBatch.items) {
-          if (finance && typeof finance.processExpenseReceipt === 'function') {
-            await finance.processExpenseReceipt(
-              CONFIG,
-              item.buffer,
-              item.mimeType,
-              item.caption || '',
-              worker,
-              callerIdentity,
-              site,
-              dispatchTarget,
-              (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m),
-              (cfg, t, b, btns) => whatsapp.sendWhatsAppButtons(cfg || CONFIG, t, b, btns),
-              airtableWriteWithAutoDrop
-            );
-          } else if (finance && typeof finance.handleExpenseReceipt === 'function') {
-            await finance.handleExpenseReceipt(
-              CONFIG,
-              item.buffer,
-              item.mimeType,
-              worker,
-              callerIdentity,
-              site,
-              dispatchTarget,
-              (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m),
-              airtableWriteWithAutoDrop
-            );
-          } else {
-            const receiptUrl = await archiveClientMediaToSupabase(CONFIG, item.buffer, item.mimeType).catch(() => null);
-            const todayIso = new Date().toISOString().split('T')[0];
-            const rcptPayload = {
-              'Assignment Type': 'Service',
-              'Task Category': 'Payroll',
-              'Date': todayIso,
-              'Status': 'Open',
-              'Priority': 'Normal',
-              'Notes': ('[EXPENSE RECEIPT STAGED] ' + (callerIdentity.name) + (site ? (' @ ' + getSiteDisplayName(site)) : '') + (item.caption ? (': "' + item.caption + '"') : '') + (receiptUrl ? ('\nReceipt: ' + receiptUrl) : ''))
-            };
-            if (site?.id) rcptPayload['Sites'] = [site.id];
-            if (worker?.id) rcptPayload['Worker'] = [worker.id];
-            await airtableWriteWithAutoDrop('Daily Assignments', rcptPayload);
+          const receiptUrl = await archiveClientMediaToSupabase(CONFIG, item.buffer, item.mimeType).catch(() => null);
+          const todayIso = new Date().toISOString().split('T')[0];
+          const rcptPayload = {
+            'Assignment Type': 'Service',
+            'Task Category': 'Payroll',
+            'Date': todayIso,
+            'Status': 'Open',
+            'Priority': 'Normal',
+            'Notes': ('[EXPENSE RECEIPT STAGED] ' + (callerIdentity.name) + (site ? (' @ ' + getSiteDisplayName(site)) : '') + (item.caption ? (': "' + item.caption + '"') : '') + (receiptUrl ? ('\nReceipt: ' + receiptUrl) : ''))
+          };
+          if (site?.id) rcptPayload['Sites'] = [site.id];
+          if (worker?.id) rcptPayload['Worker'] = [worker.id];
+          await airtableWriteWithAutoDrop('Daily Assignments', rcptPayload);
 
-            await notifyRolePillAdditive(
-              CONFIG,
-              allWorkers,
-              ['payroll'],
-              ('🧾 *EXPENSE RECEIPT STAGED*\n• *From:* ' + (callerIdentity.name) + '\n• *Site:* ' + (site ? getSiteDisplayName(site) : 'Field Expense') + (item.caption ? ('\n• *Caption:* "' + item.caption + '"') : '') + (receiptUrl ? ('\n• *Image:* ' + receiptUrl) : '')),
-              [],
-              {
-                alertTitle: ('Receipt Staged — ' + callerIdentity.name),
-                alertDetails: (item.caption || 'Store receipt uploaded for reimbursement review'),
-                requestedBy: callerIdentity.name
-              }
-            );
+          await notifyRolePillAdditive(
+            CONFIG,
+            allWorkers,
+            ['payroll'],
+            ('🧾 *EXPENSE RECEIPT STAGED*\n• *From:* ' + (callerIdentity.name) + '\n• *Site:* ' + (site ? getSiteDisplayName(site) : 'Field Expense') + (item.caption ? ('\n• *Caption:* "' + item.caption + '"') : '') + (receiptUrl ? ('\n• *Image:* ' + receiptUrl) : '')),
+            [],
+            {
+              alertTitle: ('Receipt Staged — ' + callerIdentity.name),
+              alertDetails: (item.caption || 'Store receipt uploaded for reimbursement review'),
+              requestedBy: callerIdentity.name
+            }
+          );
 
-            await whatsapp.sendWhatsAppMessage(
-              CONFIG,
-              dispatchTarget,
-              ('🧾 *TITAN OS | RECEIPT STAGED FOR PAYROLL*\nArchived your receipt' + (site ? (' for *' + getSiteDisplayName(site) + '*') : '') + ' and routed it to *Payroll* for 100% gross reimbursement review.')
-            );
-          }
+          await whatsapp.sendWhatsAppMessage(
+            CONFIG,
+            dispatchTarget,
+            ('🧾 *TITAN OS | RECEIPT STAGED FOR PAYROLL*\nArchived your receipt' + (site ? (' for *' + getSiteDisplayName(site) + '*') : '') + ' and routed it to *Payroll* for 100% gross reimbursement review.')
+          );
         }
         return;
       }
@@ -11549,6 +11552,18 @@ async function handleWebhookVisualMediaBurst(ctx) {
           if (spokenCheck.command_intent === 'PAYROLL_SUBMISSION') {
             const vHours = extractDeterministicWeeklyHours(vText);
             if (vHours !== null) {
+              if (finance && typeof finance.stageWeeklyHoursPayout === 'function' && worker) {
+                const stagedPdf = await finance.stageWeeklyHoursPayout(CONFIG, {
+                  worker,
+                  reportedHours: vHours,
+                  rawMessage: vText,
+                  executivePhone: CONFIG.meta.targetVerifiedPhone,
+                  workerDispatchTarget: dispatchTarget,
+                  sendWhatsAppMessage: (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m),
+                  sendWhatsAppButtons: (cfg, t, b, btns) => whatsapp.sendWhatsAppButtons(cfg || CONFIG, t, b, btns)
+                });
+                if (stagedPdf) return;
+              }
               await handleWeeklyHoursSubmission(
                 CONFIG,
                 worker,
@@ -11561,7 +11576,7 @@ async function handleWebhookVisualMediaBurst(ctx) {
               );
               return;
             }
-            const vDraw = extractEarlyCourtPayoutRequest(vText);
+            const vDraw = detectNaturalWorkerPayoutRequest(vText, hasFinanceAccess);
             if (vDraw) {
               await handleEarlyCourtPayoutRequest(
                 CONFIG,
@@ -11599,8 +11614,16 @@ async function handleWebhookVisualMediaBurst(ctx) {
               await executeLedgerQuery(CONFIG, vText, dispatchTarget);
               return;
             }
-            if (cIntent === 'QBO_ANALYST_QUERY' && hasFinanceAccess && finance && typeof finance.handleExecutiveQboQuery === 'function') {
-              await finance.handleExecutiveQboQuery(CONFIG, vText, dispatchTarget, (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m));
+            if (cIntent === 'QBO_ANALYST_QUERY' && hasFinanceAccess) {
+              await routeFinanceQboActionToModule({
+                config: CONFIG,
+                rawText: vText,
+                triage: { referenced_site_name: cSiteHint, transcript_en: vText },
+                callerIdentity,
+                dispatchTarget,
+                dM: (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m),
+                sendButtonsWithConfig: (cfg, t, b, btns) => whatsapp.sendWhatsAppButtons(cfg || CONFIG, t, b, btns)
+              });
               return;
             }
             if (cIntent === 'LOGISTICS_DISPATCH') {
