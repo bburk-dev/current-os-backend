@@ -1,15 +1,16 @@
 // === START OF WHATSAPP.JS CHUNK 1 OF 3 ===
 const WA_RX_END = String.fromCharCode(36);
 /**
- * TITAN OS V6.5.0 — ENTERPRISE WHATSAPP TRANSPORT, PERSISTENT 24H WINDOW ENGINE,
- *                   STRICT WABA LOCALE LOCK, META MEDIA HEADER FALLBACK,
+ * TITAN OS V6.5.1 — ENTERPRISE WHATSAPP TRANSPORT, PERSISTENT 24H WINDOW ENGINE,
+ *                   PHONE-BOUND WABA AUTO-DISCOVERY, META MEDIA HEADER FALLBACK,
  *                   ASYNC 131047 AUTO-REPLAY & PHASE 1 SUPPLIER PIPELINE
  * Module: whatsapp.js (CHUNK 1 OF 3)
  * Purpose: Webhooks, 3.5s Burst Debouncing, Flash-First NLP Intent Routing,
  *          Supabase-Backed 24-Hour Customer Service Window State (whatsapp_window_state),
- *          Template-First Outbound Routing (court_status_update_v2, court_status_update,
- *          joy_cannon_update, maintenance_reminder, titan_ops_alert) with strict WABA
- *          locale locking (zero en_GB masking) and Meta /media image-header fallback,
+ *          Phone-Verified WABA Auto-Discovery & Template-First Outbound Routing
+ *          (court_status_update_v2, court_status_update, joy_cannon_update,
+ *          maintenance_reminder, titan_ops_alert) with strict WABA locale locking
+ *          and cached Meta /media image-header upload,
  *          Async Webhook Error 131047 Self-Healing Replay Queue,
  *          Node.js v26 Native HTTPS Binary Vault Transport (Content-Length deterministic),
  *          Phase 1 Supply Chain Vision & Audio Gate (Shop -> JFab Paint -> Site),
@@ -140,8 +141,22 @@ function buildWaMultipartBuffer(parts = [], boundary = 'TitanWaBoundary' + crypt
   return { boundary, buffer: Buffer.concat(chunks) };
 }
 
+const uploadedMetaHeaderMediaCache = new Map();
+const META_HEADER_MEDIA_TTL_MS = 15 * 60 * 1000;
+
 async function uploadRemoteImageToMetaMediaId(config, imageUrl) {
   if (!imageUrl || !config?.meta?.phoneNumberId || !config?.meta?.accessToken) return null;
+
+  const now = Date.now();
+  for (const [k, v] of uploadedMetaHeaderMediaCache.entries()) {
+    if (now > v.expiresAtMs) uploadedMetaHeaderMediaCache.delete(k);
+  }
+  const cacheKey = String(config.meta.phoneNumberId) + '|' + String(imageUrl);
+  const cached = uploadedMetaHeaderMediaCache.get(cacheKey);
+  if (cached && now < cached.expiresAtMs) {
+    return cached.mediaId;
+  }
+
   try {
     const imgRes = await fetchWithExponentialBackoff(imageUrl, {}, 1, 15000);
     if (!imgRes || !imgRes.ok) return null;
@@ -186,8 +201,13 @@ async function uploadRemoteImageToMetaMediaId(config, imageUrl) {
     if (upRes && upRes.ok) {
       const parsed = JSON.parse(upRes.bodyText || '{}');
       if (parsed?.id) {
-        console.log('[Template Header Media] Uploaded Joy Cannon header image -> mediaId=' + parsed.id);
-        return String(parsed.id);
+        const mediaIdStr = String(parsed.id);
+        uploadedMetaHeaderMediaCache.set(cacheKey, {
+          mediaId: mediaIdStr,
+          expiresAtMs: Date.now() + META_HEADER_MEDIA_TTL_MS
+        });
+        console.log('[Template Header Media] Uploaded Joy Cannon header image -> mediaId=' + mediaIdStr);
+        return mediaIdStr;
       }
     } else {
       console.warn('[Template Header Media] Upload HTTP ' + (upRes ? upRes.status : 'NET') + ': ' + String(upRes?.bodyText || '').slice(0, 140));
@@ -464,6 +484,8 @@ function isWithin24hWindow(rawPhone, windowDurationMs = SAFE_24H_WINDOW_MS) {
 
 const wabaTemplateSchemaCache = {
   discoveredWabaId: '',
+  verifiedOwningWaba: false,
+  mismatchNote: '',
   fetchedAtMs: 0,
   templates: []
 };
@@ -655,12 +677,30 @@ function cleanWabaId(config) {
   ).replace(/\s+/g, '').trim();
 }
 
-async function resolveWabaIdAutomatically(config) {
-  const existing = cleanWabaId(config);
-  if (existing) return existing;
-  if (!config?.meta?.phoneNumberId || !config?.meta?.accessToken) return '';
+async function resolveWabaIdAutomatically(config, force = false) {
+  if (!force && wabaTemplateSchemaCache.verifiedOwningWaba && wabaTemplateSchemaCache.discoveredWabaId) {
+    return wabaTemplateSchemaCache.discoveredWabaId;
+  }
+
+  const configuredWabaId = String(
+    config?.meta?.wabaId ||
+    process.env.META_WABA_ID ||
+    process.env.WHATSAPP_WABA_ID ||
+    process.env.WABA_ID ||
+    ''
+  ).replace(/\s+/g, '').trim();
+
+  if (!config?.meta?.phoneNumberId || !config?.meta?.accessToken) {
+    return configuredWabaId;
+  }
 
   const graphBase = String(config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(TRAILING_SLASH_RX, '');
+  const phoneId = String(config.meta.phoneNumberId).trim();
+  const candidateWabaIds = [];
+
+  if (configuredWabaId) {
+    candidateWabaIds.push(configuredWabaId);
+  }
 
   try {
     const debugUrl = graphBase + '/debug_token?input_token=' + encodeURIComponent(config.meta.accessToken) + '&access_token=' + encodeURIComponent(config.meta.accessToken);
@@ -668,22 +708,99 @@ async function resolveWabaIdAutomatically(config) {
     if (dbgRes && dbgRes.ok) {
       const dbgData = await dbgRes.json().catch(() => ({}));
       const scopes = Array.isArray(dbgData?.data?.granular_scopes) ? dbgData.data.granular_scopes : [];
-      const wabaScope = scopes.find(s =>
-        (s.scope === 'whatsapp_business_management' || s.scope === 'whatsapp_business_messaging') &&
-        Array.isArray(s.target_ids) &&
-        s.target_ids.length > 0
-      );
-      if (wabaScope?.target_ids?.[0]) {
-        wabaTemplateSchemaCache.discoveredWabaId = String(wabaScope.target_ids[0]).trim();
-        console.log('[WABA Auto-Discovery] Resolved WABA ID ' + wabaTemplateSchemaCache.discoveredWabaId + ' via token granular_scopes.');
-        return wabaTemplateSchemaCache.discoveredWabaId;
+      for (const s of scopes) {
+        if (
+          (s.scope === 'whatsapp_business_management' || s.scope === 'whatsapp_business_messaging') &&
+          Array.isArray(s.target_ids)
+        ) {
+          for (const tid of s.target_ids) {
+            const cleanTid = String(tid || '').trim();
+            if (cleanTid && !candidateWabaIds.includes(cleanTid)) {
+              candidateWabaIds.push(cleanTid);
+            }
+          }
+        }
       }
     }
   } catch (err) {
     console.warn('[WABA Auto-Discovery] debug_token lookup skipped:', err.message);
   }
 
-  return '';
+  try {
+    const bizUrl = graphBase + '/me?fields=businesses{owned_whatsapp_business_accounts{id,name},client_whatsapp_business_accounts{id,name}}';
+    const bizRes = await fetchWithExponentialBackoff(bizUrl, {
+      headers: { 'Authorization': 'Bearer ' + config.meta.accessToken }
+    }, 0, 8000);
+    if (bizRes && bizRes.ok) {
+      const bizData = await bizRes.json().catch(() => ({}));
+      const bizList = Array.isArray(bizData?.businesses?.data) ? bizData.businesses.data : [];
+      for (const b of bizList) {
+        const owned = Array.isArray(b?.owned_whatsapp_business_accounts?.data) ? b.owned_whatsapp_business_accounts.data : [];
+        const clientWabas = Array.isArray(b?.client_whatsapp_business_accounts?.data) ? b.client_whatsapp_business_accounts.data : [];
+        for (const w of [...owned, ...clientWabas]) {
+          const wid = String(w?.id || '').trim();
+          if (wid && !candidateWabaIds.includes(wid)) {
+            candidateWabaIds.push(wid);
+          }
+        }
+      }
+    }
+  } catch (bizErr) {
+    // Non-fatal if token lacks business_management scope
+  }
+
+  let configuredWabaPhonesSummary = '';
+  let configuredWabaCheckedAndMissingPhone = false;
+
+  for (const candidateWaba of candidateWabaIds) {
+    try {
+      const phonesUrl = graphBase + '/' + candidateWaba + '/phone_numbers?fields=id,display_phone_number,verified_name&limit=50';
+      const pRes = await fetchWithExponentialBackoff(phonesUrl, {
+        headers: { 'Authorization': 'Bearer ' + config.meta.accessToken }
+      }, 0, 8000);
+
+      if (pRes && pRes.ok) {
+        const pData = await pRes.json().catch(() => ({}));
+        const phoneList = Array.isArray(pData?.data) ? pData.data : [];
+        const ownsActivePhone = phoneList.some(p => String(p?.id || '').trim() === phoneId);
+
+        if (candidateWaba === configuredWabaId && !ownsActivePhone) {
+          configuredWabaCheckedAndMissingPhone = true;
+          configuredWabaPhonesSummary = phoneList.length > 0
+            ? phoneList.map(p => (p.display_phone_number || 'Phone') + ' (id:' + p.id + ')').join(', ')
+            : '0 phone numbers';
+        }
+
+        if (ownsActivePhone) {
+          wabaTemplateSchemaCache.discoveredWabaId = candidateWaba;
+          wabaTemplateSchemaCache.verifiedOwningWaba = true;
+          if (configuredWabaId && configuredWabaId !== candidateWaba) {
+            wabaTemplateSchemaCache.mismatchNote =
+              'META_WABA_ID ' + configuredWabaId + ' does not own META_PHONE_NUMBER_ID ' + phoneId + ' (auto-switched to owning WABA ' + candidateWaba + ')';
+            console.warn('[WABA Auto-Discovery] MISMATCH HEALED: ' + wabaTemplateSchemaCache.mismatchNote);
+          } else {
+            wabaTemplateSchemaCache.mismatchNote = '';
+            console.log('[WABA Auto-Discovery] Verified WABA ' + candidateWaba + ' owns phoneNumberId ' + phoneId + '.');
+          }
+          return candidateWaba;
+        }
+      }
+    } catch (innerErr) {
+      console.warn('[WABA Auto-Discovery] Phone ownership check skipped on ' + candidateWaba + ':', innerErr.message);
+    }
+  }
+
+  if (configuredWabaCheckedAndMissingPhone) {
+    wabaTemplateSchemaCache.mismatchNote =
+      'WABA Mismatch: META_WABA_ID (' + configuredWabaId + ') owns [' + configuredWabaPhonesSummary + '], NOT META_PHONE_NUMBER_ID (' + phoneId + ')';
+    console.error('[WABA Auto-Discovery] CRITICAL: ' + wabaTemplateSchemaCache.mismatchNote);
+  }
+
+  if (!wabaTemplateSchemaCache.discoveredWabaId && candidateWabaIds.length > 0) {
+    wabaTemplateSchemaCache.discoveredWabaId = candidateWabaIds[0];
+  }
+
+  return wabaTemplateSchemaCache.discoveredWabaId || configuredWabaId;
 }
 
 async function discoverApprovedWabaTemplates(config, force = false) {
@@ -692,7 +809,7 @@ async function discoverApprovedWabaTemplates(config, force = false) {
     return wabaTemplateSchemaCache.templates;
   }
 
-  const wabaId = await resolveWabaIdAutomatically(config);
+  const wabaId = await resolveWabaIdAutomatically(config, force);
   if (!wabaId || !config?.meta?.accessToken) return wabaTemplateSchemaCache.templates;
 
   try {
@@ -755,14 +872,17 @@ async function discoverApprovedWabaTemplates(config, force = false) {
       })
       .filter(t => t.name && !t.hasUnsupportedMediaHeader);
 
+    wabaTemplateSchemaCache.templates = approved;
+    wabaTemplateSchemaCache.fetchedAtMs = now;
+
     if (approved.length > 0) {
-      wabaTemplateSchemaCache.templates = approved;
-      wabaTemplateSchemaCache.fetchedAtMs = now;
       const summaryLog = approved.map(t => {
         const hdrTag = t.hasImageHeader ? '+imgHdr' : (t.hasTextHeader ? '+txtHdr(' + t.textHeaderParamCount + ')' : '+noHdr');
         return t.name + '[' + t.language + '|' + t.category + '|' + t.parameterFormat + '|' + t.bodyParamCount + 'p' + hdrTag + ']';
       }).join(', ');
-      console.log('[WABA Template Discovery] Cached ' + approved.length + ' APPROVED template(s): ' + summaryLog);
+      console.log('[WABA Template Discovery] WABA ' + wabaId + ' -> Cached ' + approved.length + ' APPROVED template(s): ' + summaryLog);
+    } else {
+      console.warn('[WABA Template Discovery] WABA ' + wabaId + ' returned 0 APPROVED templates.');
     }
   } catch (err) {
     console.warn('[WABA Template Discovery] Lookup skipped:', err.message);
@@ -992,6 +1112,8 @@ async function sendWhatsAppTemplateDetailed(config, toTarget, templateName, vari
   let lastErrorSummary = 'Template rejected by Meta';
   let uploadedHeaderMediaId = null;
 
+  const isSignedVaultUrl = typeof headerImageUrl === 'string' && /\/storage\/v1\/object\/sign\/|[?&]token=/i.test(headerImageUrl);
+
   let activeSchemas = Array.isArray(discoveredSchemas) && discoveredSchemas.length > 0
     ? discoveredSchemas
     : [];
@@ -1002,10 +1124,16 @@ async function sendWhatsAppTemplateDetailed(config, toTarget, templateName, vari
 
   const cachedShape = resolvedTemplateShapeCache.get(templateName);
   if (cachedShape) {
+    if (cachedShape.includeImageHeader && headerImageUrl && isSignedVaultUrl && !uploadedHeaderMediaId) {
+      uploadedHeaderMediaId = await uploadRemoteImageToMetaMediaId(config, headerImageUrl);
+    }
     const cachedComps = buildComponents({
-      includeImageHeader: cachedShape.includeImageHeader && Boolean(headerImageUrl),
+      includeImageHeader: cachedShape.includeImageHeader && Boolean(uploadedHeaderMediaId || headerImageUrl),
+      imageMediaId: cachedShape.includeImageHeader ? uploadedHeaderMediaId : null,
       textHeaderParamCount: cachedShape.textHeaderParamCount || 0,
-      paramCount: cachedShape.paramCount
+      headerNamedParams: cachedShape.headerNamedParams || [],
+      paramCount: cachedShape.paramCount,
+      namedParams: cachedShape.namedParams || []
     });
     try {
       const cachedRes = await fetchWithExponentialBackoff(url, {
@@ -1033,19 +1161,27 @@ async function sendWhatsAppTemplateDetailed(config, toTarget, templateName, vari
         console.log('[Template Engine] Fired cached winning template (' + templateName + ' [' + cachedShape.language + ' | ' + cachedShape.paramCount + 'p]) to ' + cleanDestination + '.');
         return { ok: true, reason: null, wamid };
       }
-    } catch (e) {}
+      resolvedTemplateShapeCache.delete(templateName);
+    } catch (e) {
+      resolvedTemplateShapeCache.delete(templateName);
+    }
   }
 
-  // Strict WABA-Introspected Path: Meta already gave us the exact language (e.g., "en") & shape.
-  // Never fall through to brute-forcing en_GB/en_CA locales that mask the real error.
+  // Strict WABA-Introspected Path: Meta gave us the exact language & parameter shape for the active WABA.
   if (Array.isArray(activeSchemas) && activeSchemas.length > 0) {
     for (const schema of activeSchemas) {
+      if (schema.hasImageHeader && headerImageUrl && isSignedVaultUrl && !uploadedHeaderMediaId) {
+        uploadedHeaderMediaId = await uploadRemoteImageToMetaMediaId(config, headerImageUrl);
+      }
+
+      const schemaNamedParams = schema.parameterFormat === 'NAMED' ? (schema.namedParams || []) : [];
       const comps = buildComponents({
-        includeImageHeader: schema.hasImageHeader && Boolean(headerImageUrl),
+        includeImageHeader: schema.hasImageHeader && Boolean(uploadedHeaderMediaId || headerImageUrl),
+        imageMediaId: schema.hasImageHeader ? uploadedHeaderMediaId : null,
         textHeaderParamCount: schema.textHeaderParamCount || 0,
         headerNamedParams: schema.headerNamedParams || [],
         paramCount: schema.bodyParamCount,
-        namedParams: schema.parameterFormat === 'NAMED' ? (schema.namedParams || []) : []
+        namedParams: schemaNamedParams
       });
 
       const exactPayload = {
@@ -1077,7 +1213,9 @@ async function sendWhatsAppTemplateDetailed(config, toTarget, templateName, vari
             language: schema.language,
             includeImageHeader: schema.hasImageHeader,
             textHeaderParamCount: schema.textHeaderParamCount || 0,
-            paramCount: schema.bodyParamCount
+            headerNamedParams: schema.headerNamedParams || [],
+            paramCount: schema.bodyParamCount,
+            namedParams: schemaNamedParams
           });
           console.log('[Template Engine] Fired WABA-introspected template (' + templateName + ' [' + schema.language + ' | ' + schema.bodyParamCount + 'p]) to ' + cleanDestination + '.');
           return { ok: true, reason: null, wamid };
@@ -1088,12 +1226,8 @@ async function sendWhatsAppTemplateDetailed(config, toTarget, templateName, vari
         lastErrorSummary = parsedExact.summary;
         console.warn('[Template Engine] Introspected send warning for ' + templateName + '[' + schema.language + ']: ' + lastErrorSummary);
 
-        // If the template expects an IMAGE header and link failed (e.g., Supabase signed URL rejected by Meta),
-        // upload the image binary directly to Meta /media and retry with image: { id: mediaId }.
-        if (schema.hasImageHeader && headerImageUrl) {
-          if (!uploadedHeaderMediaId) {
-            uploadedHeaderMediaId = await uploadRemoteImageToMetaMediaId(config, headerImageUrl);
-          }
+        if (schema.hasImageHeader && headerImageUrl && !uploadedHeaderMediaId) {
+          uploadedHeaderMediaId = await uploadRemoteImageToMetaMediaId(config, headerImageUrl);
           if (uploadedHeaderMediaId) {
             const mediaComps = buildComponents({
               includeImageHeader: true,
@@ -1101,7 +1235,7 @@ async function sendWhatsAppTemplateDetailed(config, toTarget, templateName, vari
               textHeaderParamCount: schema.textHeaderParamCount || 0,
               headerNamedParams: schema.headerNamedParams || [],
               paramCount: schema.bodyParamCount,
-              namedParams: schema.parameterFormat === 'NAMED' ? (schema.namedParams || []) : []
+              namedParams: schemaNamedParams
             });
             const retryRes = await fetchWithExponentialBackoff(url, {
               method: 'POST',
@@ -1125,6 +1259,14 @@ async function sendWhatsAppTemplateDetailed(config, toTarget, templateName, vari
             if (retryRes && retryRes.ok) {
               const resJson = await retryRes.json().catch(() => ({}));
               const wamid = resJson?.messages?.[0]?.id || null;
+              resolvedTemplateShapeCache.set(templateName, {
+                language: schema.language,
+                includeImageHeader: schema.hasImageHeader,
+                textHeaderParamCount: schema.textHeaderParamCount || 0,
+                headerNamedParams: schema.headerNamedParams || [],
+                paramCount: schema.bodyParamCount,
+                namedParams: schemaNamedParams
+              });
               console.log('[Template Engine] Fired WABA template via Meta Media ID (' + templateName + ' [' + schema.language + ']) to ' + cleanDestination + '.');
               return { ok: true, reason: null, wamid };
             }
@@ -1142,7 +1284,7 @@ async function sendWhatsAppTemplateDetailed(config, toTarget, templateName, vari
     return { ok: false, reason: lastErrorSummary, wamid: null };
   }
 
-  // Fallback Probe Path (only when WABA schema discovery returned 0 templates)
+  // Fallback Probe Path (only when WABA schema discovery returned 0 matching templates)
   const isHelloWorld = templateName === 'hello_world';
   const langCandidates = isHelloWorld ? ['en_US', 'en'] : ['en', 'en_US'];
 
@@ -1164,8 +1306,14 @@ async function sendWhatsAppTemplateDetailed(config, toTarget, templateName, vari
 
     for (const shape of baseShapes) {
       if (shape.includeImageHeader && !headerImageUrl) continue;
+      if (shape.includeImageHeader && isSignedVaultUrl && !uploadedHeaderMediaId) {
+        uploadedHeaderMediaId = await uploadRemoteImageToMetaMediaId(config, headerImageUrl);
+      }
 
-      const comps = buildComponents(shape);
+      const comps = buildComponents({
+        ...shape,
+        imageMediaId: shape.includeImageHeader ? uploadedHeaderMediaId : null
+      });
       const payload = {
         messaging_product: 'whatsapp',
         recipient_type: 'individual',
@@ -1195,7 +1343,9 @@ async function sendWhatsAppTemplateDetailed(config, toTarget, templateName, vari
             language: langCode,
             includeImageHeader: shape.includeImageHeader,
             textHeaderParamCount: shape.textHeaderParamCount || 0,
-            paramCount: shape.paramCount
+            headerNamedParams: [],
+            paramCount: shape.paramCount,
+            namedParams: []
           });
           console.log('[Template Engine] Fired Meta template "' + templateName + '" [' + langCode + ' | ' + shape.label + '] to ' + cleanDestination + '!');
           return { ok: true, reason: null, wamid };
@@ -1390,7 +1540,8 @@ async function handleAsyncDeliveryFailureReplay(config, statusEvent) {
 async function dispatchPriorityTemplateCascade(config, toTarget, variablesObj, headerImageUrl = null, allowHelloWorldWake = false) {
   const discovered = await discoverApprovedWabaTemplates(config);
   const candidates = getClientTemplateCascadeOrder(config, discovered, allowHelloWorldWake);
-  let lastResult = { ok: false, reason: 'No template candidates configured', templateUsed: null };
+  const attemptNotes = [];
+  let lastTemplateUsed = null;
 
   for (const tplName of candidates) {
     const matchedSchemas = discovered.filter(t => t.name === tplName);
@@ -1401,11 +1552,21 @@ async function dispatchPriorityTemplateCascade(config, toTarget, variablesObj, h
     if (res.ok) {
       return { ok: true, reason: null, templateUsed: tplName, wamid: res.wamid };
     }
-    lastResult = { ok: false, reason: res.reason, templateUsed: tplName };
+    lastTemplateUsed = tplName;
+    attemptNotes.push('[' + tplName + '] ' + (res.reason || 'failed'));
     console.warn('[Template Cascade] "' + tplName + '" unavailable for ' + toTarget + ' (' + res.reason + '). Cascading...');
   }
 
-  return lastResult;
+  const mismatchPrefix = wabaTemplateSchemaCache.mismatchNote
+    ? (wabaTemplateSchemaCache.mismatchNote + ' | ')
+    : '';
+  const combinedReason = (mismatchPrefix + (
+    attemptNotes.length > 0
+      ? attemptNotes.join(' ; ')
+      : ('0 approved client templates on active WABA ' + (cleanWabaId(config) || 'unknown'))
+  )).slice(0, 420);
+
+  return { ok: false, reason: combinedReason, templateUsed: lastTemplateUsed };
 }
 
 async function sendWhatsAppReaction(config, toTarget, messageId, emoji = '⚡') {
@@ -1784,10 +1945,14 @@ async function fanOutToSubscribers(config, phoneNumbersData, variablesObjOrText,
 
       if (target !== adminPhone) {
         const isTeammate = await isInternalWorkerPhone(config, target);
+        const reasonStr = String(tplResult.reason || 'Template unavailable');
+        const formattedReason = reasonStr.startsWith('[') || reasonStr.startsWith('WABA Mismatch')
+          ? reasonStr
+          : ((tplResult.templateUsed ? '[' + tplResult.templateUsed + '] ' : '') + reasonStr);
         blockedDiagnostics.push({
           phone: '+' + target,
           isTeammate,
-          templateReason: (tplResult.templateUsed ? '[' + tplResult.templateUsed + '] ' : '') + (tplResult.reason || 'Template unavailable')
+          templateReason: formattedReason
         });
       }
     } catch (err) {
