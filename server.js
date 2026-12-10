@@ -11708,20 +11708,18 @@ function detectNaturalWorkerPayoutRequest(rawText = '', hasFinanceAccess = false
     const s = String(rawText || '').trim();
     if (!s || s.startsWith('/')) return null;
 
-    // Never hijack customer-facing QBO AR / accounting / client invoicing commands
+    // Never hijack customer-facing QBO AR / accounting / client invoicing / rent commands
     if (
-      /\b(?:create\s+(?:an?\s+)?(?:estimate|invoice|quote)|make\s+(?:an?\s+)?(?:estimate|invoice)|draft\s+(?:an?\s+)?(?:estimate|invoice)|convert\s+estimate|email\s+(?:the\s+)?(?:invoice|estimate)|send\s+(?:the\s+)?(?:invoice|estimate)\s+to|invoice\s+(?:the\s+)?client|bill\s+(?:the\s+)?client|charge\s+(?:the\s+)?client|who\s+owes\s+us|ar\s+aging|accounts?\s+(?:receivable|payable)|p\s*&\s*l|profit\s+and\s+loss|net\s+income|add\s+hst|change\s+order|rent\s+(?:e-?transfer|receipt|payment))\b/i.test(s)
+      /\b(?:create\s+(?:an?\s+)?(?:estimate|invoice|quote)|make\s+(?:an?\s+)?(?:estimate|invoice)|draft\s+(?:an?\s+)?(?:estimate|invoice)|convert\s+estimate|email\s+(?:the\s+)?(?:invoice|estimate)|send\s+(?:the\s+)?(?:invoice|estimate)\s+to|invoice\s+(?:the\s+)?client|bill\s+(?:the\s+)?client|charge\s+(?:the\s+)?client|who\s+owes\s+us|ar\s+aging|accounts?\s+(?:receivable|payable)|p\s*&\s*l|profit\s+and\s+loss|net\s+income|add\s+hst|amend\s+hst|change\s+order|\brent\b)\b/i.test(s)
     ) {
       return null;
     }
 
-    // First check existing Chunk 9 matcher (half/full/numbered court draws)
     if (typeof extractEarlyCourtPayoutRequest === 'function') {
       const baseMatch = extractEarlyCourtPayoutRequest(s);
       if (baseMatch) return baseMatch;
     }
 
-    // Natural worker self-pay patterns (first-person or explicit installation payment/money requests)
     const isPersonalOrInstallPayAsk =
       /\b(?:send\s+me|give\s+me|can\s+(?:i|you)\s+(?:get|have|send\s+me)|i'?d\s+like|i\s+would\s+like|i\s+need|requesting|asking\s+for|pay\s+me|get\s+paid)\b.*\b(?:payment|pay|payout|money|draw|advance|share|install(?:ation)?\s+(?:money|pay|payment|payout|draw))\b/i.test(s) ||
       /\b(?:install(?:ation)?\s+(?:payment|money|payout|pay|draw)|court\s+(?:payment|money|payout|pay)|my\s+(?:pay|payment|payout|draw|money))\b/i.test(s) ||
@@ -11729,8 +11727,6 @@ function detectNaturalWorkerPayoutRequest(rawText = '', hasFinanceAccess = false
 
     if (!isPersonalOrInstallPayAsk) return null;
 
-    // If sender has Finance/Admin access and didn't use first-person ("me"/"my"/"I'd like"),
-    // avoid hijacking executive queries about client payments received
     if (
       hasFinanceAccess &&
       !/\b(?:send\s+me|pay\s+me|i'?d\s+like|i\s+would\s+like|my\s+(?:pay|payment|payout|draw)|can\s+i\s+(?:get|have))\b/i.test(s)
@@ -11765,12 +11761,118 @@ function detectNaturalWorkerPayoutRequest(rawText = '', hasFinanceAccess = false
   }
 }
 
+async function routeFinanceQboActionToModule({
+  config,
+  rawText,
+  triage,
+  callerIdentity,
+  dispatchTarget,
+  dM,
+  sendButtonsWithConfig
+}) {
+  const txt = String(rawText || '').trim();
+  const lower = txt.toLowerCase();
+  const estNumMatch = txt.match(/\b(?:estimate\s*#?|#)\s*(\d{3,6})\b/i);
+  const pctMatch = txt.match(/\b(\d{1,3})\s*%/);
+
+  const nlpPayload = {
+    transcript_en: triage?.transcript_en || txt,
+    raw_text: txt,
+    referenced_site_name: triage?.referenced_site_name || null,
+    referenced_entity_name: triage?.referenced_site_name || null,
+    qbo_customer_name: triage?.structured_payload?.customer_name || triage?.referenced_site_name || null,
+    qbo_estimate_number: estNumMatch ? estNumMatch[1] : (triage?.structured_payload?.estimate_number || null),
+    qbo_invoice_percentage: pctMatch ? parseFloat(pctMatch[1]) : (triage?.structured_payload?.percentage || 100),
+    qbo_amount: triage?.structured_payload?.amount || null,
+    qbo_line_items: txt
+  };
+
+  // 1. Retroactive HST Bill Amendment
+  if (/\b(?:amend\s+hst|add\s+hst|fix\s+hst)\b/i.test(lower) && finance && typeof finance.amendSubcontractorBillHst === 'function') {
+    return await finance.amendSubcontractorBillHst(config, txt, dispatchTarget, dM);
+  }
+
+  // 2. AR / Aging / Overdue Balances Lookup
+  if (
+    /\b(?:ar\b|aging|overdue|past\s+due|who\s+owes|unpaid\s+invoices?|open\s+balances?|accounts?\s+receivable)\b/i.test(lower) &&
+    finance &&
+    typeof finance.handleARLookup === 'function'
+  ) {
+    return await finance.handleARLookup(config, dispatchTarget, dM, callerIdentity, nlpPayload);
+  }
+
+  // 3. Subcontractor / Project Change-Order
+  if (
+    /\b(?:change[-\s]?order|scope\s+(?:change|modification|add[-\s]?on))\b/i.test(lower) &&
+    finance &&
+    typeof finance.handleConversationalChangeOrder === 'function'
+  ) {
+    return await finance.handleConversationalChangeOrder(
+      config,
+      nlpPayload,
+      dispatchTarget,
+      getActiveOracleURIs(),
+      dM,
+      sendButtonsWithConfig,
+      callerIdentity
+    );
+  }
+
+  // 4. Convert Estimate -> Progress Draw Invoice (50% / 100%)
+  if (
+    /\b(?:convert\s+(?:estimate|quote)|progress\s+draw|bill\s+\d{1,3}%|execute\s+\d{1,3}%)\b/i.test(lower) &&
+    finance &&
+    typeof finance.handleInvoiceApproval === 'function'
+  ) {
+    return await finance.handleInvoiceApproval(config, nlpPayload, dispatchTarget, dM, sendButtonsWithConfig);
+  }
+
+  // 5. Create Multi-Line Estimate / Quote
+  if (
+    /\b(?:estimate|quote|proposal)\b/i.test(lower) &&
+    finance &&
+    typeof finance.handleEstimateCreation === 'function'
+  ) {
+    return await finance.handleEstimateCreation(
+      config,
+      nlpPayload,
+      dispatchTarget,
+      getActiveOracleURIs(),
+      dM,
+      sendButtonsWithConfig
+    );
+  }
+
+  // 6. Create Direct Customer Invoice
+  if (
+    /\b(?:invoice|bill\s+(?:the\s+)?client)\b/i.test(lower) &&
+    finance &&
+    typeof finance.handleInvoiceCreation === 'function'
+  ) {
+    return await finance.handleInvoiceCreation(
+      config,
+      nlpPayload,
+      dispatchTarget,
+      getActiveOracleURIs(),
+      dM,
+      sendButtonsWithConfig
+    );
+  }
+
+  // Fallback to live AR lookup if general QBO status was asked
+  if (finance && typeof finance.handleARLookup === 'function') {
+    return await finance.handleARLookup(config, dispatchTarget, dM, callerIdentity, nlpPayload);
+  }
+
+  return await dM(dispatchTarget, '💼 Specify whether you want an *AR Aging* lookup, *Estimate*, *Invoice*, *Progress Draw*, or *Change Order*.');
+}
+
 async function transcribeInboundAudioNote(config, audioBuffer, mimeType = 'audio/ogg') {
   if (!config?.gemini?.apiKey || !audioBuffer || audioBuffer.length === 0) return '';
   try {
     const prompt =
       'Transcribe this WhatsApp voice note from a Bounce Padel team member into clean, accurate English text. ' +
-      'Preserve exact court names (e.g., Trounce Court 3, Courtside 1, Fairgrounds Leaside), worker names (e.g., Ranjeet, Ranjit, Edison, Jorly, Morris, Rob), numbers, hours, kit codes (e.g., KIT-01), and dollar amounts. ' +
+      'Preserve exact court names (e.g., Trounce Court 3, Courtside 1, Fairgrounds Leaside), worker names (e.g., Ranjeet, Ranjit, Edison, Jorly, Morris, Rob), numbers, hours, kit codes (e.g., KIT-01), rent details, and dollar amounts. ' +
       'Output ONLY the verbatim English transcript with no preamble or quotes.';
 
     const res = await callGeminiResilient(config, {
@@ -11814,6 +11916,7 @@ async function runUnifiedConversationalTriage(config, rawText, allSites = [], bo
       'Inbound Message: "' + String(rawText).trim() + '"\n\n' +
       'Classify the primary intent into EXACTLY ONE of:\n' +
       '- PAYROLL_SUBMISSION (a field worker, installer, welder, or subcontractor requesting personal payment, installation money, a half or full court draw, pay advance, or submitting weekly hours for Payroll approval — NEVER classify a worker asking to be paid as QBO_FINANCE_ACTION)\n' +
+      '- RENT_PAYMENT (reporting, logging, or confirming monthly rent payment via e-transfer or cash)\n' +
       '- NAVIGATION_QUERY (asking for directions, address, GPS, map link to a court)\n' +
       '- COURT_SPECS_QUERY (asking for specs, steel color, turf color/supplier, lights, model, foundation, status, or details of a specific court)\n' +
       '- LEDGER_QUERY (counting courts, pipeline/deposit reports, returnables/A-frames/crates tracking, open tickets, worker/contact lookups)\n' +
@@ -11826,7 +11929,7 @@ async function runUnifiedConversationalTriage(config, rawText, allSites = [], bo
       '- SUPPLIER_CRATE_READY (JFab / paint shop reporting painted steel crate ready for pickup or missing galvanized parts)\n' +
       '- INVENTORY_QUERY (checking warehouse stock, BOM inventory, or logging physical inventory count)\n' +
       '- EQUIPMENT_QUERY (locating or logging trailers, glass lifters, forklifts, power brooms, or serialized fleet assets)\n' +
-      '- QBO_FINANCE_ACTION (executive/sales/finance creating, amending, or emailing customer QuickBooks estimates, customer invoices, change orders, AR aging, or rent logging)\n' +
+      '- QBO_FINANCE_ACTION (executive/sales/finance creating, amending, or emailing customer QuickBooks estimates, customer invoices, change orders, or AR aging)\n' +
       '- FIELD_BLOCKER (reporting a physical substrate, concrete slab, rebar, or site blocker hold)\n' +
       '- DYNAMIC_SITE_UPDATE (updating a specific spec/column on a court record like steel color, turf supplier, deposit status, lights, or foundation type)\n' +
       '- PASSIVE_CHITCHAT (greetings, acknowledgments, general commentary, or team pulse notes requiring no ledger mutation)\n\n' +
@@ -11838,7 +11941,11 @@ async function runUnifiedConversationalTriage(config, rawText, allSites = [], bo
       '  "scheduled_date": "YYYY-MM-DD if a future date is mentioned, else null",\n' +
       '  "structured_payload": {\n' +
       '    "hours_claimed": null,\n' +
-      '    "install_units": null\n' +
+      '    "install_units": null,\n' +
+      '    "customer_name": null,\n' +
+      '    "estimate_number": null,\n' +
+      '    "percentage": null,\n' +
+      '    "amount": null\n' +
       '  }\n' +
       '}';
 
@@ -11880,6 +11987,7 @@ async function handleWebhookVoiceAndText(ctx) {
 
   const dM = (target, text) => whatsapp.sendWhatsAppMessage(CONFIG, target, text);
   const dB = (target, text, buttons) => whatsapp.sendWhatsAppButtons(CONFIG, target, text, buttons);
+  const sendButtonsWithConfig = (cfg, target, body, btns) => whatsapp.sendWhatsAppButtons(cfg || CONFIG, target, body, btns);
 
   const isAudioMsg = message.type === 'audio' || message.type === 'voice';
   let rawText = String(message.text?.body || '').trim();
@@ -11953,7 +12061,7 @@ async function handleWebhookVoiceAndText(ctx) {
   const trimmed = rawText.trim();
   const lower = trimmed.toLowerCase();
 
-  // 3. Locked (Ready-to-Send) Email Draft Follow-Up ("Send email", "Reply all and send", "Send to foo@bar.com")
+  // 3. Locked (Ready-to-Send) Email Draft Follow-Up
   if (activeDraft && !activeDraft.active && activeDraft.draftedBody && (!activeDraft.lockedUntil || Date.now() <= activeDraft.lockedUntil)) {
     if (/^(?:send\s+(?:the\s+)?(?:email|it|draft)|dispatch\s+email|reply\s+all\s+and\s+send)\b/i.test(trimmed)) {
       applyConversationalCcDirectives(trimmed, activeDraft, allContacts);
@@ -12064,6 +12172,15 @@ async function handleWebhookVoiceAndText(ctx) {
     );
   }
 
+  if (/^\/?(?:amend-hst|fix-hst|add-hst)\b/i.test(trimmed)) {
+    if (!hasPayrollAccess) {
+      return await dM(dispatchTarget, '🔒 Access Denied. Amending QBO Supplier Bills with HST requires the *Payroll* role pill.');
+    }
+    if (finance && typeof finance.amendSubcontractorBillHst === 'function') {
+      return await finance.amendSubcontractorBillHst(CONFIG, trimmed, dispatchTarget, dM);
+    }
+  }
+
   if (/^\/?(?:install[-\s]?kit|kit|kits)\b/i.test(trimmed)) {
     return await handleInstallKitCommand({
       config: CONFIG,
@@ -12139,6 +12256,25 @@ async function handleWebhookVoiceAndText(ctx) {
 
   // 9. HIGH-PRIORITY DETERMINISTIC HANDLERS (RUN BEFORE GEMINI TRIAGE & SITE UPDATES)
 
+  // 9A-0. Zero-UI Conversational Rent Payment Workflow ($800 E-Transfer / Cash -> QBO SalesReceipt + PDF Voucher)
+  if (
+    /\brent\b/i.test(trimmed) &&
+    /\b(?:paid|pay|sent|send|e-?transfer|etransfer|interac|cash|received|got|voucher|receipt|\$?\s*\d{3,4})\b/i.test(trimmed) &&
+    finance &&
+    typeof finance.handleConversationalRentPayment === 'function'
+  ) {
+    const rentRes = await finance.handleConversationalRentPayment(
+      CONFIG,
+      trimmed,
+      dispatchTarget,
+      dM,
+      sendButtonsWithConfig,
+      callerIdentity,
+      airtableWriteWithAutoDrop
+    );
+    if (rentRes && rentRes.handled) return;
+  }
+
   // 9A. Payroll-Pill Approval / Override Command ("Approve PAY1A2B $950", "Approve Edison")
   const payrollDecision = detectPayrollApprovalCommand(trimmed);
   if (payrollDecision) {
@@ -12157,9 +12293,21 @@ async function handleWebhookVoiceAndText(ctx) {
     });
   }
 
-  // 9B. Worker Weekly Hours Submission ("56 hours this week", "75 hrs") -> Open to ALL Workers, Routes to Payroll Pill
+  // 9B. Worker Weekly Hours Submission -> Native PDF Voucher Pipeline (`finance.stageWeeklyHoursPayout`)
   const deterministicHours = extractDeterministicWeeklyHours(trimmed);
   if (deterministicHours !== null) {
+    if (finance && typeof finance.stageWeeklyHoursPayout === 'function' && worker) {
+      const stagedPdfBatch = await finance.stageWeeklyHoursPayout(CONFIG, {
+        worker,
+        reportedHours: deterministicHours,
+        rawMessage: trimmed,
+        executivePhone: CONFIG.meta.targetVerifiedPhone,
+        workerDispatchTarget: dispatchTarget,
+        sendWhatsAppMessage: dM,
+        sendWhatsAppButtons: sendButtonsWithConfig
+      });
+      if (stagedPdfBatch) return;
+    }
     return await handleWeeklyHoursSubmission(
       CONFIG,
       worker,
@@ -12174,7 +12322,6 @@ async function handleWebhookVoiceAndText(ctx) {
 
   // 9C. Natural Worker Court Payment / Half-Court / Full-Court Draw Request
   // ("I'd like payment for Trounce Court 3", "Send me installation payment for Trounce Court 3", "half payment...")
-  // Open to ALL registered Workers -> Routes to Payroll Pill (NEVER triggers Finance Access Denied!)
   const naturalWorkerPayout = detectNaturalWorkerPayoutRequest(trimmed, hasFinanceAccess);
   if (naturalWorkerPayout) {
     return await handleEarlyCourtPayoutRequest(
@@ -12342,14 +12489,20 @@ async function handleWebhookVoiceAndText(ctx) {
     return await handleRoleScopedReportRequest(CONFIG, trimmed, callerIdentity, isMasterAdmin, dispatchTarget);
   }
 
-  // 9M. Executive QuickBooks Online Analytics Query
+  // 9M. Executive QuickBooks Online AR / Aging Query
   if (detectQboExecutiveQueryIntent(trimmed)) {
     if (!hasFinanceAccess) {
       return await dM(dispatchTarget, '⚠️ Access Denied. QuickBooks financial analytics require Executive Leadership, Finance, or Sales roles.');
     }
-    if (finance && typeof finance.handleExecutiveQboQuery === 'function') {
-      return await finance.handleExecutiveQboQuery(CONFIG, trimmed, dispatchTarget, dM);
-    }
+    return await routeFinanceQboActionToModule({
+      config: CONFIG,
+      rawText: trimmed,
+      triage: null,
+      callerIdentity,
+      dispatchTarget,
+      dM,
+      sendButtonsWithConfig
+    });
   }
 
   // 9N. Field Substrate / Concrete Blocker Hold
@@ -12377,9 +12530,37 @@ async function handleWebhookVoiceAndText(ctx) {
   console.log('[Intent Router] ' + (callerIdentity.name) + ' -> ' + intent + (siteHint ? (' (' + siteHint + ')') : ''));
 
   switch (intent) {
+    case 'RENT_PAYMENT': {
+      if (finance && typeof finance.handleConversationalRentPayment === 'function') {
+        const rentOut = await finance.handleConversationalRentPayment(
+          CONFIG,
+          triage?.transcript_en || trimmed,
+          dispatchTarget,
+          dM,
+          sendButtonsWithConfig,
+          callerIdentity,
+          airtableWriteWithAutoDrop
+        );
+        if (rentOut && rentOut.handled) return;
+      }
+      return await dM(dispatchTarget, '🏠 Rent payment noted — include the month and method (e.g., *"$800 rent e-transfer for January"*) to generate your QBO SalesReceipt and PDF voucher.');
+    }
+
     case 'PAYROLL_SUBMISSION': {
       const aiHours = Number(triage?.structured_payload?.hours_claimed);
       if (Number.isFinite(aiHours) && aiHours > 0 && aiHours <= 115) {
+        if (finance && typeof finance.stageWeeklyHoursPayout === 'function' && worker) {
+          const stagedPdfBatch = await finance.stageWeeklyHoursPayout(CONFIG, {
+            worker,
+            reportedHours: aiHours,
+            rawMessage: triage?.transcript_en || trimmed,
+            executivePhone: CONFIG.meta.targetVerifiedPhone,
+            workerDispatchTarget: dispatchTarget,
+            sendWhatsAppMessage: dM,
+            sendWhatsAppButtons: sendButtonsWithConfig
+          });
+          if (stagedPdfBatch) return;
+        }
         return await handleWeeklyHoursSubmission(
           CONFIG,
           worker,
@@ -12527,8 +12708,7 @@ async function handleWebhookVoiceAndText(ctx) {
     }
 
     case 'QBO_FINANCE_ACTION': {
-      // Safety net: if a non-Finance field worker is asking to get paid (not issuing a client invoice),
-      // route cleanly to Payroll instead of blocking them with Access Denied.
+      // Safety net: if a non-Finance field worker is asking to get paid, route to Payroll
       if (
         !hasFinanceAccess &&
         /\b(?:pay|payment|payout|money|draw|advance|hours|install(?:ation)?|share)\b/i.test(trimmed) &&
@@ -12559,25 +12739,16 @@ async function handleWebhookVoiceAndText(ctx) {
           '⚠️ Access Denied. Customer invoicing and QuickBooks AR operations require Executive Leadership, Finance, or Sales roles.'
         );
       }
-      if (finance && typeof finance.handleConversationalFinanceAction === 'function') {
-        return await finance.handleConversationalFinanceAction(
-          CONFIG,
-          trimmed,
-          triage,
-          allSites,
-          allContacts,
-          site,
-          callerIdentity,
-          dispatchTarget,
-          dM,
-          dB,
-          airtableWriteWithAutoDrop
-        );
-      }
-      if (finance && typeof finance.handleExecutiveQboQuery === 'function') {
-        return await finance.handleExecutiveQboQuery(CONFIG, trimmed, dispatchTarget, dM);
-      }
-      return await dM(dispatchTarget, '💼 QuickBooks financial action received — verify `finance.js` handler export.');
+
+      return await routeFinanceQboActionToModule({
+        config: CONFIG,
+        rawText: trimmed,
+        triage,
+        callerIdentity,
+        dispatchTarget,
+        dM,
+        sendButtonsWithConfig
+      });
     }
 
     case 'FIELD_BLOCKER':
@@ -12609,7 +12780,6 @@ async function handleWebhookVoiceAndText(ctx) {
       });
 
     default: {
-      // Passive Field Intelligence ("Dark Matter" Capture) without nagging the worker
       if (trimmed.length >= 18 && !/^(hi|hello|hey|ok|okay|thanks|thank you|good morning|morning|sounds good|got it|copy|roger)\b/i.test(trimmed)) {
         storePassiveDarkMatterNote(
           CONFIG,
@@ -12650,7 +12820,6 @@ app.post('/webhook', (req, res) => {
     return res.sendStatus(403);
   }
 
-  // Acknowledge immediately to Meta (<100ms) so Meta never retries duplicate webhooks
   res.sendStatus(200);
 
   setImmediate(async () => {
@@ -12666,14 +12835,12 @@ app.post('/webhook', (req, res) => {
         for (const change of changes) {
           const val = change.value || {};
 
-          // 1. Outbound Delivery Receipts & Error 131047 Auto-Replay Hook
           if (Array.isArray(val.statuses) && val.statuses.length > 0) {
             for (const st of val.statuses) {
               recordMetaDeliveryStatus(st);
             }
           }
 
-          // 2. Inbound Messages
           const messages = Array.isArray(val.messages) ? val.messages : [];
           if (messages.length === 0) continue;
 
@@ -12681,7 +12848,6 @@ app.post('/webhook', (req, res) => {
             const messageId = String(message.id || '').trim();
             if (!messageId) continue;
 
-            // In-memory TTL deduplication lock
             const now = Date.now();
             for (const [k, ts] of processedMessageIds.entries()) {
               if (now - ts > DEDUP_TTL_MS) processedMessageIds.delete(k);
@@ -12695,7 +12861,6 @@ app.post('/webhook', (req, res) => {
 
             const dispatchTarget = speakerPhone;
 
-            // Record fresh 24-hour customer service window open
             if (whatsapp && typeof whatsapp.recordInboundWindowActivity === 'function') {
               whatsapp.recordInboundWindowActivity(CONFIG, speakerPhone).catch(() => {});
             } else if (whatsapp && typeof whatsapp.markWindowOpen === 'function') {
@@ -12709,7 +12874,6 @@ app.post('/webhook', (req, res) => {
             ]);
             const lookupMaps = buildRecordLookupMaps(allSites, allWorkers, allContacts);
 
-            // Bouncer: Resolve worker identity against Airtable `Workers` table
             const worker = (Array.isArray(allWorkers) ? allWorkers : []).find(w => {
               if (!w?.fields || w.fields['Active'] === false) return false;
               const rawNum = String(
@@ -12724,7 +12888,6 @@ app.post('/webhook', (req, res) => {
               return norm === speakerPhone || norm.slice(-10) === speakerPhone.slice(-10);
             }) || null;
 
-            // External Subscriber / Prospect -> Two-Way Client Joy Cannon Concierge
             if (!worker && speakerPhone !== CONFIG.meta.targetVerifiedPhone) {
               await handleExternalSubscriberReply(message, speakerPhone, dispatchTarget, allSites, allContacts, allWorkers);
               continue;
@@ -12786,7 +12949,6 @@ app.post('/webhook', (req, res) => {
               hasSupervisorAccess
             };
 
-            // Route by native WhatsApp message type
             if (message.type === 'contacts' || Array.isArray(message.contacts)) {
               await handleContactCardSubscriberFlow({
                 waMessage: message,
