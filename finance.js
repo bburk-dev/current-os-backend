@@ -1,11 +1,14 @@
 // === START OF FINANCE.JS CHUNK 1 OF 3 ===
 /**
- * TITAN OS V6.5.0 — HEADLESS FINANCE, STRICT SEQUENTIAL NUMERIC INVOICE GUARD,
- * LIVE WORKER HST REFRESH, PAYROLL-PILL RBAC, ZERO-UI RENT LEDGER (NO DOCNUMBER POLLUTION),
- * RETROACTIVE QBO BILL HST AMENDER, OUT-OF-POCKET HST RECEIPT PASS-THROUGH VS. COMPANY CARD,
+ * TITAN OS V6.5.2 — HEADLESS FINANCE, 1-CARD-PER-WORKER SPLIT COURT VOUCHERS,
+ * REBOOT-PROOF AIRTABLE RECEIPT & PAYOUT BATCH HYDRATION, VAULT PHOTO RE-ATTACHMENT,
+ * STRICT SEQUENTIAL NUMERIC INVOICE GUARD, LIVE WORKER HST REFRESH, PAYROLL-PILL RBAC,
+ * ZERO-UI RENT LEDGER (NO DOCNUMBER POLLUTION), RETROACTIVE QBO BILL HST AMENDER,
  * LIVE QBO-BACKED BOOKKEEPING DIGEST, QBO INVENTORY SYNC & NATIVE PDF TAX VOUCHERS
  * Module: finance.js (CHUNK 1 OF 3)
  * Purpose: Intuit OAuth2 & Supabase Vault Sync (28s AbortController Guard for 45s QBO Limit),
+ *          Boot-Time & On-Demand Airtable Hydration for Open Worker Receipts, Payout Batches & Rent Claims,
+ *          1-Card-Per-Worker Split Court Payouts + Isolated Held-Pin Review Alerts,
  *          Strict Sequential Numeric Invoice Discovery (`getNextInvoiceNumber`),
  *          Live Airtable Workers Refresh on Payout Staging & Approval (Zero Stale HST Misses),
  *          Zero-UI Conversational Rent Collection ($800 Default, E-Transfer Triage & Cash Direct Post,
@@ -38,10 +41,20 @@ const RENT_CLAIM_HOLD_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days hold window 
 const DEFAULT_MONTHLY_RENT_CAD = 800.00;
 const ONTARIO_HST_RATE = 0.13;
 
-const pendingPayoutBatches = new Map();
+const pendingPayoutBatches = new Map(); // batchId -> staged single-worker payout batch
 const pendingReceiptsById = new Map(); // receiptId -> staged receipt object
 const pendingRentClaimsById = new Map(); // claimId -> staged rent payment object
 const settledWeeklyEvents = []; // rolling in-memory ledger merged with live QBO queries for Bookkeeping digest
+
+let lastKnownFinanceConfig = null;
+let bootHydrationTriggered = false;
+
+function captureFinanceConfig(config) {
+  if (config && typeof config === 'object' && (config.airtable || config.qbo || config.meta || config.supabase)) {
+    lastKnownFinanceConfig = config;
+  }
+  return lastKnownFinanceConfig;
+}
 
 function sanitizeQboInvoicePayload(rawPayload = {}, opts = {}) {
   try {
@@ -113,9 +126,10 @@ function normalizeHstNumber(rawVal) {
 }
 
 async function fetchLiveWorkersPool(config, fallbackWorkers = null) {
-  if (typeof config?.getCachedWorkers === 'function') {
+  const activeCfg = captureFinanceConfig(config) || config;
+  if (typeof activeCfg?.getCachedWorkers === 'function') {
     try {
-      const fresh = await config.getCachedWorkers(true);
+      const fresh = await activeCfg.getCachedWorkers(true);
       if (Array.isArray(fresh) && fresh.length > 0) {
         return fresh;
       }
@@ -188,19 +202,20 @@ function workerHasBookkeepingPill(workerRecord) {
 }
 
 async function resolvePayrollApproverPhones(config, preloadedWorkers = null) {
+  const activeCfg = captureFinanceConfig(config) || config;
   let workers = Array.isArray(preloadedWorkers) && preloadedWorkers.length > 0
     ? preloadedWorkers
     : null;
 
-  if (!workers && typeof config?.getCachedWorkers === 'function') {
+  if (!workers && typeof activeCfg?.getCachedWorkers === 'function') {
     try {
-      workers = await config.getCachedWorkers();
+      workers = await activeCfg.getCachedWorkers();
     } catch (err) {
       console.warn('[Payroll RBAC] Worker cache lookup warning:', err.message);
     }
   }
 
-  const botDigits = normalizeE164Digits(config?.meta?.botPhoneNumber || '12892217329');
+  const botDigits = normalizeE164Digits(activeCfg?.meta?.botPhoneNumber || '12892217329');
   const payrollTargets = [];
 
   if (Array.isArray(workers)) {
@@ -218,24 +233,25 @@ async function resolvePayrollApproverPhones(config, preloadedWorkers = null) {
     return payrollTargets;
   }
 
-  const fallbackAdmin = normalizeE164Digits(config?.meta?.targetVerifiedPhone || '14379287172');
+  const fallbackAdmin = normalizeE164Digits(activeCfg?.meta?.targetVerifiedPhone || '14379287172');
   return fallbackAdmin ? [fallbackAdmin] : [];
 }
 
 async function resolveBookkeepingPhones(config, preloadedWorkers = null) {
+  const activeCfg = captureFinanceConfig(config) || config;
   let workers = Array.isArray(preloadedWorkers) && preloadedWorkers.length > 0
     ? preloadedWorkers
     : null;
 
-  if (!workers && typeof config?.getCachedWorkers === 'function') {
+  if (!workers && typeof activeCfg?.getCachedWorkers === 'function') {
     try {
-      workers = await config.getCachedWorkers(true);
+      workers = await activeCfg.getCachedWorkers(true);
     } catch (err) {
       console.warn('[Bookkeeping RBAC] Worker cache lookup warning:', err.message);
     }
   }
 
-  const botDigits = normalizeE164Digits(config?.meta?.botPhoneNumber || '12892217329');
+  const botDigits = normalizeE164Digits(activeCfg?.meta?.botPhoneNumber || '12892217329');
   const bookkeepingTargets = [];
 
   if (Array.isArray(workers)) {
@@ -253,11 +269,12 @@ async function resolveBookkeepingPhones(config, preloadedWorkers = null) {
 }
 
 async function isAuthorizedPayrollApprover(config, callerPhoneOrThread) {
+  const activeCfg = captureFinanceConfig(config) || config;
   const cleanCaller = normalizeE164Digits(callerPhoneOrThread);
-  const masterPhone = normalizeE164Digits(config?.meta?.targetVerifiedPhone || '14379287172');
+  const masterPhone = normalizeE164Digits(activeCfg?.meta?.targetVerifiedPhone || '14379287172');
   if (cleanCaller && cleanCaller === masterPhone) return true;
 
-  const approverPhones = await resolvePayrollApproverPhones(config);
+  const approverPhones = await resolvePayrollApproverPhones(activeCfg);
   return approverPhones.includes(cleanCaller);
 }
 
@@ -274,9 +291,10 @@ function buildMultipartBuffer(parts = [], boundary = `TitanOSBoundary${crypto.ra
 }
 
 async function callFinanceGeminiJson(config, payload, preferFlashFirst = false) {
-  const proEndpoint = String(config?.gemini?.endpoint || 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent').trim();
+  const activeCfg = captureFinanceConfig(config) || config;
+  const proEndpoint = String(activeCfg?.gemini?.endpoint || 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent').trim();
   const flashEndpoint = proEndpoint.replace('gemini-2.5-pro', 'gemini-2.5-flash');
-  const apiKey = String(config?.gemini?.apiKey || process.env.GEMINI_API_KEY || '').trim();
+  const apiKey = String(activeCfg?.gemini?.apiKey || process.env.GEMINI_API_KEY || '').trim();
 
   const endpoints = preferFlashFirst
     ? [
@@ -573,7 +591,7 @@ function buildSubcontractorVoucherPdfBuffer({
   txt(60, noteBoxY + 8, 'F1', 8.5, 0.30, 0.35, 0.43, `4. Synchronized with QuickBooks Online AP (Bill #${docNumber || billId} / Txn ID ${billId}).`);
 
   hLine(48, 564, 88, 0.5, 0.82, 0.85, 0.90);
-  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS V6.5.0 on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
+  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS V6.5.2 on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
   txt(412, 72, 'F1', 8, 0.48, 0.53, 0.60, 'Bounce Padel Courts Ltd. - Confidential');
 
   return compileSinglePagePdfBufferFromOps(ops);
@@ -684,7 +702,7 @@ function buildRentReceiptVoucherPdfBuffer({
   txt(60, noteBoxY + 9, 'F1', 8.5, 0.30, 0.35, 0.43, '3. Thank you for your prompt rent payment.');
 
   hLine(48, 564, 88, 0.5, 0.82, 0.85, 0.90);
-  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS V6.5.0 on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
+  txt(48, 72, 'F1', 8, 0.48, 0.53, 0.60, `Generated autonomously by Titan OS V6.5.2 on ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`);
   txt(412, 72, 'F1', 8, 0.48, 0.53, 0.60, 'Bounce Padel Courts Ltd. - Official Receipt');
 
   return compileSinglePagePdfBufferFromOps(ops);
@@ -695,23 +713,24 @@ function buildRentReceiptVoucherPdfBuffer({
 // ====================================================================
 
 function resolveMetaCredentials(config) {
+  const activeCfg = captureFinanceConfig(config) || config;
   const clean = (v) => (v === undefined || v === null) ? '' : String(v).replace(/[\r\n\t]/g, '').trim();
   const phoneNumberId = clean(
-    config?.meta?.phoneNumberId ||
+    activeCfg?.meta?.phoneNumberId ||
     process.env.META_PHONE_NUMBER_ID ||
     process.env.WHATSAPP_PHONE_NUMBER_ID ||
     process.env.WA_PHONE_NUMBER_ID ||
     process.env.PHONE_NUMBER_ID
   );
   const accessToken = clean(
-    config?.meta?.accessToken ||
+    activeCfg?.meta?.accessToken ||
     process.env.META_ACCESS_TOKEN ||
     process.env.WHATSAPP_ACCESS_TOKEN ||
     process.env.WA_ACCESS_TOKEN ||
     process.env.WHATSAPP_TOKEN ||
     process.env.WA_TOKEN
   );
-  const graphApiUrl = (clean(config?.meta?.graphApiUrl) || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
+  const graphApiUrl = (clean(activeCfg?.meta?.graphApiUrl) || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
   return { phoneNumberId, accessToken, graphApiUrl };
 }
 
@@ -763,9 +782,31 @@ function postRawHttpsBuffer(targetUrl, headers = {}, bodyBuffer, timeoutMs = 250
   });
 }
 
+async function fetchBinaryBufferFromUrl(remoteUrl, timeoutMs = 15000) {
+  if (!remoteUrl || typeof remoteUrl !== 'string' || !/^https?:\/\//i.test(remoteUrl)) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(remoteUrl, { method: 'GET', signal: controller.signal });
+    clearTimeout(timer);
+    if (!res || !res.ok) return null;
+    const rawMime = String(res.headers.get('content-type') || 'image/jpeg').split(';')[0].trim().toLowerCase();
+    const mimeType = rawMime.includes('png') ? 'image/png' : (rawMime.includes('pdf') ? 'application/pdf' : 'image/jpeg');
+    const arrBuf = await res.arrayBuffer();
+    const buf = Buffer.from(arrBuf);
+    if (!buf || buf.length < 256) return null;
+    return { buffer: buf, mimeType };
+  } catch (err) {
+    clearTimeout(timer);
+    console.warn('[Vault Binary Re-Fetch Warning]:', err.message);
+    return null;
+  }
+}
+
 async function archiveBinaryToSupabaseVault(config, fileBuffer, fileName, contentType = 'application/pdf', prefix = 'vouchers') {
-  const supaUrl = String(config?.supabase?.url || process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
-  const supaKey = String(config?.supabase?.serviceRoleKey || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
+  const activeCfg = captureFinanceConfig(config) || config;
+  const supaUrl = String(activeCfg?.supabase?.url || process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const supaKey = String(activeCfg?.supabase?.serviceRoleKey || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
   if (!supaUrl || !supaKey || !fileBuffer) return null;
 
   try {
@@ -774,7 +815,7 @@ async function archiveBinaryToSupabaseVault(config, fileBuffer, fileName, conten
     const mm = String(now.getUTCMonth() + 1).padStart(2, '0');
     const safeName = String(fileName || 'artifact.pdf').replace(/[^A-Za-z0-9._-]/g, '_');
     const objectPath = `${yyyy}/${mm}/${prefix}_${crypto.randomUUID().slice(0, 8)}_${safeName}`;
-    const bucket = String(config?.supabase?.bucket || process.env.STORAGE_BUCKET || process.env.SUPABASE_MEDIA_BUCKET || 'titan-private-media').trim();
+    const bucket = String(activeCfg?.supabase?.bucket || process.env.STORAGE_BUCKET || process.env.SUPABASE_MEDIA_BUCKET || 'titan-private-media').trim();
     const rawBuf = Buffer.isBuffer(fileBuffer) ? fileBuffer : Buffer.from(fileBuffer);
 
     let upRes = await postRawHttpsBuffer(
@@ -841,18 +882,19 @@ async function archivePdfToSupabaseVault(config, pdfBuffer, fileName) {
 }
 
 async function attachFileToQboEntity(config, entityType, entityId, fileBuffer, fileName, mimeType = 'application/pdf', signedVaultUrl = null, isRetry = false) {
-  const companyId = String(config?.qbo?.companyId || process.env.QBO_COMPANY_ID || '').trim();
+  const activeCfg = captureFinanceConfig(config) || config;
+  const companyId = String(activeCfg?.qbo?.companyId || process.env.QBO_COMPANY_ID || '').trim();
   if (!companyId || !entityType || !entityId || !fileBuffer) return false;
 
-  if (!config?.qbo?.accessToken || !config?.qbo?.refreshToken) {
-    await syncQboCredentialsFromSupabase(config);
+  if (!activeCfg?.qbo?.accessToken || !activeCfg?.qbo?.refreshToken) {
+    await syncQboCredentialsFromSupabase(activeCfg);
   }
 
   const safeQboFileName = String(fileName || 'Voucher.pdf')
     .replace(/[^A-Za-z0-9._-]/g, '_')
     .replace(/_+/g, '_');
 
-  const baseUrl = String(config?.qbo?.baseUrl || 'https://quickbooks.api.intuit.com/v3/company')
+  const baseUrl = String(activeCfg?.qbo?.baseUrl || 'https://quickbooks.api.intuit.com/v3/company')
     .trim()
     .replace(/\/+$/, '');
   const uploadUrl = `${baseUrl}/${companyId}/upload?minorversion=73`;
@@ -891,7 +933,7 @@ async function attachFileToQboEntity(config, entityType, entityId, fileBuffer, f
     const res = await postRawHttpsBuffer(
       uploadUrl,
       {
-        'Authorization': `Bearer ${String(config?.qbo?.accessToken || '').trim()}`,
+        'Authorization': `Bearer ${String(activeCfg?.qbo?.accessToken || '').trim()}`,
         'Accept': 'application/json',
         'Content-Type': `multipart/form-data; boundary=${boundary}`
       },
@@ -900,10 +942,10 @@ async function attachFileToQboEntity(config, entityType, entityId, fileBuffer, f
     );
 
     if (res.status === 401 && !isRetry) {
-      await syncQboCredentialsFromSupabase(config);
-      const refreshed = await refreshQboToken(config);
+      await syncQboCredentialsFromSupabase(activeCfg);
+      const refreshed = await refreshQboToken(activeCfg);
       if (refreshed) {
-        return await attachFileToQboEntity(config, entityType, entityId, fileBuffer, safeQboFileName, mimeType, signedVaultUrl, true);
+        return await attachFileToQboEntity(activeCfg, entityType, entityId, fileBuffer, safeQboFileName, mimeType, signedVaultUrl, true);
       }
       return false;
     }
@@ -928,7 +970,7 @@ async function attachFileToQboEntity(config, entityType, entityId, fileBuffer, f
     const noteBody = signedVaultUrl
       ? `Titan OS Tax Voucher PDF (${safeQboFileName}): ${signedVaultUrl}`
       : `Titan OS Tax Voucher (${safeQboFileName}) — verified on ${new Date().toISOString().slice(0, 10)}.`;
-    const noteAttachRes = await qboApiRequest(config, '/attachable', 'POST', {
+    const noteAttachRes = await qboApiRequest(activeCfg, '/attachable', 'POST', {
       Note: noteBody,
       IncludeOnSend: false,
       AttachableRef: [{
@@ -1139,15 +1181,27 @@ async function uploadAndSendWhatsAppPdfDocument(config, toPhone, pdfBuffer, file
 // ====================================================================
 
 async function syncQboCredentialsFromSupabase(config) {
-  if (!config?.supabase?.url || !config?.supabase?.serviceRoleKey) return false;
+  const activeCfg = captureFinanceConfig(config) || config;
+
+  // Trigger non-blocking boot hydration of open Airtable receipts, payout cards & rent claims
+  if (!bootHydrationTriggered && activeCfg) {
+    bootHydrationTriggered = true;
+    setTimeout(() => {
+      if (typeof hydrateAllDurableFinanceQueues === 'function') {
+        hydrateAllDurableFinanceQueues(activeCfg).catch(() => {});
+      }
+    }, 1500);
+  }
+
+  if (!activeCfg?.supabase?.url || !activeCfg?.supabase?.serviceRoleKey) return false;
 
   try {
-    const url = `${config.supabase.url}/rest/v1/qbo_credentials?id=eq.primary_tenant&select=access_token,refresh_token,expires_at`;
+    const url = `${activeCfg.supabase.url}/rest/v1/qbo_credentials?id=eq.primary_tenant&select=access_token,refresh_token,expires_at`;
     const res = await fetch(url, {
       method: 'GET',
       headers: {
-        'apikey': config.supabase.serviceRoleKey,
-        'Authorization': `Bearer ${config.supabase.serviceRoleKey}`,
+        'apikey': activeCfg.supabase.serviceRoleKey,
+        'Authorization': `Bearer ${activeCfg.supabase.serviceRoleKey}`,
         'Accept': 'application/json'
       }
     });
@@ -1163,14 +1217,14 @@ async function syncQboCredentialsFromSupabase(config) {
       return false;
     }
 
-    config.qbo.accessToken = String(record.access_token).trim();
+    activeCfg.qbo.accessToken = String(record.access_token).trim();
     if (record.refresh_token) {
-      config.qbo.refreshToken = String(record.refresh_token).trim();
+      activeCfg.qbo.refreshToken = String(record.refresh_token).trim();
     }
 
     const expiresAtMs = record.expires_at ? new Date(record.expires_at).getTime() : 0;
-    if (expiresAtMs && Date.now() >= expiresAtMs - 300000 && config.qbo.refreshToken) {
-      return await refreshQboToken(config);
+    if (expiresAtMs && Date.now() >= expiresAtMs - 300000 && activeCfg.qbo.refreshToken) {
+      return await refreshQboToken(activeCfg);
     }
 
     return true;
@@ -1181,13 +1235,14 @@ async function syncQboCredentialsFromSupabase(config) {
 }
 
 async function refreshQboToken(config) {
-  if (!config?.qbo?.refreshToken) {
-    await syncQboCredentialsFromSupabase(config);
+  const activeCfg = captureFinanceConfig(config) || config;
+  if (!activeCfg?.qbo?.refreshToken) {
+    await syncQboCredentialsFromSupabase(activeCfg);
   }
 
-  const clientId = String(config?.qbo?.clientId || process.env.QBO_CLIENT_ID || '').trim();
-  const clientSecret = String(config?.qbo?.clientSecret || process.env.QBO_CLIENT_SECRET || '').trim();
-  const refreshToken = String(config?.qbo?.refreshToken || process.env.QBO_REFRESH_TOKEN || '').trim();
+  const clientId = String(activeCfg?.qbo?.clientId || process.env.QBO_CLIENT_ID || '').trim();
+  const clientSecret = String(activeCfg?.qbo?.clientSecret || process.env.QBO_CLIENT_SECRET || '').trim();
+  const refreshToken = String(activeCfg?.qbo?.refreshToken || process.env.QBO_REFRESH_TOKEN || '').trim();
 
   if (!clientId || !clientSecret || !refreshToken) {
     console.error('[QBO Auth] Missing clientId, clientSecret, or refreshToken for rotation.');
@@ -1228,26 +1283,26 @@ async function refreshQboToken(config) {
     const data = await res.json();
 
     if (data.access_token) {
-      config.qbo.accessToken = String(data.access_token).trim();
+      activeCfg.qbo.accessToken = String(data.access_token).trim();
       if (data.refresh_token) {
-        config.qbo.refreshToken = String(data.refresh_token).trim();
+        activeCfg.qbo.refreshToken = String(data.refresh_token).trim();
       }
 
       const expiresInSec = Number(data.expires_in) || 3600;
       const newExpiresAt = new Date(Date.now() + expiresInSec * 1000).toISOString();
 
-      if (config.supabase?.url && config.supabase?.serviceRoleKey) {
-        await fetch(`${config.supabase.url}/rest/v1/qbo_credentials?id=eq.primary_tenant`, {
+      if (activeCfg.supabase?.url && activeCfg.supabase?.serviceRoleKey) {
+        await fetch(`${activeCfg.supabase.url}/rest/v1/qbo_credentials?id=eq.primary_tenant`, {
           method: 'PATCH',
           headers: {
-            'apikey': config.supabase.serviceRoleKey,
-            'Authorization': `Bearer ${config.supabase.serviceRoleKey}`,
+            'apikey': activeCfg.supabase.serviceRoleKey,
+            'Authorization': `Bearer ${activeCfg.supabase.serviceRoleKey}`,
             'Content-Type': 'application/json',
             'Prefer': 'return=minimal'
           },
           body: JSON.stringify({
-            access_token: config.qbo.accessToken,
-            refresh_token: config.qbo.refreshToken,
+            access_token: activeCfg.qbo.accessToken,
+            refresh_token: activeCfg.qbo.refreshToken,
             expires_at: newExpiresAt,
             updated_at: new Date().toISOString()
           })
@@ -1264,17 +1319,18 @@ async function refreshQboToken(config) {
 }
 
 async function qboApiRequest(config, pathOrQuery, method = 'GET', body = null, isRetry = false) {
-  const companyId = String(config?.qbo?.companyId || process.env.QBO_COMPANY_ID || '').trim();
+  const activeCfg = captureFinanceConfig(config) || config;
+  const companyId = String(activeCfg?.qbo?.companyId || process.env.QBO_COMPANY_ID || '').trim();
   if (!companyId) {
     console.error('[QBO API Error] Missing QBO_COMPANY_ID.');
     return null;
   }
 
-  if (!config?.qbo?.accessToken || !config?.qbo?.refreshToken) {
-    await syncQboCredentialsFromSupabase(config);
+  if (!activeCfg?.qbo?.accessToken || !activeCfg?.qbo?.refreshToken) {
+    await syncQboCredentialsFromSupabase(activeCfg);
   }
 
-  const baseUrl = String(config?.qbo?.baseUrl || 'https://quickbooks.api.intuit.com/v3/company')
+  const baseUrl = String(activeCfg?.qbo?.baseUrl || 'https://quickbooks.api.intuit.com/v3/company')
     .trim()
     .replace(/\/+$/, '');
 
@@ -1295,7 +1351,7 @@ async function qboApiRequest(config, pathOrQuery, method = 'GET', body = null, i
   const options = {
     method,
     headers: {
-      'Authorization': `Bearer ${String(config?.qbo?.accessToken || '').trim()}`,
+      'Authorization': `Bearer ${String(activeCfg?.qbo?.accessToken || '').trim()}`,
       'Accept': 'application/json',
       'Content-Type': 'application/json'
     },
@@ -1315,10 +1371,10 @@ async function qboApiRequest(config, pathOrQuery, method = 'GET', body = null, i
 
     if (res.status === 401 && !isRetry) {
       console.warn('[QBO API] HTTP 401 received. Syncing vault & rotating token...');
-      await syncQboCredentialsFromSupabase(config);
-      const refreshed = await refreshQboToken(config);
+      await syncQboCredentialsFromSupabase(activeCfg);
+      const refreshed = await refreshQboToken(activeCfg);
       if (refreshed) {
-        return await qboApiRequest(config, pathOrQuery, method, body, true);
+        return await qboApiRequest(activeCfg, pathOrQuery, method, body, true);
       }
       return { __authError: true, status: 401 };
     }
@@ -1394,7 +1450,8 @@ async function syncInventoryQtyToQbo(config, {
   airtableWriteWithAutoDrop = null
 } = {}) {
   try {
-    const companyId = String(config?.qbo?.companyId || process.env.QBO_COMPANY_ID || '').trim();
+    const activeCfg = captureFinanceConfig(config) || config;
+    const companyId = String(activeCfg?.qbo?.companyId || process.env.QBO_COMPANY_ID || '').trim();
     if (!companyId || newQty === undefined || newQty === null) {
       return { ok: false, skipped: true, reason: 'No QBO company configured or empty qty' };
     }
@@ -1408,12 +1465,12 @@ async function syncInventoryQtyToQbo(config, {
     const cleanQboId = qboItemId ? String(qboItemId).trim() : '';
 
     if (cleanQboId && /^\d+$/.test(cleanQboId)) {
-      const idRes = await qboApiRequest(config, `select * from Item where Id = '${cleanQboId}' MAXRESULTS 1`);
+      const idRes = await qboApiRequest(activeCfg, `select * from Item where Id = '${cleanQboId}' MAXRESULTS 1`);
       liveQboItem = idRes?.QueryResponse?.Item?.[0] || null;
     }
 
     if (!liveQboItem && skuName) {
-      const catalog = await getCachedCatalogItems(config, false);
+      const catalog = await getCachedCatalogItems(activeCfg, false);
       const normTarget = String(skuName).trim().toLowerCase().replace(/\s+/g, ' ');
       const strippedTarget = normTarget.replace(/^(inv|cons|fast|fab)\s*-\s*/i, '').trim();
 
@@ -1422,10 +1479,10 @@ async function syncInventoryQtyToQbo(config, {
                             catalog.find(i => String(i.Name || '').trim().toLowerCase() === strippedTarget);
 
       if (matchedCached?.Id) {
-        const freshRes = await qboApiRequest(config, `select * from Item where Id = '${matchedCached.Id}' MAXRESULTS 1`);
+        const freshRes = await qboApiRequest(activeCfg, `select * from Item where Id = '${matchedCached.Id}' MAXRESULTS 1`);
         liveQboItem = freshRes?.QueryResponse?.Item?.[0] || matchedCached;
 
-        const writer = airtableWriteWithAutoDrop || config?.airtableWriteWithAutoDrop;
+        const writer = airtableWriteWithAutoDrop || activeCfg?.airtableWriteWithAutoDrop;
         if (recordId && typeof writer === 'function' && !cleanQboId) {
           writer('Inventory', { 'QBO Item ID': String(liveQboItem.Id) }, recordId).catch(() => {});
         }
@@ -1446,7 +1503,7 @@ async function syncInventoryQtyToQbo(config, {
       return { ok: true, unchanged: true, qboItemId: String(liveQboItem.Id), qty: cleanTargetQty };
     }
 
-    const accounts = await getCachedAccounts(config);
+    const accounts = await getCachedAccounts(activeCfg);
     const adjAccount = accounts.find(a => /inventory\s*shrinkage|inventory\s*adjustment|cost\s*of\s*goods\s*sold/i.test(`${a.Name} ${a.AccountSubType || ''}`)) ||
                        accounts.find(a => a.AccountType === 'Cost of Goods Sold') ||
                        accounts.find(a => a.AccountType === 'Expense');
@@ -1473,14 +1530,14 @@ async function syncInventoryQtyToQbo(config, {
         }]
       };
 
-      const adjRes = await qboApiRequest(config, '/inventoryadjustment', 'POST', invAdjPayload);
+      const adjRes = await qboApiRequest(activeCfg, '/inventoryadjustment', 'POST', invAdjPayload);
       if (adjRes?.InventoryAdjustment?.Id) {
         console.log(`[QBO Inventory Sync] Updated "${liveQboItem.Name}" (#${liveQboItem.Id}) QtyOnHand ${currentQboQty} -> ${cleanTargetQty}`);
         return { ok: true, qboItemId: String(liveQboItem.Id), prevQty: currentQboQty, newQty: cleanTargetQty };
       }
     }
 
-    const sparseItemRes = await qboApiRequest(config, '/item', 'POST', {
+    const sparseItemRes = await qboApiRequest(activeCfg, '/item', 'POST', {
       Id: String(liveQboItem.Id),
       SyncToken: String(liveQboItem.SyncToken || '0'),
       sparse: true,
@@ -1856,7 +1913,7 @@ async function handleARLookup(config, dispatchTarget, dM, callerIdentity = null,
 // === END OF FINANCE.JS CHUNK 1 OF 3 ===
 // === START OF FINANCE.JS CHUNK 2 OF 3 ===
 // ====================================================================
-// 3. HOLD-UNTIL-PAYOUT RECEIPTS (OUT-OF-POCKET 100% INCL. HST VS. COMPANY CARD -> QBO)
+// 3. HOLD-UNTIL-PAYOUT RECEIPTS & REBOOT-PROOF AIRTABLE QUEUE HYDRATION
 // ====================================================================
 
 function pruneExpiredPendingReceipts() {
@@ -1882,8 +1939,349 @@ function getWorkerReceiptLookupKeys(workerRecord, submitterName = '', callerPhon
   return Array.from(keys);
 }
 
-function getStagedReimbursableReceiptsForWorker(workerRecord, workerName = '', workerPhone = '') {
+async function fetchOpenFinanceAssignmentsFromAirtable(config) {
+  const activeCfg = captureFinanceConfig(config) || config;
+  if (!activeCfg) return [];
+
+  try {
+    if (typeof activeCfg.getCachedOpenAssignments === 'function') {
+      const cached = await activeCfg.getCachedOpenAssignments(true);
+      if (Array.isArray(cached)) return cached;
+    }
+
+    const apiKey = String(activeCfg?.airtable?.apiKey || process.env.AIRTABLE_API_KEY || '').trim();
+    const baseId = String(activeCfg?.airtable?.baseId || process.env.AIRTABLE_BASE_ID || '').trim();
+    if (!apiKey || !baseId) return [];
+
+    const endpoint = String(activeCfg?.airtable?.endpoint || 'https://api.airtable.com/v0').replace(/\/+$/, '');
+    const filter = encodeURIComponent(`AND({Status}!="Complete", {Status}!="Closed", {Status}!="Cancelled")`);
+    const url = `${endpoint}/${baseId}/Daily%20Assignments?filterByFormula=${filter}&maxRecords=100`;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: { 'Authorization': `Bearer ${apiKey}` },
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+      if (!res || !res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data?.records) ? data.records : [];
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (err) {
+    console.warn('[Finance Airtable Queue Fetch Warning]:', err.message);
+    return [];
+  }
+}
+
+function parseAirtableReceiptAssignment(record, liveWorkers = []) {
+  try {
+    if (!record || !record.id || !record.fields) return null;
+    const f = record.fields;
+    const statusStr = String(f['Status'] || '').trim().toLowerCase();
+    const catStr = String(f['Task Category'] || '').trim().toLowerCase();
+    const notes = String(f['Notes'] || '').trim();
+
+    if (statusStr === 'complete' || statusStr === 'closed' || statusStr === 'cancelled') return null;
+    const isReceiptRecord =
+      catStr === 'expense receipt' ||
+      /\[RECEIPT\s+(?:PENDING PAYROLL|APPROVED FOR WORKER PAYOUT)/i.test(notes);
+    if (!isReceiptRecord) return null;
+    if (/\[(?:COMPANY CARD RECEIPT|RECEIPT REIMBURSED ON BILL)/i.test(notes)) return null;
+
+    const headerMatch = notes.match(
+      /\[RECEIPT\s+(PENDING PAYROLL|APPROVED FOR WORKER PAYOUT)\s+#([A-Z0-9_-]+)\]\s*([^:]+):\s*\$([0-9]+(?:\.[0-9]{1,2})?)\s*(CAD|USD)?/i
+    );
+    if (!headerMatch) return null;
+
+    const tagState = String(headerMatch[1] || '').toUpperCase();
+    const expenseRef = String(headerMatch[2] || record.id.slice(-4)).trim().toUpperCase();
+    const submitterName = String(headerMatch[3] || 'Field Tech').trim();
+    const totalAmount = Number(Math.max(0, parseFloat(headerMatch[4] || 0)).toFixed(2));
+    const currencyCode = String(headerMatch[5] || 'CAD').toUpperCase() === 'USD' ? 'USD' : 'CAD';
+    if (totalAmount <= 0) return null;
+
+    const taxMatch = notes.match(/Inc\.\s*\$([0-9]+(?:\.[0-9]{1,2})?)\s*tax/i);
+    const extractedTax = taxMatch ? Number(Math.max(0, parseFloat(taxMatch[1])).toFixed(2)) : 0;
+
+    const vendorMatch = notes.match(/\)\s+at\s+([^—\n|]+?)(?:\s+—|\s*\||\n|$)/i);
+    const vendorName = vendorMatch ? String(vendorMatch[1]).trim() : 'Merchant';
+
+    const summaryMatch = notes.match(/—\s*([^\n|]+)/);
+    const itemsSummary = summaryMatch ? String(summaryMatch[1]).trim() : 'Out-of-pocket supplies';
+
+    const tenderMatch = notes.match(/\|\s*Tender:\s*([^\n|]+)/i);
+    const paymentHint = tenderMatch ? String(tenderMatch[1]).trim() : '';
+
+    const vaultMatch = notes.match(/Vault:\s*(https?:\/\/\S+)/i);
+    const signedReceiptUrl = vaultMatch ? String(vaultMatch[1]).trim() : null;
+
+    const linkedWorkerIds = Array.isArray(f['Worker']) ? f['Worker'] : [];
+    const linkedWorkerId = linkedWorkerIds[0] || null;
+    const matchedWorker = resolveFreshWorkerRecord(liveWorkers, null, linkedWorkerId, submitterName, submitterName, '');
+    const workerPhone = normalizeE164Digits(matchedWorker?.fields?.['WhatsApp Number'] || '');
+    const workerKeys = getWorkerReceiptLookupKeys(matchedWorker, submitterName, workerPhone);
+    if (linkedWorkerId && !workerKeys.includes(`id:${linkedWorkerId}`)) {
+      workerKeys.push(`id:${linkedWorkerId}`);
+    }
+
+    const txnDate = /^\d{4}-\d{2}-\d{2}$/.test(String(f['Date'] || ''))
+      ? String(f['Date'])
+      : new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+
+    const createdMs = record.createdTime ? new Date(record.createdTime).getTime() : Date.now();
+    const status = tagState.includes('APPROVED') ? 'REIMBURSE' : 'PENDING_PAYROLL';
+
+    return {
+      receiptId: `DA_${expenseRef}_${record.id.slice(-4).toUpperCase()}`,
+      expenseRef,
+      submitterName: matchedWorker?.fields?.['Full Name'] || submitterName,
+      workerId: linkedWorkerId || matchedWorker?.id || null,
+      workerPhone,
+      workerKeys,
+      vendorName,
+      totalAmount,
+      extractedTax,
+      currencyCode,
+      categoryName: 'Hardware & Supplies',
+      itemsSummary,
+      paymentHint,
+      txnDate,
+      signedReceiptUrl,
+      dailyAssignmentRecordId: record.id,
+      mediaBuffers: [],
+      status,
+      settledInBillId: null,
+      createdAtMs: Number.isFinite(createdMs) ? createdMs : Date.now(),
+      hydratedFromAirtable: true
+    };
+  } catch (err) {
+    console.warn('[Receipt Hydrate Parse Warning]:', err.message);
+    return null;
+  }
+}
+
+async function hydratePendingReceiptsFromAirtable(config, preloadedAssignments = null) {
+  try {
+    const activeCfg = captureFinanceConfig(config) || config;
+    if (!activeCfg) return 0;
+
+    const openAssignments = Array.isArray(preloadedAssignments)
+      ? preloadedAssignments
+      : await fetchOpenFinanceAssignmentsFromAirtable(activeCfg);
+
+    if (!Array.isArray(openAssignments) || openAssignments.length === 0) return 0;
+
+    const liveWorkers = await fetchLiveWorkersPool(activeCfg, null);
+    let hydratedCount = 0;
+
+    for (const rec of openAssignments) {
+      const parsed = parseAirtableReceiptAssignment(rec, liveWorkers);
+      if (!parsed) continue;
+
+      let existingMatch = null;
+      for (const existing of pendingReceiptsById.values()) {
+        if (
+          (existing.dailyAssignmentRecordId && existing.dailyAssignmentRecordId === parsed.dailyAssignmentRecordId) ||
+          (existing.expenseRef && existing.expenseRef === parsed.expenseRef)
+        ) {
+          existingMatch = existing;
+          break;
+        }
+      }
+
+      if (existingMatch) {
+        if (parsed.status === 'REIMBURSE' && existingMatch.status === 'PENDING_PAYROLL') {
+          existingMatch.status = 'REIMBURSE';
+        }
+        if (!existingMatch.dailyAssignmentRecordId) {
+          existingMatch.dailyAssignmentRecordId = parsed.dailyAssignmentRecordId;
+        }
+        if (!existingMatch.signedReceiptUrl && parsed.signedReceiptUrl) {
+          existingMatch.signedReceiptUrl = parsed.signedReceiptUrl;
+        }
+      } else {
+        pendingReceiptsById.set(parsed.receiptId, parsed);
+        hydratedCount++;
+      }
+    }
+
+    if (hydratedCount > 0) {
+      console.log(`[Receipt Hydrator] Restored ${hydratedCount} open worker receipt(s) from Airtable Daily Assignments.`);
+    }
+    return hydratedCount;
+  } catch (err) {
+    console.warn('[Receipt Hydrator Warning]:', err.message);
+    return 0;
+  }
+}
+
+async function persistStagedPayoutBatchToAirtable(config, batch, airtableWriteWithAutoDrop = null) {
+  try {
+    const activeCfg = captureFinanceConfig(config) || config;
+    const writer = airtableWriteWithAutoDrop || activeCfg?.airtableWriteWithAutoDrop;
+    if (typeof writer !== 'function' || !batch || !batch.batchId || !Array.isArray(batch.items)) return null;
+
+    const serializableBatch = {
+      batchId: batch.batchId,
+      type: batch.type,
+      siteName: batch.siteName,
+      createdAt: batch.createdAt || Date.now(),
+      items: batch.items.map(it => ({
+        workerId: it.workerId || null,
+        workerName: it.workerName || '',
+        vendorName: it.vendorName || '',
+        workerPhone: it.workerPhone || '',
+        workerLanguage: it.workerLanguage || 'English',
+        payTier: it.payTier || '',
+        pinDays: it.pinDays || 0,
+        isLeadCloser: Boolean(it.isLeadCloser),
+        hours: it.hours || null,
+        hourlyRate: it.hourlyRate || null,
+        subtotal: it.subtotal || 0,
+        reimbursement: it.reimbursement || 0,
+        reimbursementDescription: it.reimbursementDescription || '',
+        bundledReceiptRefs: Array.isArray(it.bundledReceipts)
+          ? it.bundledReceipts.map(r => r.expenseRef).filter(Boolean)
+          : [],
+        hstNumber: it.hstNumber || null,
+        hstAmount: it.hstAmount || 0,
+        amount: it.amount || 0,
+        description: it.description || '',
+        docNumber: it.docNumber || ''
+      }))
+    };
+
+    const primaryItem = batch.items[0] || {};
+    const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+    const daPayload = {
+      'Date': todayIso,
+      'Assignment Type': 'Service',
+      'Status': 'Open',
+      'Priority': 'High',
+      'Notes': `[PAYOUT_BATCH_STAGED #${batch.batchId}] ${primaryItem.workerName || 'Contractor'} — $${Number(primaryItem.amount || 0).toFixed(2)} CAD (${batch.siteName})\nBATCH_JSON:${JSON.stringify(serializableBatch)}`
+    };
+    if (primaryItem.workerId) {
+      daPayload['Worker'] = [primaryItem.workerId];
+    }
+
+    const daRes = await writer('Daily Assignments', daPayload).catch(() => null);
+    const recId = daRes?.record?.id || daRes?.id || null;
+    if (recId) {
+      batch.dailyAssignmentRecordId = recId;
+    }
+    return recId;
+  } catch (err) {
+    console.warn('[Payout Batch Persist Warning]:', err.message);
+    return null;
+  }
+}
+
+async function hydratePendingPayoutBatchesFromAirtable(config, preloadedAssignments = null) {
+  try {
+    const activeCfg = captureFinanceConfig(config) || config;
+    if (!activeCfg) return 0;
+
+    const openAssignments = Array.isArray(preloadedAssignments)
+      ? preloadedAssignments
+      : await fetchOpenFinanceAssignmentsFromAirtable(activeCfg);
+
+    if (!Array.isArray(openAssignments) || openAssignments.length === 0) return 0;
+
+    let restored = 0;
+    for (const rec of openAssignments) {
+      if (!rec?.id || !rec?.fields) continue;
+      const statusStr = String(rec.fields['Status'] || '').trim().toLowerCase();
+      if (statusStr === 'complete' || statusStr === 'closed' || statusStr === 'cancelled') continue;
+
+      const notes = String(rec.fields['Notes'] || '');
+      if (!notes.includes('[PAYOUT_BATCH_STAGED #') || !notes.includes('BATCH_JSON:')) continue;
+
+      const jsonIdx = notes.indexOf('BATCH_JSON:');
+      const rawJson = notes.slice(jsonIdx + 'BATCH_JSON:'.length).trim();
+      if (!rawJson) continue;
+
+      try {
+        const parsedBatch = JSON.parse(rawJson);
+        if (!parsedBatch?.batchId || !Array.isArray(parsedBatch.items)) continue;
+        if (Date.now() - (parsedBatch.createdAt || 0) > PAYOUT_BATCH_TTL_MS) continue;
+
+        if (!pendingPayoutBatches.has(parsedBatch.batchId)) {
+          parsedBatch.dailyAssignmentRecordId = rec.id;
+          pendingPayoutBatches.set(parsedBatch.batchId, parsedBatch);
+          restored++;
+        } else {
+          const existing = pendingPayoutBatches.get(parsedBatch.batchId);
+          if (!existing.dailyAssignmentRecordId) existing.dailyAssignmentRecordId = rec.id;
+        }
+      } catch (parseErr) {
+        console.warn('[Payout Batch JSON Hydrate Warning]:', parseErr.message);
+      }
+    }
+
+    if (restored > 0) {
+      console.log(`[Payout Batch Hydrator] Restored ${restored} staged payout approval card(s) from Airtable.`);
+    }
+    return restored;
+  } catch (err) {
+    console.warn('[Payout Batch Hydrator Warning]:', err.message);
+    return 0;
+  }
+}
+
+async function hydrateAllDurableFinanceQueues(config) {
+  try {
+    const activeCfg = captureFinanceConfig(config) || config;
+    if (!activeCfg) return { receipts: 0, payouts: 0, rentClaims: 0 };
+
+    const openAssignments = await fetchOpenFinanceAssignmentsFromAirtable(activeCfg);
+    const receipts = await hydratePendingReceiptsFromAirtable(activeCfg, openAssignments);
+    const payouts = await hydratePendingPayoutBatchesFromAirtable(activeCfg, openAssignments);
+    const rentClaims = typeof hydratePendingRentClaimsFromAirtable === 'function'
+      ? await hydratePendingRentClaimsFromAirtable(activeCfg, openAssignments)
+      : 0;
+
+    return { receipts, payouts, rentClaims };
+  } catch (err) {
+    console.warn('[hydrateAllDurableFinanceQueues Warning]:', err.message);
+    return { receipts: 0, payouts: 0, rentClaims: 0 };
+  }
+}
+
+async function getStagedReimbursableReceiptsForWorker(configOrWorker, maybeWorkerOrName = '', maybeNameOrPhone = '', maybePhone = '') {
   pruneExpiredPendingReceipts();
+
+  let activeCfg = lastKnownFinanceConfig;
+  let workerRecord = null;
+  let workerName = '';
+  let workerPhone = '';
+
+  const firstLooksLikeConfig = Boolean(
+    configOrWorker &&
+    typeof configOrWorker === 'object' &&
+    !configOrWorker.fields &&
+    (configOrWorker.airtable || configOrWorker.qbo || configOrWorker.meta || configOrWorker.supabase || typeof configOrWorker.getCachedWorkers === 'function')
+  );
+
+  if (firstLooksLikeConfig) {
+    activeCfg = captureFinanceConfig(configOrWorker) || activeCfg;
+    workerRecord = maybeWorkerOrName || null;
+    workerName = String(maybeNameOrPhone || '');
+    workerPhone = String(maybePhone || '');
+  } else {
+    workerRecord = configOrWorker || null;
+    workerName = String(maybeWorkerOrName || '');
+    workerPhone = String(maybeNameOrPhone || '');
+  }
+
+  if (activeCfg) {
+    await hydratePendingReceiptsFromAirtable(activeCfg);
+  }
+
   const targetKeys = new Set(getWorkerReceiptLookupKeys(workerRecord, workerName, workerPhone));
   if (targetKeys.size === 0) return [];
 
@@ -1901,21 +2299,22 @@ function getStagedReimbursableReceiptsForWorker(workerRecord, workerName = '', w
 }
 
 async function postCompanyExpenseReceiptToQbo(config, receiptEntry) {
-  if (!config?.qbo?.companyId || (!config.qbo.accessToken && !config.qbo.refreshToken)) {
+  const activeCfg = captureFinanceConfig(config) || config;
+  if (!activeCfg?.qbo?.companyId || (!activeCfg.qbo.accessToken && !activeCfg.qbo.refreshToken)) {
     return { ok: false, statusText: 'QBO Offline (Saved in Airtable)' };
   }
 
   try {
-    const paymentAccount = await resolveQboPaymentAccount(config);
-    const expenseAccount = await resolveQboExpenseAccount(config, receiptEntry.categoryName, receiptEntry.vendorName);
-    const vendorRef = await findOrCreateQboVendor(config, receiptEntry.vendorName);
+    const paymentAccount = await resolveQboPaymentAccount(activeCfg);
+    const expenseAccount = await resolveQboExpenseAccount(activeCfg, receiptEntry.categoryName, receiptEntry.vendorName);
+    const vendorRef = await findOrCreateQboVendor(activeCfg, receiptEntry.vendorName);
 
     const hasValidCanadianTax =
       receiptEntry.currencyCode === 'CAD' &&
       receiptEntry.extractedTax > 0 &&
       receiptEntry.extractedTax < receiptEntry.totalAmount;
 
-    const taxCodeRef = await resolveQboTaxCode(config, hasValidCanadianTax);
+    const taxCodeRef = await resolveQboTaxCode(activeCfg, hasValidCanadianTax);
     const netAmount = hasValidCanadianTax
       ? Number((receiptEntry.totalAmount - receiptEntry.extractedTax).toFixed(2))
       : Number(receiptEntry.totalAmount.toFixed(2));
@@ -1951,7 +2350,7 @@ async function postCompanyExpenseReceiptToQbo(config, receiptEntry) {
       };
     }
 
-    let purchaseRes = await qboApiRequest(config, '/purchase', 'POST', purchasePayload);
+    let purchaseRes = await qboApiRequest(activeCfg, '/purchase', 'POST', purchasePayload);
 
     if (!purchaseRes && hasValidCanadianTax) {
       const simplePayload = {
@@ -1975,30 +2374,40 @@ async function postCompanyExpenseReceiptToQbo(config, receiptEntry) {
           type: 'Vendor'
         };
       }
-      purchaseRes = await qboApiRequest(config, '/purchase', 'POST', simplePayload);
+      purchaseRes = await qboApiRequest(activeCfg, '/purchase', 'POST', simplePayload);
     }
 
     if (purchaseRes?.Purchase?.Id) {
       const purchaseId = purchaseRes.Purchase.Id;
       let attachedCount = 0;
 
-      if (Array.isArray(receiptEntry.mediaBuffers)) {
-        for (let idx = 0; idx < receiptEntry.mediaBuffers.length; idx++) {
-          const m = receiptEntry.mediaBuffers[idx];
-          if (m?.buffer) {
-            const ext = String(m.mimeType || '').includes('png') ? 'png' : 'jpg';
-            const safeVendorSlug = receiptEntry.vendorName.replace(/[^A-Za-z0-9]/g, '_').slice(0, 20) || 'Receipt';
-            const attached = await attachFileToQboEntity(
-              config,
-              'Purchase',
-              purchaseId,
-              m.buffer,
-              `Receipt_${safeVendorSlug}_${receiptEntry.expenseRef}_${idx + 1}.${ext}`,
-              m.mimeType || 'image/jpeg',
-              receiptEntry.signedReceiptUrl || null
-            );
-            if (attached) attachedCount++;
-          }
+      let buffersToAttach = Array.isArray(receiptEntry.mediaBuffers)
+        ? receiptEntry.mediaBuffers.filter(m => m?.buffer)
+        : [];
+
+      // Reboot resilience: if RAM buffers cleared on deploy, re-fetch receipt photo from Supabase Vault
+      if (buffersToAttach.length === 0 && receiptEntry.signedReceiptUrl) {
+        const refetched = await fetchBinaryBufferFromUrl(receiptEntry.signedReceiptUrl);
+        if (refetched?.buffer) {
+          buffersToAttach = [refetched];
+        }
+      }
+
+      for (let idx = 0; idx < buffersToAttach.length; idx++) {
+        const m = buffersToAttach[idx];
+        if (m?.buffer) {
+          const ext = String(m.mimeType || '').includes('png') ? 'png' : 'jpg';
+          const safeVendorSlug = receiptEntry.vendorName.replace(/[^A-Za-z0-9]/g, '_').slice(0, 20) || 'Receipt';
+          const attached = await attachFileToQboEntity(
+            activeCfg,
+            'Purchase',
+            purchaseId,
+            m.buffer,
+            `Receipt_${safeVendorSlug}_${receiptEntry.expenseRef}_${idx + 1}.${ext}`,
+            m.mimeType || 'image/jpeg',
+            receiptEntry.signedReceiptUrl || null
+          );
+          if (attached) attachedCount++;
         }
       }
 
@@ -2043,6 +2452,7 @@ async function handleReceiptUpload(
   airtableWriteWithAutoDrop = null,
   sendWhatsAppButtons = null
 ) {
+  const activeCfg = captureFinanceConfig(config) || config;
   if (!batch || !Array.isArray(batch.items) || batch.items.length === 0) return;
 
   pruneExpiredPendingReceipts();
@@ -2098,7 +2508,7 @@ Return strictly JSON.`;
   };
 
   try {
-    const data = await callFinanceGeminiJson(config, payload, true);
+    const data = await callFinanceGeminiJson(activeCfg, payload, true);
     const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
     const extracted = JSON.parse(rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
 
@@ -2115,20 +2525,33 @@ Return strictly JSON.`;
 
     let expenseRef = `R${Math.floor(1000 + Math.random() * 9000)}`;
 
+    const writer = airtableWriteWithAutoDrop || activeCfg?.airtableWriteWithAutoDrop;
+    let dailyAssignmentRecordId = null;
+
+    // Write Reports 2 FIRST so expenseRef is finalized before stamping Daily Assignments & Vault filename
+    if (typeof writer === 'function') {
+      const r2Payload = {
+        'Workflow Mode': 'EXPENSE',
+        'Action Items': `Pending Payroll Triage: $${totalAmount.toFixed(2)} ${currencyCode} at ${vendorName} (${submitterName}).`,
+        'Last Note': `[RECEIPT STAGED] $${totalAmount.toFixed(2)} ${currencyCode} at ${vendorName} (${itemsSummary}) submitted by ${submitterName}.`
+      };
+      if (workerRecord?.id) r2Payload['Worker'] = [workerRecord.id];
+      const reportRec = await writer('Reports 2', r2Payload).catch(() => null);
+      const rId = reportRec?.record?.id || reportRec?.id || null;
+      if (rId) expenseRef = rId.slice(-4).toUpperCase();
+    }
+
     let signedReceiptUrl = null;
     if (mediaBuffers[0]?.buffer) {
       const ext = String(mediaBuffers[0].mimeType || '').includes('png') ? 'png' : 'jpg';
       signedReceiptUrl = await archiveBinaryToSupabaseVault(
-        config,
+        activeCfg,
         mediaBuffers[0].buffer,
         `receipt_${vendorName.replace(/[^A-Za-z0-9]/g, '_').slice(0, 18)}_${expenseRef}.${ext}`,
         mediaBuffers[0].mimeType,
         'receipts'
       );
     }
-
-    const writer = airtableWriteWithAutoDrop || config?.airtableWriteWithAutoDrop;
-    let dailyAssignmentRecordId = null;
 
     if (typeof writer === 'function') {
       const daPayload = {
@@ -2143,16 +2566,6 @@ Return strictly JSON.`;
 
       const daRes = await writer('Daily Assignments', daPayload).catch(() => null);
       dailyAssignmentRecordId = daRes?.record?.id || daRes?.id || null;
-
-      const r2Payload = {
-        'Workflow Mode': 'EXPENSE',
-        'Action Items': `Pending Payroll Triage (#${expenseRef}): $${totalAmount.toFixed(2)} ${currencyCode} at ${vendorName} (${submitterName}).`,
-        'Last Note': `[RECEIPT STAGED] $${totalAmount.toFixed(2)} ${currencyCode} at ${vendorName} (${itemsSummary}) submitted by ${submitterName}.`
-      };
-      if (workerRecord?.id) r2Payload['Worker'] = [workerRecord.id];
-      const reportRec = await writer('Reports 2', r2Payload).catch(() => null);
-      const rId = reportRec?.record?.id || reportRec?.id || null;
-      if (rId) expenseRef = rId.slice(-4).toUpperCase();
     }
 
     const receiptId = `${expenseRef}_${Date.now().toString(36).slice(-4).toUpperCase()}`;
@@ -2193,8 +2606,8 @@ Return strictly JSON.`;
 
     await sendWhatsAppMessage(dispatchTarget, workerAck);
 
-    const payrollApprovers = await resolvePayrollApproverPhones(config);
-    const buttonsFn = sendWhatsAppButtons || config?.sendWhatsAppButtons;
+    const payrollApprovers = await resolvePayrollApproverPhones(activeCfg);
+    const buttonsFn = sendWhatsAppButtons || activeCfg?.sendWhatsAppButtons;
 
     const tenderWarning = /commercial|pro\s*xtra|house|account|company/i.test(paymentHint)
       ? `\n⚠️ *Tender Flag:* Looks like Company / Store Account (${paymentHint})`
@@ -2214,7 +2627,7 @@ Return strictly JSON.`;
 
     for (const approverPhone of payrollApprovers) {
       if (typeof buttonsFn === 'function') {
-        await buttonsFn(config, approverPhone, payrollCard, [
+        await buttonsFn(activeCfg, approverPhone, payrollCard, [
           { id: `RCPT_ACCEPT_${receiptId}`, title: 'Reimburse Worker' },
           { id: `RCPT_COMPANY_${receiptId}`, title: 'Company Card → QBO' }
         ]);
@@ -2239,8 +2652,9 @@ async function handleReceiptDecision(
   airtableWriteWithAutoDrop = null
 ) {
   try {
+    const activeCfg = captureFinanceConfig(config) || config;
     pruneExpiredPendingReceipts();
-    const authorized = await isAuthorizedPayrollApprover(config, dispatchTarget);
+    const authorized = await isAuthorizedPayrollApprover(activeCfg, dispatchTarget);
     if (!authorized) {
       await sendWhatsAppMessage(
         dispatchTarget,
@@ -2255,19 +2669,38 @@ async function handleReceiptDecision(
     if (!isAccept && !isCompany) return null;
 
     const receiptId = raw.replace(/^RCPT_(?:ACCEPT|COMPANY)_/, '').trim();
-    const entry = pendingReceiptsById.get(receiptId);
+    let entry = pendingReceiptsById.get(receiptId);
+
+    // Reboot-proof lookup: hydrate from Airtable Daily Assignments if RAM reset after deploy
+    if (!entry) {
+      await hydratePendingReceiptsFromAirtable(activeCfg);
+      entry = pendingReceiptsById.get(receiptId);
+      if (!entry) {
+        const refPrefix = receiptId.split('_')[0].toUpperCase();
+        for (const candidate of pendingReceiptsById.values()) {
+          if (candidate.expenseRef && candidate.expenseRef.toUpperCase() === refPrefix) {
+            entry = candidate;
+            break;
+          }
+        }
+      }
+    }
+
     if (!entry) {
       await sendWhatsAppMessage(dispatchTarget, `⚠️ Receipt *#${receiptId}* was already processed or expired.`);
       return null;
     }
 
-    const writer = airtableWriteWithAutoDrop || config?.airtableWriteWithAutoDrop;
+    const writer = airtableWriteWithAutoDrop || activeCfg?.airtableWriteWithAutoDrop;
 
     if (isAccept) {
       entry.status = 'REIMBURSE';
       if (entry.dailyAssignmentRecordId && typeof writer === 'function') {
+        const taxTag = `(Inc. $${Number(entry.extractedTax || 0).toFixed(2)} tax)`;
+        const tenderTag = entry.paymentHint ? ` | Tender: ${entry.paymentHint}` : '';
+        const vaultTag = entry.signedReceiptUrl ? `\nVault: ${entry.signedReceiptUrl}` : '';
         writer('Daily Assignments', {
-          'Notes': `[RECEIPT APPROVED FOR WORKER PAYOUT #${entry.expenseRef}] ${entry.submitterName}: $${entry.totalAmount.toFixed(2)} ${entry.currencyCode} (100% gross incl. HST) at ${entry.vendorName} — queued for weekly payout.`
+          'Notes': `[RECEIPT APPROVED FOR WORKER PAYOUT #${entry.expenseRef}] ${entry.submitterName}: $${entry.totalAmount.toFixed(2)} ${entry.currencyCode} ${taxTag} at ${entry.vendorName} — ${entry.itemsSummary || 'queued for weekly payout'}${tenderTag}${vaultTag}`
         }, entry.dailyAssignmentRecordId).catch(() => {});
       }
 
@@ -2276,20 +2709,20 @@ async function handleReceiptDecision(
         `✅ *Approved for Weekly Reimbursement (#${entry.expenseRef})*\n` +
         `• *Worker:* ${entry.submitterName}\n` +
         `• *Pass-Through Amount:* *$${entry.totalAmount.toFixed(2)} ${entry.currencyCode}* (100% incl. HST)\n` +
-        `_Automatically bundled onto ${entry.submitterName}'s next weekly hours / court payout card._`
+        `_Durably staged in Airtable & automatically bundled onto ${entry.submitterName}'s next weekly hours / court payout card._`
       );
-      return { ok: true, mode: 'REIMBURSE', receiptId };
+      return { ok: true, mode: 'REIMBURSE', receiptId: entry.receiptId };
     }
 
     entry.status = 'COMPANY_CARD';
-    pendingReceiptsById.delete(receiptId);
+    pendingReceiptsById.delete(entry.receiptId);
 
     await sendWhatsAppMessage(
       dispatchTarget,
       `⏳ Routing *#${entry.expenseRef}* (${entry.vendorName} — $${entry.totalAmount.toFixed(2)}) directly to QuickBooks as a Company/House Card expense...`
     );
 
-    const qboOutcome = await postCompanyExpenseReceiptToQbo(config, entry);
+    const qboOutcome = await postCompanyExpenseReceiptToQbo(activeCfg, entry);
 
     if (entry.dailyAssignmentRecordId && typeof writer === 'function') {
       writer('Daily Assignments', {
@@ -2306,7 +2739,7 @@ async function handleReceiptDecision(
       `• *QuickBooks:* ${qboOutcome.statusText}${qboOutcome.accountName ? ` (_${qboOutcome.accountName}_)` : ''}`
     );
 
-    return { ok: qboOutcome.ok, mode: 'COMPANY_CARD', receiptId, qboOutcome };
+    return { ok: qboOutcome.ok, mode: 'COMPANY_CARD', receiptId: entry.receiptId, qboOutcome };
   } catch (err) {
     console.error('[handleReceiptDecision Error]:', err.message);
     await sendWhatsAppMessage(dispatchTarget, `⚠️ Error processing receipt decision: ${err.message}`);
@@ -2350,6 +2783,7 @@ async function createQboVendorBill(config, {
   docNumber = null
 }) {
   try {
+    const activeCfg = captureFinanceConfig(config) || config;
     const cleanHst = normalizeHstNumber(hstNumber);
     const hasHst = Boolean(cleanHst);
     const cleanReimb = Number(Math.max(0, parseFloat(reimbursement || 0)).toFixed(2));
@@ -2366,18 +2800,18 @@ async function createQboVendorBill(config, {
       return { ok: false, error: 'Invalid vendor name or zero bill amount' };
     }
 
-    const vendorRef = await findOrCreateQboVendor(config, vendorName, workerPhone, cleanHst);
+    const vendorRef = await findOrCreateQboVendor(activeCfg, vendorName, workerPhone, cleanHst);
     if (!vendorRef || !vendorRef.value) {
       return { ok: false, error: `Could not resolve or create QBO Supplier "${vendorName}"` };
     }
 
-    const laborAccount = await resolveQboExpenseAccount(config, 'Subcontractor Installation Labour', description);
+    const laborAccount = await resolveQboExpenseAccount(activeCfg, 'Subcontractor Installation Labour', description);
     const reimbAccount = cleanReimb > 0
-      ? await resolveQboExpenseAccount(config, 'Hardware & Supplies Reimbursement', reimbursementDescription || 'Out-of-pocket receipt reimbursement')
+      ? await resolveQboExpenseAccount(activeCfg, 'Hardware & Supplies Reimbursement', reimbursementDescription || 'Out-of-pocket receipt reimbursement')
       : laborAccount;
 
-    const laborTaxCodeRef = await resolveQboTaxCode(config, hasHst);
-    const exemptTaxCodeRef = await resolveQboTaxCode(config, false);
+    const laborTaxCodeRef = await resolveQboTaxCode(activeCfg, hasHst);
+    const exemptTaxCodeRef = await resolveQboTaxCode(activeCfg, false);
     const effectiveDate = txnDate || new Date().toISOString().slice(0, 10);
     const cleanDocNum = docNumber ? String(docNumber).slice(0, 21) : null;
 
@@ -2392,7 +2826,7 @@ async function createQboVendorBill(config, {
     if (cleanDocNum) {
       const escapedDoc = cleanDocNum.replace(/'/g, "\\'");
       const dupCheck = await qboApiRequest(
-        config,
+        activeCfg,
         `select Id, DocNumber, TotalAmt from Bill where VendorRef = '${vendorRef.value}' and DocNumber = '${escapedDoc}' MAXRESULTS 1`
       );
       const existingBill = dupCheck?.QueryResponse?.Bill?.[0];
@@ -2459,12 +2893,12 @@ async function createQboVendorBill(config, {
       billPayload.DocNumber = cleanDocNum;
     }
 
-    let res = await qboApiRequest(config, '/bill', 'POST', billPayload);
+    let res = await qboApiRequest(activeCfg, '/bill', 'POST', billPayload);
 
     if ((!res || !res.Bill) && hasHst) {
       const autoTaxPayload = { ...billPayload };
       delete autoTaxPayload.TxnTaxDetail;
-      res = await qboApiRequest(config, '/bill', 'POST', autoTaxPayload);
+      res = await qboApiRequest(activeCfg, '/bill', 'POST', autoTaxPayload);
     }
 
     if (!res || !res.Bill) {
@@ -2502,7 +2936,7 @@ async function createQboVendorBill(config, {
         Line: fallbackLines
       };
       if (cleanDocNum) fallbackPayload.DocNumber = cleanDocNum;
-      res = await qboApiRequest(config, '/bill', 'POST', fallbackPayload);
+      res = await qboApiRequest(activeCfg, '/bill', 'POST', fallbackPayload);
     }
 
     if (res && res.Bill) {
@@ -2544,6 +2978,7 @@ async function generateAndDispatchWorkerPdfVoucher(
   sendWhatsAppMessage,
   payrollFallbackTarget = null
 ) {
+  const activeCfg = captureFinanceConfig(config) || config;
   const issueDate = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
   const rateBasis = item.hours && item.hourlyRate
     ? `${item.hours} hrs @ $${Number(item.hourlyRate).toFixed(2)}/hr`
@@ -2593,11 +3028,11 @@ async function generateAndDispatchWorkerPdfVoucher(
     return { whatsappSent: false, deliveredToPayrollCopy: false, qboAttached: false, receiptPhotosAttached: 0 };
   }
 
-  const signedVaultUrl = await archivePdfToSupabaseVault(config, pdfBuffer, fileName);
+  const signedVaultUrl = await archivePdfToSupabaseVault(activeCfg, pdfBuffer, fileName);
 
   if (!billResult.alreadyExisted || billResult.forceReattachPdf) {
     qboAttached = await attachFileToQboEntity(
-      config,
+      activeCfg,
       'Bill',
       billResult.billId,
       pdfBuffer,
@@ -2611,22 +3046,32 @@ async function generateAndDispatchWorkerPdfVoucher(
 
   if (!billResult.alreadyExisted && Array.isArray(item.bundledReceipts) && item.bundledReceipts.length > 0) {
     for (const rcpt of item.bundledReceipts) {
-      if (Array.isArray(rcpt.mediaBuffers)) {
-        for (let idx = 0; idx < rcpt.mediaBuffers.length; idx++) {
-          const m = rcpt.mediaBuffers[idx];
-          if (m?.buffer) {
-            const ext = String(m.mimeType || '').includes('png') ? 'png' : 'jpg';
-            const ok = await attachFileToQboEntity(
-              config,
-              'Bill',
-              billResult.billId,
-              m.buffer,
-              `ReimbReceipt_${rcpt.expenseRef}_${idx + 1}.${ext}`,
-              m.mimeType || 'image/jpeg',
-              rcpt.signedReceiptUrl || null
-            );
-            if (ok) receiptPhotosAttached++;
-          }
+      let buffersToAttach = Array.isArray(rcpt.mediaBuffers)
+        ? rcpt.mediaBuffers.filter(m => m?.buffer)
+        : [];
+
+      // Reboot resilience: if RAM buffers cleared on deploy, pull receipt image from Supabase Vault URL
+      if (buffersToAttach.length === 0 && rcpt.signedReceiptUrl) {
+        const refetched = await fetchBinaryBufferFromUrl(rcpt.signedReceiptUrl);
+        if (refetched?.buffer) {
+          buffersToAttach = [refetched];
+        }
+      }
+
+      for (let idx = 0; idx < buffersToAttach.length; idx++) {
+        const m = buffersToAttach[idx];
+        if (m?.buffer) {
+          const ext = String(m.mimeType || '').includes('png') ? 'png' : 'jpg';
+          const ok = await attachFileToQboEntity(
+            activeCfg,
+            'Bill',
+            billResult.billId,
+            m.buffer,
+            `ReimbReceipt_${rcpt.expenseRef}_${idx + 1}.${ext}`,
+            m.mimeType || 'image/jpeg',
+            rcpt.signedReceiptUrl || null
+          );
+          if (ok) receiptPhotosAttached++;
         }
       }
     }
@@ -2646,7 +3091,7 @@ async function generateAndDispatchWorkerPdfVoucher(
 
   if (item.workerPhone) {
     const waRes = await uploadAndSendWhatsAppPdfDocument(
-      config,
+      activeCfg,
       item.workerPhone,
       pdfBuffer,
       fileName,
@@ -2657,7 +3102,7 @@ async function generateAndDispatchWorkerPdfVoucher(
     whatsappSent = Boolean(waRes?.ok && waRes.mode === 'pdf_document');
   }
 
-  const cleanPayrollTarget = normalizeE164Digits(payrollFallbackTarget || config?.meta?.targetVerifiedPhone);
+  const cleanPayrollTarget = normalizeE164Digits(payrollFallbackTarget || activeCfg?.meta?.targetVerifiedPhone);
   const cleanWorkerTarget = normalizeE164Digits(item.workerPhone);
   if (cleanPayrollTarget && (!whatsappSent || isAmended) && cleanPayrollTarget !== cleanWorkerTarget) {
     const payrollCaption = !whatsappSent
@@ -2665,7 +3110,7 @@ async function generateAndDispatchWorkerPdfVoucher(
       : `📎 *AMENDED PDF TAX VOUCHER COPY (#${billResultObjSafeDoc(billResult)})*\n${billResult.vendorName} — *$${Number(billResult.amount || 0).toFixed(2)} CAD* (incl. $${effectiveHstAmount.toFixed(2)} HST)`;
 
     const payrollCopyRes = await uploadAndSendWhatsAppPdfDocument(
-      config,
+      activeCfg,
       cleanPayrollTarget,
       pdfBuffer,
       fileName,
@@ -2697,14 +3142,17 @@ async function stageInstallerCourtPayouts(config, {
   sendWhatsAppButtons
 }) {
   try {
+    const activeCfg = captureFinanceConfig(config) || config;
     pruneExpiredPayoutBatches();
     pruneExpiredPendingReceipts();
     if (!site) return null;
 
-    const liveWorkers = await fetchLiveWorkersPool(config, allWorkers);
+    await hydratePendingReceiptsFromAirtable(activeCfg);
+
+    const liveWorkers = await fetchLiveWorkersPool(activeCfg, allWorkers);
     const freshLeadWorker = resolveFreshWorkerRecord(liveWorkers, leadWorker, leadWorker?.id);
 
-    const payrollApprovers = await resolvePayrollApproverPhones(config, liveWorkers);
+    const payrollApprovers = await resolvePayrollApproverPhones(activeCfg, liveWorkers);
     const targetApprovers = payrollApprovers.length > 0
       ? payrollApprovers
       : (executivePhone ? [normalizeE164Digits(executivePhone)] : []);
@@ -2773,7 +3221,7 @@ async function stageInstallerCourtPayouts(config, {
       const qualifiesAutomatically = isLeadCloser || isTurfReplacement || distinctPinDays >= 3;
 
       if (qualifiesAutomatically) {
-        const workerReceipts = getStagedReimbursableReceiptsForWorker(w, fullName, workerPhone);
+        const workerReceipts = await getStagedReimbursableReceiptsForWorker(activeCfg, w, fullName, workerPhone);
         const reimbTotal = Number(workerReceipts.reduce((s, r) => s + (Number(r.totalAmount) || 0), 0).toFixed(2));
         const reimbSummary = workerReceipts.length > 0
           ? `Receipts (${workerReceipts.map(r => `${r.vendorName} $${r.totalAmount.toFixed(2)}`).join(', ')})`
@@ -2810,62 +3258,85 @@ async function stageInstallerCourtPayouts(config, {
       return null;
     }
 
-    const batchId = `COURT_${Date.now().toString(36).toUpperCase()}`;
+    const createdBatchIds = [];
     const totalPayout = Number(approvedItems.reduce((sum, i) => sum + i.amount, 0).toFixed(2));
     const totalHst = Number(approvedItems.reduce((sum, i) => sum + (i.hstAmount || 0), 0).toFixed(2));
     const totalReimb = Number(approvedItems.reduce((sum, i) => sum + (i.reimbursement || 0), 0).toFixed(2));
+    const scopeTitle = isTurfReplacement ? 'Turf Replacement' : 'Turnkey Court Installation';
+    const baseTs = Date.now().toString(36).toUpperCase();
 
-    pendingPayoutBatches.set(batchId, {
-      batchId,
-      type: isTurfReplacement ? 'TURF_PAYOUT' : 'COURT_PAYOUT',
-      siteName,
-      items: approvedItems,
-      createdAt: Date.now()
-    });
+    // STRICT 1-CARD-PER-WORKER DISPATCH: Each qualifying installer gets their own independent
+    // batchId, QBO Bill button, and PDF voucher so crew payouts are never bundled together.
+    for (let idx = 0; idx < approvedItems.length; idx++) {
+      const item = approvedItems[idx];
+      const workerSlug = item.workerName.replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase() || String(idx + 1);
+      const batchId = `COURT_${baseTs}_${workerSlug}`;
+      createdBatchIds.push(batchId);
 
-    const itemLines = approvedItems.length > 0
-      ? approvedItems.map(i => {
-          const badge = i.isLeadCloser ? '🏁 Lead Sweep' : `📍 ${i.pinDays}d Pins`;
-          const hstTag = i.hstNumber
-            ? ` + $${i.hstAmount.toFixed(2)} HST (${i.hstNumber})`
-            : ' (No HST)';
-          const reimbTag = i.reimbursement > 0
-            ? ` + $${i.reimbursement.toFixed(2)} Receipts (100% incl. HST)`
-            : '';
-          return `• *${i.workerName}* → _${i.vendorName}_: *$${i.amount.toFixed(2)}*${hstTag}${reimbTag} (${badge})`;
-        }).join('\n')
-      : '• _No auto-verified crew items yet._';
+      const singleWorkerBatch = {
+        batchId,
+        type: isTurfReplacement ? 'TURF_PAYOUT' : 'COURT_PAYOUT',
+        siteName,
+        items: [item],
+        createdAt: Date.now()
+      };
 
-    const warningBlock = reviewWarnings.length > 0
-      ? `\n──────────────────────────────\n⚠️ *Needs Pin Review (<3 Days):*\n${reviewWarnings.join('\n')}`
-      : '';
+      pendingPayoutBatches.set(batchId, singleWorkerBatch);
+      await persistStagedPayoutBatchToAirtable(activeCfg, singleWorkerBatch);
 
-    const hstSummaryLine = totalHst > 0 ? `\n🍁 *Includes 13% Contractor HST:* $${totalHst.toFixed(2)} CAD` : '';
-    const reimbSummaryLine = totalReimb > 0 ? `\n🧾 *Includes Out-of-Pocket Receipts (100% Incl. HST):* $${totalReimb.toFixed(2)} CAD` : '';
+      const badge = item.isLeadCloser ? '🏁 Lead Sweep' : `📍 ${item.pinDays}d Pins`;
+      const hstBlock = item.hstNumber
+        ? `\n🍁 *13% Contractor HST (${item.hstNumber}):* $${item.hstAmount.toFixed(2)} CAD`
+        : `\n🧾 *HST:* $0.00 (Not Registered)`;
+      const reimbBlock = item.reimbursement > 0
+        ? `\n🧾 *Out-of-Pocket Receipts (${item.bundledReceipts.length} — 100% Incl. HST):* $${item.reimbursement.toFixed(2)} CAD\n` +
+          item.bundledReceipts.map(r => `  • #${r.expenseRef} ${r.vendorName}: $${r.totalAmount.toFixed(2)}${r.status === 'PENDING_PAYROLL' ? ' _(auto-bundled)_' : ' _(Approved)_'}`).join('\n')
+        : '';
 
-    const card = `💸 *TITAN OS | PAYROLL & SUBCONTRACTOR APPROVAL*\n` +
-                 `──────────────────────────────\n` +
-                 `🏟️ *Site:* ${siteName}\n` +
-                 `🛠️ *Scope:* ${isTurfReplacement ? 'Turf Replacement' : 'Turnkey Court Installation'}\n` +
-                 `──────────────────────────────\n` +
-                 `${itemLines}${warningBlock}\n` +
-                 `──────────────────────────────\n` +
-                 `💰 *Total Ready for QBO:* $${totalPayout.toFixed(2)} CAD${hstSummaryLine}${reimbSummaryLine}\n` +
-                 `Tap below to post Supplier Bill(s) to QBO & send PDF tax vouchers to the crew.`;
+      const workerCard =
+        `💸 *TITAN OS | INDIVIDUAL COURT PAYOUT APPROVAL*\n` +
+        `──────────────────────────────\n` +
+        `🏟️ *Site:* ${siteName}\n` +
+        `🛠️ *Scope:* ${scopeTitle}\n` +
+        `👤 *Installer:* *${item.workerName}* → _${item.vendorName}_ (${badge})\n` +
+        `──────────────────────────────\n` +
+        `💵 *Court Rate:* $${item.subtotal.toFixed(2)} CAD${hstBlock}${reimbBlock}\n` +
+        `💰 *Total QBO Bill:* *$${item.amount.toFixed(2)} CAD*\n` +
+        `Tap below to post ${item.workerName}'s Supplier Bill to QBO & send their individual PDF tax voucher.`;
 
-    for (const approverPhone of targetApprovers) {
-      if (approvedItems.length > 0 && typeof sendWhatsAppButtons === 'function') {
-        const buttons = [
-          { id: `QBO_POST_BILLS_${batchId}`, title: 'Post Bills to QBO' },
-          { id: `QBO_SKIP_BILLS_${batchId}`, title: 'Hold / Skip' }
-        ];
-        await sendWhatsAppButtons(config, approverPhone, card, buttons);
-      } else if (typeof sendWhatsAppMessage === 'function') {
-        await sendWhatsAppMessage(approverPhone, card);
+      for (const approverPhone of targetApprovers) {
+        if (typeof sendWhatsAppButtons === 'function') {
+          await sendWhatsAppButtons(activeCfg, approverPhone, workerCard, [
+            { id: `QBO_POST_BILLS_${batchId}`, title: 'Post Bill to QBO' },
+            { id: `QBO_SKIP_BILLS_${batchId}`, title: 'Hold / Skip' }
+          ]);
+        } else if (typeof sendWhatsAppMessage === 'function') {
+          await sendWhatsAppMessage(approverPhone, workerCard);
+        }
       }
     }
 
-    return { batchId, approvedCount: approvedItems.length, totalPayout, totalHst, totalReimb, routedTo: targetApprovers };
+    if (reviewWarnings.length > 0 && typeof sendWhatsAppMessage === 'function') {
+      const heldNotice =
+        `⚠️ *TITAN OS | HELD CREW PAYOUTS (${siteName})*\n` +
+        `──────────────────────────────\n` +
+        `${reviewWarnings.join('\n')}\n` +
+        `──────────────────────────────\n` +
+        `_Excluded from auto-payout (<3 pin days). Have them send a WhatsApp pay request if a partial share is owed._`;
+      for (const approverPhone of targetApprovers) {
+        await sendWhatsAppMessage(approverPhone, heldNotice);
+      }
+    }
+
+    return {
+      batchId: createdBatchIds[0] || null,
+      batchIds: createdBatchIds,
+      approvedCount: approvedItems.length,
+      totalPayout,
+      totalHst,
+      totalReimb,
+      routedTo: targetApprovers
+    };
   } catch (err) {
     console.error('[stageInstallerCourtPayouts Error]:', err.message);
     return null;
@@ -2883,13 +3354,14 @@ async function stageWeeklyHoursPayout(config, {
   sendWhatsAppButtons
 }) {
   try {
+    const activeCfg = captureFinanceConfig(config) || config;
     pruneExpiredPayoutBatches();
     pruneExpiredPendingReceipts();
 
     const hours = Number(parseFloat(reportedHours || 0).toFixed(2));
     if (!worker || !worker.fields || hours <= 0 || hours > 140) return null;
 
-    const liveWorkers = await fetchLiveWorkersPool(config, [worker]);
+    const liveWorkers = await fetchLiveWorkersPool(activeCfg, [worker]);
     const freshWorker = resolveFreshWorkerRecord(liveWorkers, worker, worker.id) || worker;
 
     const f = freshWorker.fields || {};
@@ -2900,7 +3372,7 @@ async function stageWeeklyHoursPayout(config, {
     const hourlyRate = parseNumericCurrency(f['Hourly Rate']);
     const rawHst = f['HST Number'] || null;
 
-    const workerReceipts = getStagedReimbursableReceiptsForWorker(freshWorker, workerName, workerPhone);
+    const workerReceipts = await getStagedReimbursableReceiptsForWorker(activeCfg, freshWorker, workerName, workerPhone);
     const reimbTotal = Number(workerReceipts.reduce((s, r) => s + (Number(r.totalAmount) || 0), 0).toFixed(2));
     const reimbSummary = workerReceipts.length > 0
       ? `Receipts (${workerReceipts.map(r => `${r.vendorName} $${r.totalAmount.toFixed(2)}`).join(', ')})`
@@ -2916,7 +3388,7 @@ async function stageWeeklyHoursPayout(config, {
       );
     }
 
-    const payrollApprovers = await resolvePayrollApproverPhones(config, liveWorkers);
+    const payrollApprovers = await resolvePayrollApproverPhones(activeCfg, liveWorkers);
     const targetApprovers = payrollApprovers.length > 0
       ? payrollApprovers
       : (executivePhone ? [normalizeE164Digits(executivePhone)] : []);
@@ -2938,7 +3410,8 @@ async function stageWeeklyHoursPayout(config, {
     const subtotal = Number((hours * hourlyRate).toFixed(2));
     const tax = computeSubcontractorTaxBreakdown(subtotal, rawHst, reimbTotal);
     const weekEnding = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
-    const batchId = `HRS_${Date.now().toString(36).toUpperCase()}`;
+    const workerSlug = workerName.replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase() || 'CREW';
+    const batchId = `HRS_${Date.now().toString(36).toUpperCase()}_${workerSlug}`;
 
     let deltaBlock = '';
     if (titanLoggedMaintHours !== null && Number.isFinite(Number(titanLoggedMaintHours)) && Number(titanLoggedMaintHours) > 0) {
@@ -2967,13 +3440,16 @@ async function stageWeeklyHoursPayout(config, {
       docNumber: `WK-${weekEnding.slice(5).replace('-', '')}-${workerName.replace(/[^A-Za-z0-9]/g, '').slice(0, 5).toUpperCase()}`
     };
 
-    pendingPayoutBatches.set(batchId, {
+    const hoursBatch = {
       batchId,
       type: 'WEEKLY_HOURS',
       siteName: `Week Ending ${weekEnding}`,
       items: [billItem],
       createdAt: Date.now()
-    });
+    };
+
+    pendingPayoutBatches.set(batchId, hoursBatch);
+    await persistStagedPayoutBatchToAirtable(activeCfg, hoursBatch);
 
     const hstCardBlock = tax.hasHst
       ? `\n🧾 *HST #:* ${tax.hstNumber}\n🍁 *Ontario HST (13%):* $${tax.hstAmount.toFixed(2)} CAD`
@@ -3001,7 +3477,7 @@ async function stageWeeklyHoursPayout(config, {
           { id: `QBO_POST_BILLS_${batchId}`, title: 'Post Bill to QBO' },
           { id: `QBO_SKIP_BILLS_${batchId}`, title: 'Hold / Skip' }
         ];
-        await sendWhatsAppButtons(config, approverPhone, execCard, buttons);
+        await sendWhatsAppButtons(activeCfg, approverPhone, execCard, buttons);
       } else if (typeof sendWhatsAppMessage === 'function') {
         await sendWhatsAppMessage(approverPhone, execCard);
       }
@@ -3025,9 +3501,10 @@ async function stageWeeklyHoursPayout(config, {
 
 async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, sendWhatsAppMessage, airtableWriteWithAutoDrop = null) {
   try {
+    const activeCfg = captureFinanceConfig(config) || config;
     pruneExpiredPayoutBatches();
 
-    const authorized = await isAuthorizedPayrollApprover(config, dispatchTarget);
+    const authorized = await isAuthorizedPayrollApprover(activeCfg, dispatchTarget);
     if (!authorized) {
       await sendWhatsAppMessage(
         dispatchTarget,
@@ -3039,14 +3516,31 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
     const rawId = String(batchId || '').trim();
     const cleanId = rawId.replace(/^QBO_POST_BILLS_/, '').trim();
     const skipId = rawId.replace(/^QBO_SKIP_BILLS_/, '').trim();
+    const writer = airtableWriteWithAutoDrop || activeCfg?.airtableWriteWithAutoDrop;
 
     if (rawId.startsWith('QBO_SKIP_BILLS_')) {
+      let skippedBatch = pendingPayoutBatches.get(skipId);
+      if (!skippedBatch) {
+        await hydratePendingPayoutBatchesFromAirtable(activeCfg);
+        skippedBatch = pendingPayoutBatches.get(skipId);
+      }
       pendingPayoutBatches.delete(skipId);
-      await sendWhatsAppMessage(dispatchTarget, `⏸️ Payout batch *#${skipId}* held — no Bills posted to QuickBooks and no PDF vouchers sent.`);
+      if (skippedBatch?.dailyAssignmentRecordId && typeof writer === 'function') {
+        writer('Daily Assignments', {
+          'Status': 'Complete',
+          'Notes': `[PAYOUT_BATCH_SKIPPED #${skipId}] Held by Payroll on ${new Date().toISOString().slice(0, 10)}.`
+        }, skippedBatch.dailyAssignmentRecordId).catch(() => {});
+      }
+      await sendWhatsAppMessage(dispatchTarget, `⏸️ Payout batch *#${skipId}* held — no Bill posted to QuickBooks and no PDF voucher sent.`);
       return { skipped: true };
     }
 
-    const batch = pendingPayoutBatches.get(cleanId);
+    let batch = pendingPayoutBatches.get(cleanId);
+    if (!batch) {
+      await hydratePendingPayoutBatchesFromAirtable(activeCfg);
+      batch = pendingPayoutBatches.get(cleanId);
+    }
+
     if (!batch) {
       await sendWhatsAppMessage(dispatchTarget, `⚠️ Payout batch *#${cleanId}* already processed or expired.`);
       return null;
@@ -3054,14 +3548,14 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
 
     pendingPayoutBatches.delete(cleanId);
 
-    const liveWorkers = await fetchLiveWorkersPool(config, null);
+    await hydratePendingReceiptsFromAirtable(activeCfg);
+    const liveWorkers = await fetchLiveWorkersPool(activeCfg, null);
 
     await sendWhatsAppMessage(
       dispatchTarget,
       `⏳ Posting ${batch.items.length} Supplier Bill(s) to QuickBooks & generating PDF tax voucher(s)...`
     );
 
-    const writer = airtableWriteWithAutoDrop || config?.airtableWriteWithAutoDrop;
     const successes = [];
     const failures = [];
     let pdfsDelivered = 0;
@@ -3078,9 +3572,14 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
         if (freshW.fields['Language']) item.workerLanguage = String(freshW.fields['Language']).trim();
       }
 
-      const activeReceipts = Array.isArray(item.bundledReceipts)
-        ? item.bundledReceipts.filter(r => pendingReceiptsById.has(r.receiptId) && r.status !== 'COMPANY_CARD')
-        : [];
+      // Live re-bundle: picks up both pre-bundled receipts AND any open worker receipts hydrated from Airtable
+      const activeReceipts = await getStagedReimbursableReceiptsForWorker(
+        activeCfg,
+        freshW,
+        item.workerName,
+        item.workerPhone
+      );
+
       const finalReimb = Number(activeReceipts.reduce((s, r) => s + (Number(r.totalAmount) || 0), 0).toFixed(2));
       const finalReimbDesc = activeReceipts.length > 0
         ? `Receipts (${activeReceipts.map(r => `${r.vendorName} $${r.totalAmount.toFixed(2)}`).join(', ')})`
@@ -3094,7 +3593,7 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
       item.reimbursementDescription = finalReimbDesc;
       item.amount = recomputedTax.totalAmount;
 
-      const res = await createQboVendorBill(config, {
+      const res = await createQboVendorBill(activeCfg, {
         vendorName: item.vendorName,
         workerPhone: item.workerPhone,
         amount: item.amount,
@@ -3124,7 +3623,7 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
         }
 
         const voucherOutcome = await generateAndDispatchWorkerPdfVoucher(
-          config,
+          activeCfg,
           item,
           res,
           batch,
@@ -3164,6 +3663,13 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
       }
     }
 
+    if (batch.dailyAssignmentRecordId && failures.length === 0 && typeof writer === 'function') {
+      writer('Daily Assignments', {
+        'Status': 'Complete',
+        'Notes': `[PAYOUT_BATCH_POSTED #${batch.batchId}] Posted $${totalPosted.toFixed(2)} CAD to QBO AP (${batch.siteName}).`
+      }, batch.dailyAssignmentRecordId).catch(() => {});
+    }
+
     let summary = `✅ *TITAN OS | QBO SUPPLIER BILLS & PDF VOUCHERS*\n` +
                   `──────────────────────────────\n` +
                   `📋 *Context:* ${batch.siteName}\n` +
@@ -3190,7 +3696,8 @@ async function executeApprovedQboPayoutBatch(config, batchId, dispatchTarget, se
 
 async function amendSubcontractorBillHst(config, rawQueryText, dispatchTarget, sendWhatsAppMessage) {
   try {
-    const authorized = await isAuthorizedPayrollApprover(config, dispatchTarget);
+    const activeCfg = captureFinanceConfig(config) || config;
+    const authorized = await isAuthorizedPayrollApprover(activeCfg, dispatchTarget);
     if (!authorized) {
       await sendWhatsAppMessage(dispatchTarget, `🔒 *Payroll Access Restricted*\nAmending QBO Supplier Bills requires the *Payroll* role pill.`);
       return null;
@@ -3210,7 +3717,7 @@ async function amendSubcontractorBillHst(config, rawQueryText, dispatchTarget, s
 
     await sendWhatsAppMessage(dispatchTarget, `⏳ Refreshing live Airtable Workers & looking up QBO Bill for *"${cleanArg}"*...`);
 
-    const liveWorkers = await fetchLiveWorkersPool(config, null);
+    const liveWorkers = await fetchLiveWorkersPool(activeCfg, null);
     const argLower = cleanArg.toLowerCase();
 
     let matchedWorker = liveWorkers.find(w => {
@@ -3223,27 +3730,27 @@ async function amendSubcontractorBillHst(config, rawQueryText, dispatchTarget, s
     let existingBill = null;
 
     if (/^\d+$/.test(cleanArg)) {
-      const byIdRes = await qboApiRequest(config, `select * from Bill where Id = '${cleanArg}' MAXRESULTS 1`);
+      const byIdRes = await qboApiRequest(activeCfg, `select * from Bill where Id = '${cleanArg}' MAXRESULTS 1`);
       existingBill = byIdRes?.QueryResponse?.Bill?.[0] || null;
     }
 
     if (!existingBill) {
       const escapedDoc = cleanArg.replace(/'/g, "\\'");
-      const byDocRes = await qboApiRequest(config, `select * from Bill where DocNumber = '${escapedDoc}' MAXRESULTS 1`);
+      const byDocRes = await qboApiRequest(activeCfg, `select * from Bill where DocNumber = '${escapedDoc}' MAXRESULTS 1`);
       existingBill = byDocRes?.QueryResponse?.Bill?.[0] || null;
     }
 
     if (!existingBill && matchedWorker) {
       const vName = String(matchedWorker.fields?.['QBO Vendor Name'] || matchedWorker.fields?.['Full Name'] || '').trim();
       const vendorRef = await findOrCreateQboVendor(
-        config,
+        activeCfg,
         vName,
         matchedWorker.fields?.['WhatsApp Number'] || null,
         matchedWorker.fields?.['HST Number'] || null
       );
       if (vendorRef?.value) {
         const recentRes = await qboApiRequest(
-          config,
+          activeCfg,
           `select * from Bill where VendorRef = '${vendorRef.value}' ORDERBY Metadata.CreateTime DESC MAXRESULTS 1`
         );
         existingBill = recentRes?.QueryResponse?.Bill?.[0] || null;
@@ -3273,7 +3780,7 @@ async function amendSubcontractorBillHst(config, rawQueryText, dispatchTarget, s
 
     if (existingBill.VendorRef?.name) {
       await findOrCreateQboVendor(
-        config,
+        activeCfg,
         existingBill.VendorRef.name,
         matchedWorker?.fields?.['WhatsApp Number'] || null,
         cleanHst
@@ -3309,8 +3816,8 @@ async function amendSubcontractorBillHst(config, rawQueryText, dispatchTarget, s
     const prevTotal = Number(parseFloat(existingBill.TotalAmt || 0).toFixed(2));
     const hstDeltaToTransfer = Number(Math.max(0, tax.totalAmount - prevTotal).toFixed(2));
 
-    const hstTaxCodeRef = await resolveQboTaxCode(config, true);
-    const exemptTaxCodeRef = await resolveQboTaxCode(config, false);
+    const hstTaxCodeRef = await resolveQboTaxCode(activeCfg, true);
+    const exemptTaxCodeRef = await resolveQboTaxCode(activeCfg, false);
 
     const updatedLines = lines.map((ln, idx) => {
       const desc = String(ln.Description || '');
@@ -3345,11 +3852,11 @@ async function amendSubcontractorBillHst(config, rawQueryText, dispatchTarget, s
       Line: updatedLines
     };
 
-    let updatedRes = await qboApiRequest(config, '/bill', 'POST', updatePayload);
+    let updatedRes = await qboApiRequest(activeCfg, '/bill', 'POST', updatePayload);
     if (!updatedRes?.Bill) {
       const autoTaxPayload = { ...updatePayload };
       delete autoTaxPayload.TxnTaxDetail;
-      updatedRes = await qboApiRequest(config, '/bill', 'POST', autoTaxPayload);
+      updatedRes = await qboApiRequest(activeCfg, '/bill', 'POST', autoTaxPayload);
     }
 
     if (!updatedRes?.Bill) {
@@ -3398,7 +3905,7 @@ async function amendSubcontractorBillHst(config, rawQueryText, dispatchTarget, s
     };
 
     const voucherOutcome = await generateAndDispatchWorkerPdfVoucher(
-      config,
+      activeCfg,
       voucherItem,
       billResultObj,
       { siteName: `Week Ending ${finalBill.TxnDate || new Date().toISOString().slice(0, 10)}` },
@@ -3462,7 +3969,10 @@ async function amendSubcontractorBillHst(config, rawQueryText, dispatchTarget, s
 // ====================================================================
 
 async function buildWeeklyBookkeepingDigest(config, lookbackDays = 7) {
+  const activeCfg = captureFinanceConfig(config) || config;
   pruneExpiredPendingReceipts();
+  await hydratePendingReceiptsFromAirtable(activeCfg);
+
   const days = Math.max(1, Number(lookbackDays || 7));
   const cutoffMs = Date.now() - (days * 24 * 60 * 60 * 1000);
   const cutoffIsoDate = new Date(cutoffMs).toISOString().slice(0, 10);
@@ -3485,9 +3995,9 @@ async function buildWeeklyBookkeepingDigest(config, lookbackDays = 7) {
 
   try {
     const [liveBillsRes, livePurchasesRes, liveSalesReceiptsRes] = await Promise.all([
-      qboApiRequest(config, `select * from Bill where TxnDate >= '${cutoffIsoDate}' MAXRESULTS 100`),
-      qboApiRequest(config, `select * from Purchase where TxnDate >= '${cutoffIsoDate}' MAXRESULTS 100`),
-      qboApiRequest(config, `select * from SalesReceipt where TxnDate >= '${cutoffIsoDate}' MAXRESULTS 50`)
+      qboApiRequest(activeCfg, `select * from Bill where TxnDate >= '${cutoffIsoDate}' MAXRESULTS 100`),
+      qboApiRequest(activeCfg, `select * from Purchase where TxnDate >= '${cutoffIsoDate}' MAXRESULTS 100`),
+      qboApiRequest(activeCfg, `select * from SalesReceipt where TxnDate >= '${cutoffIsoDate}' MAXRESULTS 50`)
     ]);
 
     const qboBills = liveBillsRes?.QueryResponse?.Bill || [];
@@ -3601,13 +4111,14 @@ async function buildWeeklyBookkeepingDigest(config, lookbackDays = 7) {
 
 async function dispatchBookkeepingWeeklyDigest(config, sendWhatsAppMessage, overrideTarget = null) {
   try {
-    const digest = await buildWeeklyBookkeepingDigest(config, 7);
+    const activeCfg = captureFinanceConfig(config) || config;
+    const digest = await buildWeeklyBookkeepingDigest(activeCfg, 7);
     if (overrideTarget) {
       await sendWhatsAppMessage(overrideTarget, digest);
       return { ok: true, sentTo: [overrideTarget] };
     }
 
-    const targets = await resolveBookkeepingPhones(config);
+    const targets = await resolveBookkeepingPhones(activeCfg);
     for (const phone of targets) {
       await sendWhatsAppMessage(phone, digest);
     }
@@ -3618,12 +4129,13 @@ async function dispatchBookkeepingWeeklyDigest(config, sendWhatsAppMessage, over
   }
 }
 // === END OF FINANCE.JS CHUNK 2 OF 3 ===
-// === START OF FINANCE.JS CHUNK 3 OF 3 ===
+      // === START OF FINANCE.JS CHUNK 3 OF 3 ===
 // ====================================================================
 // 4. SUBCONTRACTOR CHANGE-ORDER ENGINE
 // ====================================================================
 
 async function handleConversationalChangeOrder(config, nlp, dispatchTarget, oracleFileURIs, sendWhatsAppMessage, sendWhatsAppButtons, callerIdentity = null) {
+  const activeCfg = captureFinanceConfig(config) || config;
   const submitterName = callerIdentity?.name || 'Field Operative';
   const rawInput = typeof nlp === 'string' ? nlp : (nlp.transcript_en || nlp.raw_text || '');
   const siteNameTarget = nlp.referenced_site_name || nlp.qbo_customer_name || 'Active Site';
@@ -3667,7 +4179,7 @@ JSON SCHEMA:
   parts.push({ text: prompt });
 
   try {
-    const data = await callFinanceGeminiJson(config, {
+    const data = await callFinanceGeminiJson(activeCfg, {
       contents: [{ role: 'user', parts }],
       generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }
     }, false);
@@ -3675,18 +4187,18 @@ JSON SCHEMA:
     const rawJSON = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
     const changeOrder = JSON.parse(rawJSON.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
 
-    const customerRef = await findOrCreateQboCustomer(config, changeOrder.client_name || siteNameTarget);
+    const customerRef = await findOrCreateQboCustomer(activeCfg, changeOrder.client_name || siteNameTarget);
     if (!customerRef) {
       await sendWhatsAppMessage(dispatchTarget, `⚠️ Failed to bind change-order: Customer "${changeOrder.client_name}" not found in QuickBooks.`);
       return;
     }
 
-    const hstTaxRef = await resolveQboTaxCode(config, true);
-    const exemptTaxRef = await resolveQboTaxCode(config, false);
+    const hstTaxRef = await resolveQboTaxCode(activeCfg, true);
+    const exemptTaxRef = await resolveQboTaxCode(activeCfg, false);
 
     const qboLines = [];
     for (const item of changeOrder.line_items) {
-      const itemRef = await resolveCategoryItemRef(config, item.category, item.description);
+      const itemRef = await resolveCategoryItemRef(activeCfg, item.category, item.description);
       qboLines.push({
         Amount: item.amount,
         DetailType: 'SalesItemLineDetail',
@@ -3700,7 +4212,7 @@ JSON SCHEMA:
       });
     }
 
-    const estDocNum = await getNextEstimateNumber(config);
+    const estDocNum = await getNextEstimateNumber(activeCfg);
 
     const estPayload = {
       DocNumber: estDocNum,
@@ -3721,7 +4233,7 @@ JSON SCHEMA:
       }]
     };
 
-    const qboRes = await qboApiRequest(config, '/estimate', 'POST', estPayload);
+    const qboRes = await qboApiRequest(activeCfg, '/estimate', 'POST', estPayload);
     if (metrics && typeof metrics.incrementMetric === 'function') {
       metrics.incrementMetric('estimates_generated');
       metrics.incrementMetric('admin_hours_eliminated');
@@ -3750,7 +4262,7 @@ JSON SCHEMA:
         { id: `QBO_APPROVE_CO_${qboRes?.Estimate?.Id || '0'}`, title: 'Approve & Lock' },
         { id: `QBO_EMAIL_EST_${qboRes?.Estimate?.Id || '0'}`, title: 'Email to Client' }
       ];
-      await sendWhatsAppButtons(config, dispatchTarget, card, buttons);
+      await sendWhatsAppButtons(activeCfg, dispatchTarget, card, buttons);
     } else {
       await sendWhatsAppMessage(dispatchTarget, card);
     }
@@ -3765,11 +4277,12 @@ JSON SCHEMA:
 // ====================================================================
 
 async function findOrCreateQboCustomer(config, clientName, email = null, phone = null, address = null) {
+  const activeCfg = captureFinanceConfig(config) || config;
   if (!clientName) return null;
   const cleanName = clientName.trim().replace(/'/g, "\\'");
 
   const query = `select * from Customer where DisplayName LIKE '%${cleanName}%' and Active in (true, false) MAXRESULTS 1`;
-  const qboData = await qboApiRequest(config, query);
+  const qboData = await qboApiRequest(activeCfg, query);
 
   const billAddrPayload = address ? {
     Line1: typeof address === 'string' ? address : (address.line1 || address.street || ''),
@@ -3800,7 +4313,7 @@ async function findOrCreateQboCustomer(config, clientName, email = null, phone =
     }
 
     if (needsPatch) {
-      await qboApiRequest(config, '/customer', 'POST', patchPayload);
+      await qboApiRequest(activeCfg, '/customer', 'POST', patchPayload);
     }
 
     return {
@@ -3819,7 +4332,7 @@ async function findOrCreateQboCustomer(config, clientName, email = null, phone =
   if (phone) payload.PrimaryPhone = { FreeFormNumber: String(phone).replace(/[^\d+]/g, '') };
   if (billAddrPayload) payload.BillAddr = billAddrPayload;
 
-  const createRes = await qboApiRequest(config, '/customer', 'POST', payload);
+  const createRes = await qboApiRequest(activeCfg, '/customer', 'POST', payload);
   if (createRes?.Customer) {
     return {
       value: createRes.Customer.Id,
@@ -3830,7 +4343,7 @@ async function findOrCreateQboCustomer(config, clientName, email = null, phone =
 
   const fallbackName = `${clientName.trim()} (${new Date().toLocaleDateString('en-CA')})`;
   payload.DisplayName = fallbackName;
-  const fallbackRes = await qboApiRequest(config, '/customer', 'POST', payload);
+  const fallbackRes = await qboApiRequest(activeCfg, '/customer', 'POST', payload);
   if (fallbackRes?.Customer) {
     return {
       value: fallbackRes.Customer.Id,
@@ -3847,6 +4360,7 @@ async function findOrCreateQboCustomer(config, clientName, email = null, phone =
 // ====================================================================
 
 async function expandLineItemsWithOracle(config, rawInput, fallbackAmount, oracleFileURIs) {
+  const activeCfg = captureFinanceConfig(config) || config;
   const parts = [];
 
   if (oracleFileURIs && oracleFileURIs.length > 0) {
@@ -3901,7 +4415,7 @@ OUTPUT STRICTLY JSON:
   parts.push({ text: prompt });
 
   try {
-    const data = await callFinanceGeminiJson(config, {
+    const data = await callFinanceGeminiJson(activeCfg, {
       contents: [{ role: 'user', parts }],
       generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }
     }, false);
@@ -3924,12 +4438,13 @@ OUTPUT STRICTLY JSON:
 // ====================================================================
 
 async function handleEstimateCreation(config, nlp, dispatchTarget, oracleFileURIs, sendWhatsAppMessage, sendWhatsAppButtons) {
+  const activeCfg = captureFinanceConfig(config) || config;
   await sendWhatsAppMessage(dispatchTarget, "⏳ Deconstructing multi-line scope against architectural blueprints & tax engine...");
 
   const rawInput = nlp.transcript_en || nlp.qbo_line_items || '';
   const fallbackAmount = nlp.qbo_amount || 70000;
 
-  const compiled = await expandLineItemsWithOracle(config, rawInput, fallbackAmount, oracleFileURIs);
+  const compiled = await expandLineItemsWithOracle(activeCfg, rawInput, fallbackAmount, oracleFileURIs);
 
   if (!compiled) {
     return await sendWhatsAppMessage(dispatchTarget, `⚠️ Failed to parse structural scope from audio. Please try dictating the estimate details again.`);
@@ -3939,20 +4454,20 @@ async function handleEstimateCreation(config, nlp, dispatchTarget, oracleFileURI
   const customerEmail = nlp.qbo_customer_email || compiled.customer?.email || nlp.email || null;
   const customerAddress = compiled.customer?.address || null;
 
-  const customerRef = await findOrCreateQboCustomer(config, customerNameTarget, customerEmail, nlp.phone, customerAddress);
+  const customerRef = await findOrCreateQboCustomer(activeCfg, customerNameTarget, customerEmail, nlp.phone, customerAddress);
   if (!customerRef) {
     return await sendWhatsAppMessage(dispatchTarget, `⚠️ Failed to resolve or provision client "${customerNameTarget}" in QuickBooks.`);
   }
 
-  const hstTaxRef = await resolveQboTaxCode(config, true);
-  const exemptTaxRef = await resolveQboTaxCode(config, false);
+  const hstTaxRef = await resolveQboTaxCode(activeCfg, true);
+  const exemptTaxRef = await resolveQboTaxCode(activeCfg, false);
 
   let computedSubtotal = 0;
   const qboLines = [];
 
   for (const item of compiled.line_items) {
     computedSubtotal += item.amount;
-    const itemRef = await resolveCategoryItemRef(config, item.category, item.description);
+    const itemRef = await resolveCategoryItemRef(activeCfg, item.category, item.description);
 
     qboLines.push({
       Amount: item.amount,
@@ -3967,7 +4482,7 @@ async function handleEstimateCreation(config, nlp, dispatchTarget, oracleFileURI
     });
   }
 
-  const nextEstimateNum = await getNextEstimateNumber(config);
+  const nextEstimateNum = await getNextEstimateNumber(activeCfg);
 
   const estPayload = {
     DocNumber: nextEstimateNum,
@@ -4004,7 +4519,7 @@ async function handleEstimateCreation(config, nlp, dispatchTarget, oracleFileURI
     }
   }
 
-  const createRes = await qboApiRequest(config, '/estimate', 'POST', estPayload);
+  const createRes = await qboApiRequest(activeCfg, '/estimate', 'POST', estPayload);
 
   if (createRes && createRes.Estimate) {
     if (metrics && typeof metrics.incrementMetric === 'function') {
@@ -4042,7 +4557,7 @@ async function handleEstimateCreation(config, nlp, dispatchTarget, oracleFileURI
         { id: `QBO_CONVERT_${est.Id}_50`, title: 'Bill 50% Draw' },
         { id: `QBO_CONVERT_${est.Id}_100`, title: 'Bill 100% Full' }
       ];
-      await sendWhatsAppButtons(config, dispatchTarget, estCard, buttons);
+      await sendWhatsAppButtons(activeCfg, dispatchTarget, estCard, buttons);
     } else {
       await sendWhatsAppMessage(dispatchTarget, estCard);
     }
@@ -4052,12 +4567,13 @@ async function handleEstimateCreation(config, nlp, dispatchTarget, oracleFileURI
 }
 
 async function handleInvoiceCreation(config, nlp, dispatchTarget, oracleFileURIs, sendWhatsAppMessage, sendWhatsAppButtons) {
+  const activeCfg = captureFinanceConfig(config) || config;
   await sendWhatsAppMessage(dispatchTarget, "⏳ Generating formal multi-line invoice...");
 
   const rawInput = nlp.transcript_en || nlp.qbo_line_items || '';
   const fallbackAmount = nlp.qbo_amount || 70000;
 
-  const compiled = await expandLineItemsWithOracle(config, rawInput, fallbackAmount, oracleFileURIs);
+  const compiled = await expandLineItemsWithOracle(activeCfg, rawInput, fallbackAmount, oracleFileURIs);
 
   if (!compiled) {
     return await sendWhatsAppMessage(dispatchTarget, `⚠️ Failed to parse structural scope from audio. Please try dictating the invoice details again.`);
@@ -4067,20 +4583,20 @@ async function handleInvoiceCreation(config, nlp, dispatchTarget, oracleFileURIs
   const customerEmail = nlp.qbo_customer_email || compiled.customer?.email || nlp.email || null;
   const customerAddress = compiled.customer?.address || null;
 
-  const customerRef = await findOrCreateQboCustomer(config, customerNameTarget, customerEmail, nlp.phone, customerAddress);
+  const customerRef = await findOrCreateQboCustomer(activeCfg, customerNameTarget, customerEmail, nlp.phone, customerAddress);
   if (!customerRef) {
     return await sendWhatsAppMessage(dispatchTarget, `⚠️ Failed to resolve or provision client "${customerNameTarget}".`);
   }
 
-  const hstTaxRef = await resolveQboTaxCode(config, true);
-  const exemptTaxRef = await resolveQboTaxCode(config, false);
+  const hstTaxRef = await resolveQboTaxCode(activeCfg, true);
+  const exemptTaxRef = await resolveQboTaxCode(activeCfg, false);
 
   let computedSubtotal = 0;
   const qboLines = [];
 
   for (const item of compiled.line_items) {
     computedSubtotal += item.amount;
-    const itemRef = await resolveCategoryItemRef(config, item.category, item.description);
+    const itemRef = await resolveCategoryItemRef(activeCfg, item.category, item.description);
 
     qboLines.push({
       Amount: item.amount,
@@ -4095,7 +4611,7 @@ async function handleInvoiceCreation(config, nlp, dispatchTarget, oracleFileURIs
     });
   }
 
-  const nextInvoiceNum = await getNextInvoiceNumber(config);
+  const nextInvoiceNum = await getNextInvoiceNumber(activeCfg);
 
   const invoicePayload = {
     DocNumber: nextInvoiceNum,
@@ -4133,13 +4649,13 @@ async function handleInvoiceCreation(config, nlp, dispatchTarget, oracleFileURIs
   }
 
   const cleanInvoicePayload = sanitizeQboInvoicePayload(invoicePayload, { isRentInvoice: false });
-  let createRes = await qboApiRequest(config, '/invoice', 'POST', cleanInvoicePayload);
+  let createRes = await qboApiRequest(activeCfg, '/invoice', 'POST', cleanInvoicePayload);
 
   if ((!createRes || !createRes.Invoice) && cleanInvoicePayload.DocNumber) {
     console.warn(`[QBO Invoice DocNumber Retry] Retrying invoice without explicit DocNumber (${cleanInvoicePayload.DocNumber})...`);
     const fallbackPayload = { ...cleanInvoicePayload };
     delete fallbackPayload.DocNumber;
-    createRes = await qboApiRequest(config, '/invoice', 'POST', fallbackPayload);
+    createRes = await qboApiRequest(activeCfg, '/invoice', 'POST', fallbackPayload);
   }
 
   if (createRes && createRes.Invoice) {
@@ -4166,7 +4682,7 @@ async function handleInvoiceCreation(config, nlp, dispatchTarget, oracleFileURIs
       const buttons = [
         { id: `QBO_EMAIL_INV_${inv.Id}`, title: 'Email Invoice' }
       ];
-      await sendWhatsAppButtons(config, dispatchTarget, invCard, buttons);
+      await sendWhatsAppButtons(activeCfg, dispatchTarget, invCard, buttons);
     } else {
       await sendWhatsAppMessage(dispatchTarget, invCard);
     }
@@ -4176,6 +4692,7 @@ async function handleInvoiceCreation(config, nlp, dispatchTarget, oracleFileURIs
 }
 
 async function handleInvoiceApproval(config, nlp, dispatchTarget, sendWhatsAppMessage, sendWhatsAppButtons) {
+  const activeCfg = captureFinanceConfig(config) || config;
   const estimateNum = nlp.qbo_estimate_number;
   const customerNameTarget = nlp.qbo_customer_name || nlp.referenced_entity_name;
   const percentage = parseFloat(nlp.qbo_invoice_percentage) || 100;
@@ -4188,7 +4705,7 @@ async function handleInvoiceApproval(config, nlp, dispatchTarget, sendWhatsAppMe
     ? `select * from Estimate where DocNumber = '${estimateNum}'`
     : `select * from Estimate where CustomerRef.name LIKE '%${customerNameTarget.replace(/'/g, "\\'")}%' and TxnStatus='Pending' MAXRESULTS 1`;
 
-  const qboData = await qboApiRequest(config, estQuery);
+  const qboData = await qboApiRequest(activeCfg, estQuery);
 
   if (!qboData?.QueryResponse?.Estimate?.length) {
     return await sendWhatsAppMessage(dispatchTarget, `⚠️ Could not locate a pending Estimate for ${estimateNum ? '#' + estimateNum : customerNameTarget} in QuickBooks.`);
@@ -4209,14 +4726,15 @@ async function handleInvoiceApproval(config, nlp, dispatchTarget, sendWhatsAppMe
                   `Tap below to execute and dispatch directly to client.`;
 
   const buttons = [{ id: `QBO_CONVERT_${estimate.Id}_${percentage}`, title: `Execute ${percentage}% Draw` }];
-  await sendWhatsAppButtons(config, dispatchTarget, invCard, buttons);
+  await sendWhatsAppButtons(activeCfg, dispatchTarget, invCard, buttons);
 }
 
 async function sendQboTransactionEmail(config, txnType, txnId, targetEmail = null) {
+  const activeCfg = captureFinanceConfig(config) || config;
   const endpoint = targetEmail
     ? `/${txnType}/${txnId}/send?sendTo=${encodeURIComponent(targetEmail)}`
     : `/${txnType}/${txnId}/send`;
-  return await qboApiRequest(config, endpoint, 'POST');
+  return await qboApiRequest(activeCfg, endpoint, 'POST');
 }
 
 // ====================================================================
@@ -4232,9 +4750,104 @@ function pruneExpiredRentClaims() {
   }
 }
 
+async function persistStagedRentClaimToAirtable(config, claim, tenantWorkerId = null, airtableWriteWithAutoDrop = null) {
+  try {
+    const activeCfg = captureFinanceConfig(config) || config;
+    const writer = airtableWriteWithAutoDrop || activeCfg?.airtableWriteWithAutoDrop;
+    if (typeof writer !== 'function' || !claim || !claim.claimId) return null;
+
+    const serializableClaim = {
+      claimId: claim.claimId,
+      voucherNumber: claim.voucherNumber,
+      tenantName: claim.tenantName,
+      tenantPhone: claim.tenantPhone || '',
+      amountCad: claim.amountCad,
+      paymentMethodLabel: claim.paymentMethodLabel,
+      rentalPeriodLabel: claim.rentalPeriodLabel,
+      rawNote: claim.rawNote || '',
+      createdAtMs: claim.createdAtMs || Date.now()
+    };
+
+    const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+    const daPayload = {
+      'Date': todayIso,
+      'Assignment Type': 'Service',
+      'Status': 'Open',
+      'Priority': 'Medium',
+      'Notes': `[RENT_CLAIM_STAGED #${claim.claimId}] ${claim.tenantName} — $${Number(claim.amountCad || 0).toFixed(2)} CAD (${claim.rentalPeriodLabel})\nRENT_JSON:${JSON.stringify(serializableClaim)}`
+    };
+    if (tenantWorkerId) {
+      daPayload['Worker'] = [tenantWorkerId];
+    }
+
+    const daRes = await writer('Daily Assignments', daPayload).catch(() => null);
+    const recId = daRes?.record?.id || daRes?.id || null;
+    if (recId) {
+      claim.dailyAssignmentRecordId = recId;
+    }
+    return recId;
+  } catch (err) {
+    console.warn('[Rent Claim Persist Warning]:', err.message);
+    return null;
+  }
+}
+
+async function hydratePendingRentClaimsFromAirtable(config, preloadedAssignments = null) {
+  try {
+    const activeCfg = captureFinanceConfig(config) || config;
+    if (!activeCfg) return 0;
+
+    const openAssignments = Array.isArray(preloadedAssignments)
+      ? preloadedAssignments
+      : await fetchOpenFinanceAssignmentsFromAirtable(activeCfg);
+
+    if (!Array.isArray(openAssignments) || openAssignments.length === 0) return 0;
+
+    let restored = 0;
+    for (const rec of openAssignments) {
+      if (!rec?.id || !rec?.fields) continue;
+      const statusStr = String(rec.fields['Status'] || '').trim().toLowerCase();
+      if (statusStr === 'complete' || statusStr === 'closed' || statusStr === 'cancelled') continue;
+
+      const notes = String(rec.fields['Notes'] || '');
+      if (!notes.includes('[RENT_CLAIM_STAGED #') || !notes.includes('RENT_JSON:')) continue;
+
+      const jsonIdx = notes.indexOf('RENT_JSON:');
+      const rawJson = notes.slice(jsonIdx + 'RENT_JSON:'.length).trim();
+      if (!rawJson) continue;
+
+      try {
+        const parsedClaim = JSON.parse(rawJson);
+        if (!parsedClaim?.claimId || !parsedClaim?.voucherNumber) continue;
+        if (Date.now() - (parsedClaim.createdAtMs || 0) > RENT_CLAIM_HOLD_TTL_MS) continue;
+
+        if (!pendingRentClaimsById.has(parsedClaim.claimId)) {
+          parsedClaim.dailyAssignmentRecordId = rec.id;
+          pendingRentClaimsById.set(parsedClaim.claimId, parsedClaim);
+          restored++;
+        } else {
+          const existing = pendingRentClaimsById.get(parsedClaim.claimId);
+          if (!existing.dailyAssignmentRecordId) existing.dailyAssignmentRecordId = rec.id;
+        }
+      } catch (parseErr) {
+        console.warn('[Rent Claim JSON Hydrate Warning]:', parseErr.message);
+      }
+    }
+
+    if (restored > 0) {
+      console.log(`[Rent Claim Hydrator] Restored ${restored} staged rent confirmation card(s) from Airtable.`);
+    }
+    return restored;
+  } catch (err) {
+    console.warn('[Rent Claim Hydrator Warning]:', err.message);
+    return 0;
+  }
+}
+
 async function resolveQboRentDepositAccount(config) {
+  const activeCfg = captureFinanceConfig(config) || config;
   const explicitEnvId = String(process.env.QBO_RENT_DEPOSIT_ACCOUNT_ID || '').trim();
-  const accounts = await getCachedAccounts(config);
+  const accounts = await getCachedAccounts(activeCfg);
 
   if (explicitEnvId && Array.isArray(accounts)) {
     const exact = accounts.find(a => String(a.Id) === explicitEnvId);
@@ -4260,7 +4873,8 @@ async function resolveQboRentDepositAccount(config) {
 }
 
 async function resolveQboRentItemRef(config) {
-  const items = await getCachedCatalogItems(config);
+  const activeCfg = captureFinanceConfig(config) || config;
+  const items = await getCachedCatalogItems(activeCfg);
   if (Array.isArray(items) && items.length > 0) {
     const rentItem = items.find(i =>
       /\b(rent|sublease|sub-lease|tenant|lease)\b/i.test(`${i.Name || ''} ${i.Description || ''}`)
@@ -4269,7 +4883,7 @@ async function resolveQboRentItemRef(config) {
       return { value: String(rentItem.Id), name: rentItem.Name };
     }
   }
-  return await getDefaultQboItemRef(config);
+  return await getDefaultQboItemRef(activeCfg);
 }
 
 async function postVerifiedRentReceiptToQboAndDispatchVoucher(
@@ -4280,21 +4894,22 @@ async function postVerifiedRentReceiptToQboAndDispatchVoucher(
   airtableWriteWithAutoDrop = null
 ) {
   try {
+    const activeCfg = captureFinanceConfig(config) || config;
     const customerName = String(claim.tenantName || process.env.QBO_RENT_TENANT_NAME || 'Tenant Rent').trim();
-    const customerRef = await findOrCreateQboCustomer(config, customerName, null, claim.tenantPhone || null, null);
+    const customerRef = await findOrCreateQboCustomer(activeCfg, customerName, null, claim.tenantPhone || null, null);
     if (!customerRef || !customerRef.value) {
       return { ok: false, error: `Could not resolve or create QBO Customer "${customerName}"` };
     }
 
-    const itemRef = await resolveQboRentItemRef(config);
-    const exemptTaxRef = await resolveQboTaxCode(config, false);
-    const depositAccount = await resolveQboRentDepositAccount(config);
+    const itemRef = await resolveQboRentItemRef(activeCfg);
+    const exemptTaxRef = await resolveQboTaxCode(activeCfg, false);
+    const depositAccount = await resolveQboRentDepositAccount(activeCfg);
     const issueDate = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
     const cleanVoucherRef = String(claim.voucherNumber).slice(0, 21);
 
     const escapedRef = cleanVoucherRef.replace(/'/g, "\\'");
     const dupRes = await qboApiRequest(
-      config,
+      activeCfg,
       `select Id, DocNumber, PaymentRefNum, TotalAmt from SalesReceipt where PaymentRefNum = '${escapedRef}' MAXRESULTS 1`
     );
     const existingReceipt = dupRes?.QueryResponse?.SalesReceipt?.[0] || null;
@@ -4332,7 +4947,7 @@ async function postVerifiedRentReceiptToQboAndDispatchVoucher(
         };
       }
 
-      let srRes = await qboApiRequest(config, '/salesreceipt', 'POST', srPayload);
+      let srRes = await qboApiRequest(activeCfg, '/salesreceipt', 'POST', srPayload);
 
       if (!srRes?.SalesReceipt) {
         const simplePayload = {
@@ -4348,7 +4963,7 @@ async function postVerifiedRentReceiptToQboAndDispatchVoucher(
             }
           }]
         };
-        srRes = await qboApiRequest(config, '/salesreceipt', 'POST', simplePayload);
+        srRes = await qboApiRequest(activeCfg, '/salesreceipt', 'POST', simplePayload);
       }
 
       if (!srRes?.SalesReceipt?.Id) {
@@ -4371,10 +4986,10 @@ async function postVerifiedRentReceiptToQboAndDispatchVoucher(
 
     const safeTenantSlug = customerName.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 22) || 'Tenant';
     const pdfFileName = `Rent_Receipt_${safeTenantSlug}_${cleanVoucherRef}.pdf`;
-    const signedVaultUrl = await archivePdfToSupabaseVault(config, pdfBuffer, pdfFileName);
+    const signedVaultUrl = await archivePdfToSupabaseVault(activeCfg, pdfBuffer, pdfFileName);
 
     const qboAttached = await attachFileToQboEntity(
-      config,
+      activeCfg,
       'SalesReceipt',
       qboSalesReceiptId,
       pdfBuffer,
@@ -4396,11 +5011,11 @@ async function postVerifiedRentReceiptToQboAndDispatchVoucher(
 
     let tenantPdfDelivered = false;
     const cleanTenantPhone = normalizeE164Digits(claim.tenantPhone);
-    const cleanApproverPhone = normalizeE164Digits(approverTarget || config?.meta?.targetVerifiedPhone);
+    const cleanApproverPhone = normalizeE164Digits(approverTarget || activeCfg?.meta?.targetVerifiedPhone);
 
     if (cleanTenantPhone) {
       const waTenantRes = await uploadAndSendWhatsAppPdfDocument(
-        config,
+        activeCfg,
         cleanTenantPhone,
         pdfBuffer,
         pdfFileName,
@@ -4422,7 +5037,7 @@ async function postVerifiedRentReceiptToQboAndDispatchVoucher(
         `• *Tenant Voucher Sent:* ${tenantPdfDelivered ? 'Delivered on WhatsApp' : 'Copy attached here to forward'}`;
 
       await uploadAndSendWhatsAppPdfDocument(
-        config,
+        activeCfg,
         cleanApproverPhone,
         pdfBuffer,
         pdfFileName,
@@ -4442,8 +5057,14 @@ async function postVerifiedRentReceiptToQboAndDispatchVoucher(
       totalAmount: claim.amountCad
     });
 
-    const writer = airtableWriteWithAutoDrop || config?.airtableWriteWithAutoDrop;
+    const writer = airtableWriteWithAutoDrop || activeCfg?.airtableWriteWithAutoDrop;
     if (typeof writer === 'function') {
+      if (claim.dailyAssignmentRecordId) {
+        writer('Daily Assignments', {
+          'Status': 'Complete',
+          'Notes': `[RENT_CLAIM_POSTED #${cleanVoucherRef}] $${claim.amountCad.toFixed(2)} CAD (${claim.paymentMethodLabel}) for ${claim.rentalPeriodLabel} — ${customerName} (QBO SalesReceipt #${qboSalesReceiptId})`
+        }, claim.dailyAssignmentRecordId).catch(() => {});
+      }
       writer('Event Log', {
         'Event Type': 'RENT_RECEIPT_POSTED_QBO',
         'Notes': `[#${cleanVoucherRef}] $${claim.amountCad.toFixed(2)} CAD (${claim.paymentMethodLabel}) for ${claim.rentalPeriodLabel} — ${customerName} (QBO SalesReceipt #${qboSalesReceiptId})`
@@ -4477,6 +5098,7 @@ async function handleConversationalRentPayment(
   airtableWriteWithAutoDrop = null
 ) {
   try {
+    const activeCfg = captureFinanceConfig(config) || config;
     pruneExpiredRentClaims();
 
     const rawText = typeof rawInputOrNlp === 'string'
@@ -4492,9 +5114,9 @@ async function handleConversationalRentPayment(
     }
 
     const callerPhone = normalizeE164Digits(callerIdentity?.phone || dispatchTarget);
-    const isPayrollAdmin = await isAuthorizedPayrollApprover(config, callerPhone);
+    const isPayrollAdmin = await isAuthorizedPayrollApprover(activeCfg, callerPhone);
 
-    const liveWorkers = await fetchLiveWorkersPool(config, null);
+    const liveWorkers = await fetchLiveWorkersPool(activeCfg, null);
     const senderWorker = resolveFreshWorkerRecord(
       liveWorkers,
       callerIdentity?.workerRecord || null,
@@ -4590,7 +5212,7 @@ async function handleConversationalRentPayment(
       );
 
       const postRes = await postVerifiedRentReceiptToQboAndDispatchVoucher(
-        config,
+        activeCfg,
         claim,
         sendWhatsAppMessage,
         dispatchTarget,
@@ -4604,6 +5226,12 @@ async function handleConversationalRentPayment(
     }
 
     pendingRentClaimsById.set(claim.claimId, claim);
+    await persistStagedRentClaimToAirtable(
+      activeCfg,
+      claim,
+      targetTenantWorker?.id || null,
+      airtableWriteWithAutoDrop
+    );
 
     await sendWhatsAppMessage(
       dispatchTarget,
@@ -4611,8 +5239,8 @@ async function handleConversationalRentPayment(
       `Got it, *${extractedTenantName}* — your *$${amountCad.toFixed(2)} CAD* (${paymentMethodLabel}) rent note for *${rentalPeriodLabel}* has been sent for confirmation. Your official PDF Rent Voucher will arrive right here in WhatsApp once cleared!`
     );
 
-    const payrollApprovers = await resolvePayrollApproverPhones(config, liveWorkers);
-    const buttonsFn = sendWhatsAppButtons || config?.sendWhatsAppButtons;
+    const payrollApprovers = await resolvePayrollApproverPhones(activeCfg, liveWorkers);
+    const buttonsFn = sendWhatsAppButtons || activeCfg?.sendWhatsAppButtons;
 
     const approvalCard =
       `🏠 *TITAN OS | RENT PAYMENT CONFIRMATION*\n` +
@@ -4627,7 +5255,7 @@ async function handleConversationalRentPayment(
 
     for (const approverPhone of payrollApprovers) {
       if (typeof buttonsFn === 'function') {
-        await buttonsFn(config, approverPhone, approvalCard, [
+        await buttonsFn(activeCfg, approverPhone, approvalCard, [
           { id: `RENT_CONFIRM_${claim.claimId}`, title: 'Confirm & Send PDF' },
           { id: `RENT_SKIP_${claim.claimId}`, title: 'Hold / Not Yet' }
         ]);
@@ -4655,8 +5283,9 @@ async function handleRentDecision(
   airtableWriteWithAutoDrop = null
 ) {
   try {
+    const activeCfg = captureFinanceConfig(config) || config;
     pruneExpiredRentClaims();
-    const authorized = await isAuthorizedPayrollApprover(config, dispatchTarget);
+    const authorized = await isAuthorizedPayrollApprover(activeCfg, dispatchTarget);
     if (!authorized) {
       await sendWhatsAppMessage(
         dispatchTarget,
@@ -4671,15 +5300,28 @@ async function handleRentDecision(
     if (!isConfirm && !isSkip) return null;
 
     const claimId = raw.replace(/^RENT_(?:CONFIRM|SKIP)_/, '').trim();
-    const claim = pendingRentClaimsById.get(claimId);
+    let claim = pendingRentClaimsById.get(claimId);
+
+    if (!claim) {
+      await hydratePendingRentClaimsFromAirtable(activeCfg);
+      claim = pendingRentClaimsById.get(claimId);
+    }
+
     if (!claim) {
       await sendWhatsAppMessage(dispatchTarget, `⚠️ Rent claim *#${claimId}* was already processed or expired.`);
       return null;
     }
 
     pendingRentClaimsById.delete(claimId);
+    const writer = airtableWriteWithAutoDrop || activeCfg?.airtableWriteWithAutoDrop;
 
     if (isSkip) {
+      if (claim.dailyAssignmentRecordId && typeof writer === 'function') {
+        writer('Daily Assignments', {
+          'Status': 'Complete',
+          'Notes': `[RENT_CLAIM_SKIPPED #${claim.claimId}] Held by Payroll for ${claim.tenantName} ($${claim.amountCad.toFixed(2)} — ${claim.rentalPeriodLabel}).`
+        }, claim.dailyAssignmentRecordId).catch(() => {});
+      }
       await sendWhatsAppMessage(
         dispatchTarget,
         `⏸️ Held rent claim for *${claim.tenantName}* ($${claim.amountCad.toFixed(2)} — ${claim.rentalPeriodLabel}). Nothing posted to QuickBooks.`
@@ -4693,7 +5335,7 @@ async function handleRentDecision(
     );
 
     const outcome = await postVerifiedRentReceiptToQboAndDispatchVoucher(
-      config,
+      activeCfg,
       claim,
       sendWhatsAppMessage,
       dispatchTarget,
@@ -4737,6 +5379,10 @@ module.exports = {
   handleReceiptUpload,
   handleReceiptDecision,
   getStagedReimbursableReceiptsForWorker,
+  hydratePendingReceiptsFromAirtable,
+  hydratePendingPayoutBatchesFromAirtable,
+  hydratePendingRentClaimsFromAirtable,
+  hydrateAllDurableFinanceQueues,
   buildWeeklyBookkeepingDigest,
   dispatchBookkeepingWeeklyDigest,
   expandLineItemsWithOracle,
