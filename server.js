@@ -1,21 +1,21 @@
+// === START OF CHUNK 1 OF 12 ===
 const RX_END = String.fromCharCode(36);
 /**
  * // ====================================================================
  * // BOUNCE PADEL COURTS — "SERVE. LOVE."
- * // TITAN OS V6.4.3 | Headless WhatsApp ERP, 24h Window & Oracle Engine
+ * // TITAN OS V6.4.5 | Headless WhatsApp ERP, 24h Window & Oracle Engine
  * // ====================================================================
  * Module: server.js (CHUNK 1 OF 12)
  * Purpose: Single-Threaded Atomic Boot (WEB_CONCURRENCY=1), Loud Module Boot Diagnostics,
- *          Express Singleton Initialization, Outgoing QBO Invoice Sanitizer & Sequential
- *          Numeric DocNumber Resolver (Zero Stale Rent/MORR Bleed), Native Meta Webhooks
- *          (v21.0 / v25.0 MAID) with Async Delivery Telemetry, /deliveries Ring Buffer &
- *          Error 131047 Auto-Replay Hook, Dynamic Live-Approved Cold Joy Cannon Engine
- *          (Exact WABA Locale Match + Header/Body Fallback + Fresh Keyframe Extraction from
- *          LAST Video in Batch), Auto-Activating Cold Ops Template Engine, Interactive
- *          WhatsApp List Drawer for 4–10 Nearby Courts, Conditional 3-Mode Lighting Engine
- *          ('No' | 'Yes' | 'Perimeter Lighting' + Gate 6 BOM Trigger), Durable 18h Site-Binding
- *          Expiry + Supabase /checkout, Multi-Court Voice & Text Site Creation, Deterministic
- *          CRM Pipeline/Deposit/Brand Rollup + QBO Executive Query Hook, Thread-Aware Gmail
+ *          Express Singleton Initialization, Global Outgoing QBO Invoice Sanitizer &
+ *          Sequential Numeric DocNumber Resolver (Zero Stale Rent/MORR Bleed), Native Meta
+ *          Webhooks (v21.0 / v25.0 MAID) with WABA subscribed_apps Auto-Healer, Multi-WABA
+ *          Portfolio Audit, Direct Meta /media ID Cold Joy Cannon & titan_ops_alert Cascade,
+ *          /deliveries Ring Buffer & Error 131047 Auto-Replay Hook, Interactive WhatsApp List
+ *          Drawer for 4–10 Nearby Courts, Conditional 3-Mode Lighting Engine ('No' | 'Yes' |
+ *          'Perimeter Lighting' + Gate 6 BOM Trigger), Durable 18h Site-Binding Expiry +
+ *          Supabase /checkout, Multi-Court Voice & Text Site Creation, Deterministic CRM
+ *          Pipeline/Deposit/Brand Rollup + QBO Executive Query Hook, Thread-Aware Gmail
  *          Copilot (with Automated SaaS/Render Noise Guard), Defect-Filtered Team Dispatch,
  *          Phase 1 JFab Supplier Pipeline, On-Demand /installkit Checklist + Voice/Video
  *          Sign-Off ([MISSING_KIT_ITEM] Shortage Signal), 12,000-Record Airtable-to-Supabase
@@ -208,7 +208,9 @@ const CONFIG = {
     defaultHeroImageUrl: cleanEnv(process.env.JOY_CANNON_DEFAULT_IMAGE_URL),
     targetVerifiedPhone: '14379287172',
     botPhoneNumber: '12892217329',
-    graphApiUrl: ('https://graph.facebook.com/' + NORMALIZED_GRAPH_VER)
+    graphVersion: NORMALIZED_GRAPH_VER,
+    graphApiUrl: ('https://graph.facebook.com/' + NORMALIZED_GRAPH_VER),
+    graphV25ApiUrl: 'https://graph.facebook.com/v25.0'
   },
   supabase: {
     url: cleanEnv(process.env.SUPABASE_URL),
@@ -489,6 +491,8 @@ CONFIG.getGateName = getGateName;
 CONFIG.computeSiteGateProgress = computeSiteGateProgress;
 CONFIG.sanitizeOutgoingInvoicePayload = sanitizeOutgoingInvoicePayload;
 CONFIG.getNextSequentialQboInvoiceNumber = getNextSequentialQboInvoiceNumber;
+// === END OF CHUNK 1 OF 12 ===
+// === START OF CHUNK 2 OF 12 ===
 // ====================================================================
 // 2. STATE MACHINES, DELIVERY RING BUFFER, CIRCUIT BREAKER & AIRTABLE PACER
 // ====================================================================
@@ -1236,6 +1240,8 @@ CONFIG.getCachedWorkers = getCachedWorkers;
 CONFIG.airtableWriteWithAutoDrop = airtableWriteWithAutoDrop;
 CONFIG.storePassiveDarkMatterNote = storePassiveDarkMatterNote;
 CONFIG.sendWhatsAppButtons = (cfg, target, body, btns) => whatsapp.sendWhatsAppButtons(cfg || CONFIG, target, body, btns);
+// === END OF CHUNK 2 OF 12 ===
+// === START OF CHUNK 3 OF 12 ===
 // ====================================================================
 // 2B. MULTILINGUAL FORENSIC PAYLOAD BUILDER, FRESH VIDEO FRAME & BOM HOOK
 // ====================================================================
@@ -2116,6 +2122,8 @@ if (whatsapp && typeof whatsapp.sendWhatsAppMessage === 'function' && !whatsapp.
   };
   whatsapp.__milestoneNamingWrapped = true;
 }
+// === END OF CHUNK 3 OF 12 ===
+// === START OF CHUNK 4 OF 12 ===
 /**
  * Native Meta WhatsApp Interactive List Drawer (4–10 nearby courts within 800m).
  * Keeps multi-court venues (Fairgrounds 6 courts, Court X 10 courts) 100% tappable
@@ -3026,6 +3034,8 @@ async function handleContactCardSubscriberFlow({
     return { handled: true, ok: false };
   }
 }
+// === END OF CHUNK 4 OF 12 ===
+// === START OF CHUNK 5 OF 12 ===
 // ====================================================================
 // 2D. LEDGER SELF-HEALER, V1 FIELD REPORTS & iNOC MANAGER BRIEF
 // ====================================================================
@@ -4173,6 +4183,8 @@ async function executeLedgerQuery(config, queryText, dispatchTarget) {
     await whatsapp.sendWhatsAppMessage(config, dispatchTarget, ('⚠️ Failed to execute ledger query: ' + (err.message)));
   }
 }
+// === END OF CHUNK 5 OF 12 ===
+// === START OF CHUNK 6 OF 12 ===
 // ====================================================================
 // 3-BONUS. MORNING BONUS, OPEN-METEO WEATHER TRIPWIRES & VIRTUAL READINESS
 // ====================================================================
@@ -4736,6 +4748,8 @@ async function handleBroadcastAssignmentAction(buttonId, worker, callerIdentity,
     await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('⚠️ Failed to update ticket status: ' + err.message));
   }
 }
+// === END OF CHUNK 6 OF 12 ===
+// === START OF CHUNK 7 OF 12 ===
 // ====================================================================
 // 3B. THREAD-AWARE GMAIL COPILOT & OAUTH2 DISPATCH (WITH SAAS/DEPLOY NOISE GUARD)
 // ====================================================================
@@ -5701,6 +5715,8 @@ async function handleExternalSubscriberReply(message, speakerPhone, dispatchTarg
     console.error('[External Subscriber Handler Error]:', err.message);
   }
 }
+// === END OF CHUNK 7 OF 12 ===
+  // === START OF CHUNK 8 OF 12 ===
 // ====================================================================
 // 3D. SCHEDULED ROLE-PILL DIGESTS, 8 AM MAINT RADAR & HEALTH PULSE
 // ====================================================================
@@ -5835,12 +5851,12 @@ async function buildMonthlyRagHealthPulse(config) {
     const gmailOk = Boolean(config.gmail.clientId && config.gmail.clientSecret && config.gmail.refreshToken);
 
     return (
-      '🩺 *TITAN OS V6.4.3 | SYSTEM & RAG HEALTH PULSE*\n' +
+      '🩺 *TITAN OS V6.4.5 | SYSTEM & RAG HEALTH PULSE*\n' +
       '──────────────────────────────\n' +
       ('• *Airtable Ledger:* 🟢 ' + (sites.length) + ' Sites | ' + (workers.length) + ' Workers | ' + (contacts.length) + ' Contacts\n') +
       ('• *Open Queue:* ' + (openAssignments.length) + ' Active Tickets | Schema Drift Events: ' + (schemaDriftEventCount) + '\n') +
       ('• *Oracle Blueprints (Gemini File API):* ' + (oracleCount > 0 ? ('🟢 ' + oracleCount + ' PDFs Active') : '🟡 0 PDFs Cached') + '\n') +
-      ('• *Meta WABA Alignment:* ' + (wabaOk ? ('🟢 Matched (`' + alignment.configuredWabaId + '`)') : ('🔴 Mismatch (`' + alignment.configuredWabaId + '`)')) + '\n') +
+      ('• *Meta WABA Alignment:* ' + (wabaOk ? ('🟢 Matched (`' + (alignment.owningWabaId || alignment.configuredWabaId) + '`)') : ('🔴 Mismatch (`' + alignment.configuredWabaId + '`)')) + '\n') +
       ('• *QuickBooks Vault:* ' + (qboOk ? '🟢 Token Hydrated' : '🟡 Pending Refresh') + '\n') +
       ('• *Gmail OAuth2 Copilot:* ' + (gmailOk ? '🟢 Credentials Loaded' : '🟡 Missing OAuth Key(s)') + '\n') +
       '──────────────────────────────'
@@ -6497,6 +6513,8 @@ CONFIG.handleInstallKitCommand = handleInstallKitCommand;
 CONFIG.handleInstallKitVoiceOrVideoSignoff = handleInstallKitVoiceOrVideoSignoff;
 CONFIG.handleAdditiveInstallKitBomCheck = handleAdditiveInstallKitBomCheck;
 CONFIG.recordMissingKitItemSignal = recordMissingKitItemSignal;
+// === END OF CHUNK 8 OF 12 ===
+// === START OF CHUNK 9 OF 12 ===
 // ====================================================================
 // 4A-PRE. PEER-LOCKED TEAM DISPATCH, JFAB PIPELINE & PRE-WEBHOOK HELPERS
 // ====================================================================
@@ -8046,6 +8064,2200 @@ async function handleConversationalSiteCreation({
     );
   }
 }
+// === END OF CHUNK 9 OF 12 ===
+// === START OF CHUNK 10 OF 12 ===
+// ====================================================================
+// 4C-1. WEBHOOK SUB-CONTROLLERS: INTERACTIVE, LOCATION PIN & MEDIA BURST
+// ====================================================================
+
+async function handleWebhookInteractiveAction(ctx) {
+  const {
+    interactiveButtonId,
+    message,
+    worker,
+    callerIdentity,
+    speakerPhone,
+    dispatchTarget,
+    allSites,
+    allWorkers,
+    allContacts,
+    hasPayrollAccess,
+    hasFinanceAccess
+  } = ctx;
+
+  if (!interactiveButtonId) return false;
+
+  if (interactiveButtonId.startsWith('CLAIM_ASSIGN_') || interactiveButtonId.startsWith('DONE_ASSIGN_')) {
+    await handleBroadcastAssignmentAction(
+      interactiveButtonId,
+      worker,
+      callerIdentity,
+      speakerPhone,
+      dispatchTarget,
+      allSites,
+      allWorkers
+    );
+    return true;
+  }
+
+  if (interactiveButtonId.startsWith('RCPT_ACCEPT_') || interactiveButtonId.startsWith('RCPT_COMPANY_')) {
+    if (!hasPayrollAccess) {
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Access Denied. Receipt reimbursement triage requires the *Payroll* role pill.');
+      return true;
+    }
+    if (finance && typeof finance.handleReceiptDecision === 'function') {
+      await finance.handleReceiptDecision(
+        CONFIG,
+        interactiveButtonId,
+        dispatchTarget,
+        (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m),
+        airtableWriteWithAutoDrop
+      );
+    }
+    return true;
+  }
+
+  if (interactiveButtonId.startsWith('QBO_POST_BILLS_') || interactiveButtonId.startsWith('QBO_SKIP_BILLS_')) {
+    if (!hasPayrollAccess) {
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Access Denied. Approving crew payouts and Supplier Bills requires the *Payroll* role pill.');
+      return true;
+    }
+    if (finance && typeof finance.executeApprovedQboPayoutBatch === 'function') {
+      await finance.executeApprovedQboPayoutBatch(
+        CONFIG,
+        interactiveButtonId,
+        dispatchTarget,
+        (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m),
+        airtableWriteWithAutoDrop
+      );
+    }
+    return true;
+  }
+
+  if (interactiveButtonId.startsWith('RENT_CONFIRM_') || interactiveButtonId.startsWith('RENT_SKIP_')) {
+    if (!hasPayrollAccess) {
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Access Denied. Confirming rent receipts requires the *Payroll* role pill.');
+      return true;
+    }
+    if (finance && typeof finance.handleRentDecision === 'function') {
+      await finance.handleRentDecision(
+        CONFIG,
+        interactiveButtonId,
+        dispatchTarget,
+        (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m),
+        airtableWriteWithAutoDrop
+      );
+    }
+    return true;
+  }
+
+  if (interactiveButtonId.startsWith('REPLY_CLIENT_')) {
+    const targetClientPhone = interactiveButtonId.replace('REPLY_CLIENT_', '').trim();
+    const existing = clientReplySessions.get(speakerPhone) || {};
+    const clientLabel = existing.targetPhone === targetClientPhone ? existing.clientName : ('+' + (targetClientPhone));
+    const siteLabel = existing.targetPhone === targetClientPhone ? existing.siteName : 'Bounce Padel';
+
+    clientReplySessions.set(speakerPhone, {
+      active: true,
+      targetPhone: targetClientPhone,
+      clientName: clientLabel,
+      siteName: siteLabel,
+      timestamp: Date.now()
+    });
+
+    await whatsapp.sendWhatsAppMessage(
+      CONFIG,
+      dispatchTarget,
+      ('🎙️ *Client Reply Mode Active*\nSend a voice note or text now to reply directly to *' + (clientLabel) + '* (' + (siteLabel) + ') on WhatsApp.\n_Reply "cancel" to exit._')
+    );
+    return true;
+  }
+
+  if (
+    interactiveButtonId === 'DRAFT_REPLY' ||
+    interactiveButtonId.startsWith('DRAFT_REPLY_') ||
+    interactiveButtonId.startsWith('DRAFT_SONLY_') ||
+    interactiveButtonId.startsWith('DRAFT_RALL_')
+  ) {
+    const isReplyAll = interactiveButtonId.startsWith('DRAFT_RALL_');
+    const replyTargetEmail = interactiveButtonId
+      .replace(/^(?:DRAFT_REPLY_|DRAFT_SONLY_|DRAFT_RALL_|DRAFT_REPLY)/, '')
+      .trim()
+      .toLowerCase() || null;
+
+    const storedThread = (replyTargetEmail && recentEmailThreadsBySender.get(replyTargetEmail)) || null;
+    const existingSession = storedThread ? { ...storedThread } : (draftingSessions.get(speakerPhone) || {});
+    const threadCcList = Array.isArray(existingSession.ccList) ? [...existingSession.ccList] : [];
+    const activeCcList = isReplyAll ? [...threadCcList] : [];
+
+    draftingSessions.set(speakerPhone, {
+      ...existingSession,
+      active: true,
+      targetEmail: replyTargetEmail || existingSession.targetEmail || null,
+      ccList: threadCcList,
+      activeCcList,
+      lockedUntil: null
+    });
+
+    const toLabel = replyTargetEmail || existingSession.targetEmail || 'recipient';
+    const suggestedHint = existingSession.suggestedDraft
+      ? '\n💡 _Tip: Reply "Send suggested" to send the pre-written draft immediately, or dictate your own._'
+      : '';
+    const modeBanner = isReplyAll && activeCcList.length > 0
+      ? ('🎙️ *Drafting Mode Active (Reply All)*\n*To:* ' + (toLabel) + '\n*CC:* ' + (activeCcList.join(', ')) + '\n\nSend a voice note or text now to draft your reply.' + (suggestedHint))
+      : ('🎙️ *Drafting Mode Active' + (threadCcList.length > 0 ? ' (Sender Only)' : '') + '*\n*To:* ' + (toLabel) + (threadCcList.length > 0 ? ('\n_(Original CC excluded — say "Reply all" if you want them copied)_') : '') + '\n\nSend a voice note or text now to draft your reply.' + (suggestedHint));
+
+    await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, modeBanner);
+    return true;
+  }
+
+  if (interactiveButtonId === 'SEND_DRAFTED_EMAIL' || interactiveButtonId === 'SEND_DRAFTED_RALL' || interactiveButtonId.startsWith('SEND_SUGGESTED_')) {
+    const quickTargetEmail = interactiveButtonId.startsWith('SEND_SUGGESTED_')
+      ? interactiveButtonId.replace('SEND_SUGGESTED_', '').trim().toLowerCase()
+      : null;
+    const session = (quickTargetEmail && recentEmailThreadsBySender.get(quickTargetEmail))
+      ? { ...recentEmailThreadsBySender.get(quickTargetEmail) }
+      : draftingSessions.get(speakerPhone);
+
+    if (!session || !(session.draftedBody || session.suggestedDraft)) {
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ Drafting session expired or target email missing.');
+      return true;
+    }
+    if (interactiveButtonId === 'SEND_DRAFTED_RALL' && Array.isArray(session.ccList) && session.ccList.length > 0) {
+      session.activeCcList = [...session.ccList];
+    }
+    await dispatchSessionEmail(CONFIG, session, quickTargetEmail, speakerPhone, dispatchTarget, allContacts);
+    return true;
+  }
+
+  if (interactiveButtonId.startsWith('CLAIM_LOG_') || interactiveButtonId.startsWith('DONE_LOG_')) {
+    const ticketId = interactiveButtonId.split('_').pop();
+    const btnTitle = message.interactive?.button_reply?.title || message.interactive?.list_reply?.title || 'Updated Status';
+    const isDone = interactiveButtonId.startsWith('DONE_LOG_');
+    const statusUpdate = isDone ? 'Complete' : 'In Progress';
+    const nowIso = new Date().toISOString();
+
+    try {
+      const swarmEntry = activeLogisticsSwarms.get(ticketId) || null;
+
+      if (!isDone && swarmEntry?.claimedByPhone && swarmEntry.claimedByPhone !== speakerPhone) {
+        await whatsapp.sendWhatsAppMessage(
+          CONFIG,
+          dispatchTarget,
+          ('🔒 *Already Claimed*\n*' + (swarmEntry.claimedByName) + '* already claimed this dispatch for *' + (swarmEntry.targetSiteName) + '* ("' + (swarmEntry.requestedItem) + '"). Stand down — no duplicate run needed.')
+        );
+        return true;
+      }
+
+      let existingNotes = '';
+      let existingStartTime = null;
+      let directionsStr = '';
+      let targetSiteName = swarmEntry?.targetSiteName || 'the site';
+      let requesterPhone = swarmEntry?.requesterPhone || null;
+      let requestedItemSummary = swarmEntry?.requestedItem || 'logistics request';
+
+      const openAssignments = await fetchAllAirtableRecords(airtableSchemaCache.assignmentsTable, ('RECORD_ID()=\'' + (ticketId) + '\''));
+
+      if (openAssignments.length > 0) {
+        const recFields = openAssignments[0].fields || {};
+        existingNotes = String(recFields['Notes'] || '');
+        existingStartTime = recFields['Start Time'] || null;
+
+        const reqMatch = existingNotes.match(/\[(?:MISSING_KIT_ITEM\]\s*\[)?(?:FAB DEFECT \/ )?FIELD REQUEST\]\s*[^(]+\((\d{10,15})\)\s*at\s*([^:]+):\s*([^\n]+)/i);
+        if (reqMatch) {
+          requesterPhone = reqMatch[1];
+          targetSiteName = reqMatch[2].trim();
+          requestedItemSummary = reqMatch[3].trim();
+        }
+
+        const siteArr = recFields['Sites'] || recFields['Site'];
+        if (Array.isArray(siteArr) && siteArr.length > 0) {
+          const boundSite = allSites.find(s => s.id === siteArr[0]);
+          if (boundSite) {
+            targetSiteName = getSiteDisplayName(boundSite);
+            const coords = await whatsapp.resolveCoordinates(CONFIG, memoryCache, boundSite, airtableWriteWithAutoDrop);
+            if (coords) {
+              directionsStr = ('\n\n🚗 *Tap to Navigate:*\nhttps://www.google.com/maps/dir/?api=1&destination=' + (coords.lat) + ',' + (coords.lon) + '&dir_action=navigate');
+            }
+          }
+        }
+
+        if (!directionsStr) {
+          const gpsMatch = existingNotes.match(/GPS:\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/i);
+          if (gpsMatch) {
+            directionsStr = ('\n\n🚗 *Tap to Navigate:*\nhttps://www.google.com/maps/dir/?api=1&destination=' + (gpsMatch[1]) + ',' + (gpsMatch[2]) + '&dir_action=navigate');
+          }
+        }
+      }
+
+      const stampLine = ('[' + (nowIso) + '] ' + (callerIdentity.name) + ' clicked: ' + (btnTitle));
+      const updatedNotes = existingNotes ? ('' + (existingNotes) + '\n' + (stampLine)) : stampLine;
+
+      const patchFields = {
+        'Status': statusUpdate,
+        'Notes': updatedNotes
+      };
+      if (worker && worker.id) {
+        patchFields['Worker'] = [worker.id];
+      }
+      if (!isDone) {
+        if (!existingStartTime) patchFields['Start Time'] = nowIso;
+      } else {
+        if (!existingStartTime) patchFields['Start Time'] = nowIso;
+        patchFields['End Time'] = nowIso;
+      }
+
+      await airtableWriteWithAutoDrop('Daily Assignments', patchFields, ticketId);
+
+      if (swarmEntry) {
+        if (!isDone) {
+          swarmEntry.claimedByName = callerIdentity.name;
+          swarmEntry.claimedByPhone = speakerPhone;
+        } else {
+          swarmEntry.completedByName = callerIdentity.name;
+          activeLogisticsSwarms.delete(ticketId);
+        }
+      }
+
+      const updateMsg = isDone
+        ? ('✅ *Dispatch Completed*\nTicket for *' + (targetSiteName) + '* sealed as Complete by ' + (callerIdentity.name) + '. Great job.')
+        : ('✅ *Dispatch Claimed*\n' + (callerIdentity.name) + ' is now assigned to the ticket for *' + (targetSiteName) + '*. Drive safe.' + (directionsStr));
+
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, updateMsg);
+
+      if (requesterPhone && requesterPhone !== dispatchTarget && requesterPhone !== speakerPhone) {
+        const requesterNotice = isDone
+          ? ('✅ *Dispatch Completed:*\n' + (callerIdentity.name) + ' has marked your request (*' + (requestedItemSummary) + '*) for *' + (targetSiteName) + '* as Complete.')
+          : ('🚚 *Dispatch Update:*\n' + (callerIdentity.name) + ' has claimed your request (*' + (requestedItemSummary) + '*) for *' + (targetSiteName) + '* and is en route.');
+        await whatsapp.sendWhatsAppMessage(CONFIG, requesterPhone, requesterNotice).catch(() => {});
+      }
+
+      if (swarmEntry && Array.isArray(swarmEntry.targetPhones)) {
+        const peerNotice = isDone
+          ? ('✅ *Dispatch Completed by ' + (callerIdentity.name) + '*\n📍 *Site:* ' + (targetSiteName) + '\n📦 *Items:* "' + (requestedItemSummary) + '"')
+          : ('🔒 *Dispatch Claimed by ' + (callerIdentity.name) + '*\n📍 *Site:* ' + (targetSiteName) + '\n📦 *Items:* "' + (requestedItemSummary) + '"\n_Stand down — ' + (callerIdentity.name) + ' has this run covered._');
+
+        for (const peerPhone of swarmEntry.targetPhones) {
+          if (peerPhone === speakerPhone || peerPhone === dispatchTarget || peerPhone === requesterPhone) continue;
+          await whatsapp.sendWhatsAppMessage(CONFIG, peerPhone, peerNotice).catch(() => {});
+        }
+      }
+    } catch (e) {
+      console.warn('[Team Logistics Claim Error]', e.message);
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ Failed to update dispatch ticket status on the ledger.');
+    }
+    return true;
+  }
+
+  if (interactiveButtonId.startsWith('CLAIM_DISPATCH_')) {
+    const parts = interactiveButtonId.split('_');
+    const assignmentId = parts[2];
+    const requesterPhone = parts[3];
+
+    try {
+      await airtableWriteWithAutoDrop('Daily Assignments', {
+        'Worker': worker ? [worker.id] : [],
+        'Status': 'In Progress'
+      }, assignmentId);
+
+      let directionsStr = '';
+      let targetSiteName = 'the site';
+      const openAssignments = await fetchAllAirtableRecords(airtableSchemaCache.assignmentsTable, ('RECORD_ID()=\'' + (assignmentId) + '\''));
+
+      if (openAssignments.length > 0) {
+        const siteArr = openAssignments[0].fields['Sites'] || openAssignments[0].fields['Site'];
+        if (siteArr && siteArr.length > 0) {
+          const boundSite = allSites.find(s => s.id === siteArr[0]);
+          if (boundSite) {
+            targetSiteName = getSiteDisplayName(boundSite);
+            const coords = await whatsapp.resolveCoordinates(CONFIG, memoryCache, boundSite, airtableWriteWithAutoDrop);
+            if (coords) {
+              directionsStr = ('\n\n🚗 *Tap to Navigate:*\nhttps://www.google.com/maps/dir/?api=1&destination=' + (coords.lat) + ',' + (coords.lon) + '&dir_action=navigate');
+            }
+          }
+        }
+      }
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('✅ *Dispatch Claimed*\n' + (callerIdentity.name) + ' is now the owner of this ticket for ' + (targetSiteName) + '. Drive safe.' + (directionsStr)));
+
+      if (requesterPhone && requesterPhone !== dispatchTarget) {
+        await whatsapp.sendWhatsAppMessage(CONFIG, requesterPhone, ('🚚 *Dispatch Update:*\n' + (callerIdentity.name) + ' has accepted your request and is en route to ' + (targetSiteName) + '.'));
+      }
+    } catch (e) {
+      console.warn('[Logistics Claim Error]', e);
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ Failed to claim dispatch on the ledger.');
+    }
+    return true;
+  }
+
+  if (interactiveButtonId.startsWith('BIND_SITE_')) {
+    pendingCourtSelections.delete(speakerPhone);
+    const selectedSiteId = interactiveButtonId.replace('BIND_SITE_', '');
+    const selectedSite = allSites.find(s => s.id === selectedSiteId);
+    if (selectedSite) {
+      await completeSiteBindingFlow(selectedSite, worker, callerIdentity, dispatchTarget, speakerPhone);
+    }
+    return true;
+  }
+
+  if (interactiveButtonId.startsWith('QBO_EMAIL_EST_')) {
+    if (!hasFinanceAccess) {
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
+      return true;
+    }
+    const estId = interactiveButtonId.replace('QBO_EMAIL_EST_', '');
+    await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⏳ Dispatching Estimate PDF via QuickBooks...');
+    try {
+      const emailRes = await finance.sendQboTransactionEmail(CONFIG, 'estimate', estId);
+      if (emailRes) {
+        await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '✅ *Estimate Dispatched:*\nOfficial QuickBooks PDF delivered to client.');
+      } else {
+        await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ QuickBooks could not send email. Verify client email address.');
+      }
+    } catch (emailErr) {
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ Failed to send estimate email.');
+    }
+    return true;
+  }
+
+  if (interactiveButtonId.startsWith('QBO_EMAIL_INV_')) {
+    if (!hasFinanceAccess) {
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
+      return true;
+    }
+    const invId = interactiveButtonId.replace('QBO_EMAIL_INV_', '');
+    await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⏳ Dispatching Invoice PDF via QuickBooks...');
+    try {
+      const emailRes = await finance.sendQboTransactionEmail(CONFIG, 'invoice', invId);
+      if (emailRes) {
+        await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '✅ *Invoice Dispatched:*\nOfficial QuickBooks Invoice delivered to client.');
+      } else {
+        await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ QuickBooks could not send invoice email.');
+      }
+    } catch (emailErr) {
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ Failed to send invoice email.');
+    }
+    return true;
+  }
+
+  if (interactiveButtonId.startsWith('QBO_CONVERT_')) {
+    if (!hasFinanceAccess) {
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
+      return true;
+    }
+    const parts = interactiveButtonId.split('_');
+    const estimateId = parts[2];
+    const percentage = parseFloat(parts[3]) || 100;
+    await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('⏳ Converting estimate into active ' + (percentage) + '% invoice...'));
+
+    try {
+      const estData = await finance.qboApiRequest(CONFIG, ('/estimate/' + (estimateId)));
+      const estimate = estData?.Estimate;
+      if (!estimate) {
+        await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('⚠️ Could not locate estimate #' + (estimateId) + '.'));
+        return true;
+      }
+
+      const defaultItemRef = finance.getDefaultQboItemRef
+        ? await finance.getDefaultQboItemRef(CONFIG)
+        : { value: '1', name: 'Services' };
+      const defaultTaxRef = finance.resolveQboTaxCode
+        ? await finance.resolveQboTaxCode(CONFIG, true)
+        : { value: 'TAX' };
+
+      const invLines = [];
+      const estLines = (estimate.Line || []).filter(l => l.DetailType === 'SalesItemLineDetail');
+
+      if (estLines.length > 0) {
+        for (const line of estLines) {
+          const origAmt = parseFloat(line.Amount) || 0;
+          const drawAmt = parseFloat((origAmt * (percentage / 100)).toFixed(2));
+          invLines.push({
+            Amount: drawAmt,
+            DetailType: 'SalesItemLineDetail',
+            Description: ('Progress Draw (' + (percentage) + '%) - ' + (line.Description || 'Bounce Padel Court Construction')),
+            SalesItemLineDetail: {
+              Qty: line.SalesItemLineDetail?.Qty || 1,
+              UnitPrice: drawAmt,
+              ItemRef: line.SalesItemLineDetail?.ItemRef || { value: String(defaultItemRef.value) },
+              TaxCodeRef: line.SalesItemLineDetail?.TaxCodeRef || { value: String(defaultTaxRef.value) }
+            }
+          });
+        }
+      } else {
+        const totalAmt = parseFloat(estimate.TotalAmt) || 0;
+        const drawAmt = parseFloat((totalAmt * (percentage / 100)).toFixed(2));
+        invLines.push({
+          Amount: drawAmt,
+          DetailType: 'SalesItemLineDetail',
+          Description: ('Progress Draw (' + (percentage) + '%) against Estimate #' + (estimate.DocNumber || estimate.Id)),
+          SalesItemLineDetail: {
+            Qty: 1,
+            UnitPrice: drawAmt,
+            ItemRef: { value: String(defaultItemRef.value) },
+            TaxCodeRef: { value: String(defaultTaxRef.value) }
+          }
+        });
+      }
+
+      const nextSeqDocNum = await getNextSequentialQboInvoiceNumber(CONFIG);
+      const invPayload = {
+        ...(nextSeqDocNum ? { DocNumber: nextSeqDocNum } : {}),
+        CustomerRef: { value: String(estimate.CustomerRef.value), name: estimate.CustomerRef.name },
+        GlobalTaxCalculation: 'TaxExcluded',
+        Line: invLines,
+        LinkedTxn: [{ TxnId: estimate.Id, TxnType: 'Estimate' }]
+      };
+      if (estimate.BillEmail) invPayload.BillEmail = estimate.BillEmail;
+      if (estimate.BillAddr) invPayload.BillAddr = estimate.BillAddr;
+
+      const cleanInvPayload = sanitizeOutgoingInvoicePayload(invPayload, {
+        isRentInvoice: false,
+        allowExplicitDocNumber: Boolean(nextSeqDocNum)
+      });
+
+      let invRes = null;
+      try {
+        invRes = await finance.qboApiRequest(CONFIG, '/invoice', 'POST', cleanInvPayload);
+      } catch (docNumCollisionErr) {
+        if (cleanInvPayload.DocNumber) {
+          console.warn('[QBO Sequential DocNumber Retry] Retrying progress draw without explicit DocNumber:', docNumCollisionErr.message);
+          const fallbackPayload = { ...cleanInvPayload };
+          delete fallbackPayload.DocNumber;
+          invRes = await finance.qboApiRequest(CONFIG, '/invoice', 'POST', fallbackPayload);
+        } else {
+          throw docNumCollisionErr;
+        }
+      }
+
+      if ((!invRes || !invRes.Invoice?.Id) && cleanInvPayload.DocNumber) {
+        const fallbackPayload = { ...cleanInvPayload };
+        delete fallbackPayload.DocNumber;
+        invRes = await finance.qboApiRequest(CONFIG, '/invoice', 'POST', fallbackPayload);
+      }
+
+      const inv = invRes?.Invoice;
+      if (!inv || !inv.Id) {
+        await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ QuickBooks rejected the progress draw invoice payload.');
+        return true;
+      }
+      if (metrics && metrics.incrementMetric) metrics.incrementMetric('invoices_generated');
+
+      const invoiceNum = inv.DocNumber || inv.Id || 'Issued';
+      const invTotal = inv.TotalAmt ? parseFloat(inv.TotalAmt).toFixed(2) : '0.00';
+
+      const successCard = '🧾 *TITAN OS | PROGRESS DRAW INVOICE ISSUED*\n' +
+                          '──────────────────────────────\n' +
+                          ('*Invoice:* #' + (invoiceNum) + '\n') +
+                          ('*Client:* ' + (estimate.CustomerRef.name) + '\n') +
+                          ('*Estimate Ref:* #' + (estimate.DocNumber || estimate.Id) + '\n') +
+                          ('*Draw Split:* ' + (percentage) + '%\n') +
+                          ('*Total (Inc. Tax):* \x24' + (invTotal) + ' CAD\n') +
+                          '──────────────────────────────\n' +
+                          '✅ Invoice sealed in QuickBooks Online.';
+
+      const buttons = [{ id: ('QBO_EMAIL_INV_' + (inv.Id)), title: 'Email Invoice' }];
+      await whatsapp.sendWhatsAppButtons(CONFIG, dispatchTarget, successCard, buttons);
+    } catch (convErr) {
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, 'Headquarters is finalizing the ledger sync for this invoice.');
+    }
+    return true;
+  }
+
+  if (interactiveButtonId.startsWith('QBO_APPROVE_CO_')) {
+    if (!hasFinanceAccess) {
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
+      return true;
+    }
+    const coEstimateId = interactiveButtonId.replace('QBO_APPROVE_CO_', '');
+    try {
+      await finance.qboApiRequest(CONFIG, '/estimate?operation=update', 'POST', {
+        Id: coEstimateId,
+        SyncToken: '0',
+        TxnStatus: 'Accepted'
+      });
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('✅ *TITAN OS | CHANGE-ORDER SEALED*\nScope approved on QBO Estimate #' + (coEstimateId) + '. Authorized to proceed.'));
+    } catch (coApproveErr) {
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, 'Headquarters is finalizing the change-order ledger sync.');
+    }
+    return true;
+  }
+
+  return false;
+}
+
+async function handleWebhookLocationPin(ctx) {
+  const {
+    message,
+    messageId,
+    speakerPhone,
+    dispatchTarget,
+    worker,
+    callerIdentity
+  } = ctx;
+
+  console.log('[Location Triage] Received pin from ' + (speakerPhone) + ' in thread ' + (dispatchTarget) + '. Triggering reaction...');
+
+  try {
+    await whatsapp.sendWhatsAppReaction(CONFIG, dispatchTarget, messageId, '📍');
+  } catch (e) {
+    console.error('[Meta API] Reaction Error:', e.message);
+  }
+  const userLat = message.location?.latitude;
+  const userLon = message.location?.longitude;
+
+  if (!userLat || !userLon) return;
+
+  whatsapp.lastDroppedCoordinates.set(speakerPhone, { lat: userLat, lon: userLon, timestamp: Date.now() });
+
+  let currentSites = [];
+  try {
+    currentSites = await getCachedSites(true);
+  } catch (cacheError) {
+    console.error('[Cache Error] Failed to retrieve sites:', cacheError.message);
+  }
+
+  const nearby = [];
+
+  for (const s of currentSites) {
+    if (isExecutiveOrOperationalSite(s) || !String(s.fields?.['Site Name'] || '').trim()) continue;
+    try {
+      const coords = await whatsapp.resolveCoordinates(CONFIG, memoryCache, s, airtableWriteWithAutoDrop);
+      if (coords) {
+        const dist = whatsapp.haversineDistanceKm(userLat, userLon, coords.lat, coords.lon) * 1000;
+        if (dist <= 800) nearby.push({ site: s, distance: dist });
+      }
+    } catch (geocodeError) {
+      console.warn('[Geocoding Error] Failed to resolve coordinates for site ' + (s.id) + ':', geocodeError.message);
+    }
+  }
+
+  nearby.sort((a, b) => {
+    const distDiff = Math.round(a.distance) - Math.round(b.distance);
+    if (Math.abs(distDiff) > 5) return distDiff;
+    return getSiteDisplayName(a.site).localeCompare(getSiteDisplayName(b.site), undefined, { numeric: true, sensitivity: 'base' });
+  });
+
+  if (nearby.length === 1) {
+    console.log('[Location Triage] Single site found (' + (getSiteDisplayName(nearby[0].site)) + '). Binding context.');
+    pendingCourtSelections.delete(speakerPhone);
+    await completeSiteBindingFlow(nearby[0].site, worker, callerIdentity, dispatchTarget, speakerPhone);
+  } else if (nearby.length > 1) {
+    const candidateRecords = nearby.map(n => {
+      n.site.distanceMeters = n.distance;
+      return n.site;
+    });
+    pendingCourtSelections.set(speakerPhone, {
+      candidates: candidateRecords,
+      timestamp: Date.now()
+    });
+
+    if (nearby.length <= 3) {
+      console.log('[Location Triage] ' + (nearby.length) + ' sites found within 800m. Dispatching interactive buttons.');
+      const buttons = nearby.map((n) => {
+        let safeTitle = getSiteDisplayName(n.site).trim();
+        if (safeTitle.length > 20) {
+          safeTitle = safeTitle.substring(0, 20).trim();
+        }
+        return {
+          id: ('BIND_SITE_' + (n.site.id)),
+          title: safeTitle
+        };
+      });
+      await whatsapp.sendWhatsAppButtons(CONFIG, dispatchTarget, '📍 Multiple courts detected within 800m. Select or speak your active court:', buttons);
+    } else if (nearby.length <= 10) {
+      console.log('[Location Triage] ' + (nearby.length) + ' sites found within 800m. Dispatching Native Interactive List Drawer.');
+      const rows = nearby.map((n) => {
+        const fullTitle = getSiteDisplayName(n.site).trim();
+        const rawGate = replaceGateNumbersWithNames(String(n.site.fields?.['Current Gate'] || n.site.fields?.['Workflow Mode'] || 'Ready'), 'en', n.site);
+        const distLabel = (Math.round(n.distance || 0) + 'm • ' + rawGate).slice(0, 72);
+        return {
+          id: ('BIND_SITE_' + (n.site.id)),
+          title: fullTitle,
+          fullTitle,
+          description: distLabel
+        };
+      });
+      await sendWhatsAppInteractiveList(
+        CONFIG,
+        dispatchTarget,
+        ('📍 *' + (nearby.length) + ' courts detected within 800m.*\nTap the menu below (or reply/speak the court name) to bind your active court:'),
+        ('Select Court (' + (nearby.length) + ')'),
+        rows,
+        'Nearby Courts'
+      );
+    } else {
+      console.log('[Location Triage] ' + (nearby.length) + ' sites found within 800m (>10 Meta list cap). Dispatching numbered prompt.');
+      const multiPrompt = whatsapp.buildMultiCourtPrompt
+        ? whatsapp.buildMultiCourtPrompt(candidateRecords, 800)
+        : ('📍 Multiple courts found within 800m. Reply or speak the court number or name:\n' +
+          (candidateRecords.map((s, idx) => ('' + (idx + 1) + '. ' + (getSiteDisplayName(s)) + ' (' + (Math.round(s.distanceMeters || 0)) + 'm)')).join('\n')));
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, multiPrompt);
+    }
+  } else {
+    console.log('[Site Engine] Unmapped location pin dropped at (' + (userLat.toFixed(5)) + ', ' + (userLon.toFixed(5)) + ') by ' + (speakerPhone));
+
+    pendingNewSiteRequests.set(speakerPhone, {
+      lat: userLat,
+      lon: userLon,
+      timestamp: Date.now()
+    });
+
+    const promptMsg = '📍 *UNREGISTERED LOCATION DETECTED*\n' +
+      '━━━━━━━━━━━━━━━━━━━━\n' +
+      ('Coordinates: `' + (userLat.toFixed(5)) + ', ' + (userLon.toFixed(5)) + '`\n') +
+      'No Bounce Padel courts were located within 800m.\n\n' +
+      'Would you like to register this as a *NEW SITE*?\n\n' +
+      'Send a *voice note* or *text* with the site name & specs:\n' +
+      '*CREATE SITE: [Site Name]*\n' +
+      '_(e.g., CREATE SITE: Fairgrounds Yorkdale Court 1 — or voice multiple courts with specs)_';
+
+    await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, promptMsg);
+  }
+}
+
+async function handleWebhookVisualMediaBurst(ctx) {
+  const {
+    message,
+    messageId,
+    speakerPhone,
+    dispatchTarget,
+    displayBotPhone,
+    site,
+    worker,
+    callerIdentity,
+    allSites,
+    allWorkers,
+    allContacts,
+    lookupMaps,
+    hasFinanceAccess
+  } = ctx;
+
+  const mediaObj = message[message.type];
+  const mediaId = mediaObj?.id;
+  const mimeType = mediaObj?.mime_type || (message.type === 'video' ? 'video/mp4' : 'image/jpeg');
+
+  if (metrics && metrics.incrementMetric) metrics.incrementMetric('photos_processed');
+
+  await whatsapp.sendWhatsAppReaction(CONFIG, dispatchTarget, messageId, message.type === 'video' ? '🎥' : '🧾').catch(() => {});
+
+  let mediaBuffer = null;
+  let mediaUri = null;
+
+  if (CONFIG.meta.accessToken && mediaId) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 25000);
+    try {
+      const metaMediaRes = await fetch(('' + (CONFIG.meta.graphApiUrl) + '/' + (mediaId)), {
+        headers: { 'Authorization': ('Bearer ' + (CONFIG.meta.accessToken)) },
+        signal: controller.signal
+      });
+      const metaMediaData = await metaMediaRes.json().catch(() => ({}));
+      if (metaMediaRes.ok && metaMediaData?.url) {
+        const mediaBufferRes = await fetch(metaMediaData.url, {
+          headers: { 'Authorization': ('Bearer ' + (CONFIG.meta.accessToken)) },
+          signal: controller.signal
+        });
+        if (mediaBufferRes.ok) {
+          mediaBuffer = Buffer.from(await mediaBufferRes.arrayBuffer());
+        }
+      }
+    } catch (downloadErr) {
+      console.warn('[Media Ingress] Download failed/timed out for ' + (mediaId) + ':', downloadErr.message);
+      await whatsapp.sendWhatsAppMessage(
+        CONFIG,
+        dispatchTarget,
+        ('⚠️ *Media Download Timed Out*\nMeta\'s servers took too long to transfer that ' + (message.type) + '. Please resend it or try a slightly shorter clip.')
+      );
+      return;
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
+  if (!mediaBuffer) {
+    console.warn('[Media Ingress] Failed to download media buffer for id: ' + (mediaId));
+    await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('⚠️ Could not retrieve that ' + (message.type) + ' from WhatsApp. Please resend it.'));
+    return;
+  }
+
+  if (mediaBuffer.length > 12 * 1024 * 1024) {
+    console.log('[Media Ingress] Large ' + (message.type) + ' (' + ((mediaBuffer.length / (1024 * 1024)).toFixed(1)) + ' MB). Uploading to Gemini File API...');
+    mediaUri = await uploadMediaBufferToGeminiFileApi(CONFIG, mediaBuffer, mimeType, ('titan_' + (mediaId)));
+    if (mediaUri) {
+      console.log('[Media Ingress] Gemini File API ready: ' + (mediaUri));
+    } else {
+      console.warn('[Media Ingress] Gemini File API upload failed for ' + (mediaId) + '; falling back to inline buffer.');
+    }
+  }
+
+  const queueKey = ('' + (dispatchTarget) + '_' + (site?.id || 'unbound'));
+
+  if (!whatsapp.mediaDebounceQueues.has(queueKey)) {
+    whatsapp.mediaDebounceQueues.set(queueKey, {
+      items: [],
+      timer: null,
+      site,
+      worker,
+      dispatchTarget,
+      callerIdentity
+    });
+  }
+
+  const queue = whatsapp.mediaDebounceQueues.get(queueKey);
+  queue.items.push({
+    buffer: mediaBuffer,
+    uri: mediaUri,
+    mimeType,
+    messageId,
+    type: message.type,
+    caption: mediaObj?.caption || ''
+  });
+
+  if (queue.timer) clearTimeout(queue.timer);
+  queue.timer = setTimeout(async () => {
+    const currentBatch = whatsapp.mediaDebounceQueues.get(queueKey);
+    whatsapp.mediaDebounceQueues.delete(queueKey);
+    if (!currentBatch || currentBatch.items.length === 0) return;
+
+    console.log('[Batch Engine] Executing analysis on ' + (currentBatch.items.length) + ' files from ' + (dispatchTarget));
+
+    try {
+      const hasVideo = currentBatch.items.some(i => i.type === 'video');
+      const hasReceiptKeyword = currentBatch.items.some(i => /receipt|expense|costco|depot|gas|fuel|food|lunch|dinner|invoice|hardware|bill|store/i.test(i.caption || ''));
+
+      let isReceipt = hasReceiptKeyword;
+      let isScreenshot = false;
+
+      if (!hasVideo && currentBatch.items.length > 0) {
+        try {
+          const firstImg = currentBatch.items[0];
+          const checkPrompt = 'Determine if this image is a paper/digital financial receipt/invoice/store bill, a screenshot of an email/text message, OR a construction/padel court scene. Return JSON strictly: {"is_receipt": boolean, "is_message_screenshot": boolean, "sender_name": "sender\'s name if visible on message screenshot, else null", "sender_email": "sender\'s email address if visible on message screenshot, else null", "cc_emails": ["any CC or secondary email addresses visible on screenshot"], "subject": "email subject if visible, else null", "ocr_text": "extracted text if message screenshot, else null"}';
+
+          const imgPart = firstImg.uri
+            ? { file_data: { mime_type: firstImg.mimeType, file_uri: firstImg.uri } }
+            : { inline_data: { mime_type: firstImg.mimeType, data: firstImg.buffer.toString('base64') } };
+
+          const checkRes = await callGeminiResilient(CONFIG, {
+            contents: [{ role: 'user', parts: [{ text: checkPrompt }, imgPart] }],
+            generationConfig: { temperature: 0.0, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } }
+          }, true);
+
+          if (checkRes && checkRes.ok) {
+            const checkData = await checkRes.json();
+            const parsedCheck = JSON.parse(checkData.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
+            if (parsedCheck.is_receipt === true) isReceipt = true;
+            if (parsedCheck.is_message_screenshot === true) isScreenshot = true;
+
+            if (isScreenshot) {
+              const extractedOcr = String(parsedCheck.ocr_text || '');
+              const selfEmail = String(CONFIG?.gmail?.authenticatedEmail || 'bburk@bouncepadelcourts.com').toLowerCase().trim();
+              let resolvedTargetEmail = parsedCheck.sender_email ? String(parsedCheck.sender_email).trim().toLowerCase() : null;
+
+              if (!resolvedTargetEmail) {
+                const ocrEmailMatch = extractedOcr.match(/([a-zA-Z0-9._+-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/i);
+                if (ocrEmailMatch && ocrEmailMatch[1].toLowerCase() !== selfEmail) {
+                  resolvedTargetEmail = ocrEmailMatch[1].toLowerCase();
+                }
+              }
+
+              const extractedScreenshotCc = extractEmailsClean(parsedCheck.cc_emails).filter(
+                addr => addr && addr !== resolvedTargetEmail && addr !== selfEmail
+              );
+
+              let candidateName = parsedCheck.sender_name ? String(parsedCheck.sender_name).trim() : '';
+              if (!candidateName) {
+                const greetingMatch = extractedOcr.match(/\b(?:From:|Hi|Hello|Dear|Hey)\s+([A-Z][a-z]{2,20})\b/);
+                if (greetingMatch) candidateName = greetingMatch[1];
+              }
+
+              let matchedContactLabel = null;
+              if (!resolvedTargetEmail && candidateName && allContacts.length > 0) {
+                const lowerName = candidateName.toLowerCase();
+                const matches = allContacts.filter(c => {
+                  const f = c.fields || {};
+                  const full = String(f['Full Name'] || f['Contact Name'] || f['Name'] || f['First Name'] || '').toLowerCase();
+                  const email = String(f['Email'] || '').trim();
+                  return email && (full === lowerName || full.split(/\s+/).includes(lowerName) || full.includes(lowerName));
+                });
+
+                if (matches.length >= 1) {
+                  resolvedTargetEmail = String(matches[0].fields['Email']).trim().toLowerCase();
+                  matchedContactLabel = matches[0].fields['Full Name'] || matches[0].fields['First Name'] || candidateName;
+                  console.log('[Sales Engine] Auto-matched screenshot contact "' + (candidateName) + '" -> ' + (resolvedTargetEmail));
+                }
+              }
+
+              let salesTicketId = null;
+              try {
+                const assignmentPayload = {
+                  'Assignment Type': 'Sales',
+                  'Date': new Date().toISOString().split('T')[0],
+                  'Status': 'Open',
+                  'Priority': 'High',
+                  'Notes': ('[COMMERCIAL LEAD - SCREENSHOT INGESTION] Follow up required.' + (resolvedTargetEmail ? ('\nMatched Contact: ' + (matchedContactLabel || candidateName || '') + ' (' + (resolvedTargetEmail) + ')') : '') + (extractedScreenshotCc.length > 0 ? ('\nCC: ' + (extractedScreenshotCc.join(', '))) : '') + '\n\nExtracted Text:\n' + (extractedOcr.slice(0, 500)) + '...')
+                };
+
+                const createdAssign = await airtableWriteWithAutoDrop('Daily Assignments', assignmentPayload);
+                salesTicketId = createdAssign?.record?.id || null;
+                console.log('[Sales Engine] Autonomous Sales Assignment created (' + (salesTicketId || 'untracked') + ') from screenshot ingestion by ' + (speakerPhone) + '.');
+
+                if (salesTicketId) {
+                  broadcastAssignableTicket(CONFIG, {
+                    existingAssignmentId: salesTicketId,
+                    assignmentType: 'Sales',
+                    taskCategory: 'Sales',
+                    priority: 'High',
+                    allWorkers,
+                    title: ('Screenshot Lead' + (matchedContactLabel || candidateName ? (': ' + (matchedContactLabel || candidateName)) : '')),
+                    summary: extractedOcr.slice(0, 380),
+                    requesterLabel: ('' + (callerIdentity.name) + ' (Screenshot)'),
+                    excludePhone: speakerPhone
+                  }).catch(bErr => console.warn('[Screenshot Sales Broadcast Warning]:', bErr.message));
+                }
+              } catch (assignErr) {
+                console.error('[Sales Engine] Failed to create Daily Assignment from screenshot:', assignErr.message);
+              }
+
+              const draftSubject = parsedCheck.subject
+                ? (String(parsedCheck.subject).startsWith('Re:') ? String(parsedCheck.subject) : ('Re: ' + (parsedCheck.subject)))
+                : 'Re: Bounce Padel Commercial Inquiry';
+
+              const screenshotSession = {
+                active: false,
+                context: extractedOcr,
+                subject: draftSubject,
+                targetEmail: resolvedTargetEmail,
+                ccList: extractedScreenshotCc,
+                activeCcList: [],
+                salesTicketId: salesTicketId,
+                draftedBody: null,
+                lockedUntil: null
+              };
+
+              draftingSessions.set(speakerPhone, screenshotSession);
+              if (resolvedTargetEmail) {
+                recentEmailThreadsBySender.set(resolvedTargetEmail, screenshotSession);
+              }
+
+              const buttons = extractedScreenshotCc.length > 0 && resolvedTargetEmail
+                ? [
+                    { id: ('DRAFT_SONLY_' + (resolvedTargetEmail)), title: 'Reply Sender' },
+                    { id: ('DRAFT_RALL_' + (resolvedTargetEmail)), title: ('Reply All (+' + (extractedScreenshotCc.length) + ')') }
+                  ]
+                : [{
+                    id: resolvedTargetEmail ? ('DRAFT_REPLY_' + (resolvedTargetEmail)) : 'DRAFT_REPLY',
+                    title: 'Draft Reply'
+                  }];
+
+              if (salesTicketId && buttons.length < 3) {
+                buttons.push({ id: ('CLAIM_ASSIGN_' + (salesTicketId)), title: 'Claim Lead' });
+              }
+
+              const matchLine = resolvedTargetEmail
+                ? ('\n📇 *Matched Contact:* ' + (matchedContactLabel ? ('' + (matchedContactLabel) + ' (' + (resolvedTargetEmail) + ')') : resolvedTargetEmail) + (extractedScreenshotCc.length > 0 ? ('\n👥 *CC:* ' + (extractedScreenshotCc.join(', '))) : ''))
+                : '';
+
+              await whatsapp.sendWhatsAppButtons(
+                CONFIG,
+                dispatchTarget,
+                ('📸 *TITAN OS | MESSAGE SCREENSHOT DETECTED*\n──────────────────────────────\nWould you like to draft a professional reply or claim this lead?' + (matchLine) + '\n\n_Note: A Sales ticket has been logged & broadcast to the Sales pill._'),
+                buttons
+              );
+              return;
+            }
+          }
+        } catch (e) {
+          console.warn('[Batch Triage] Fast visual classifier bypassed:', e.message);
+        }
+      }
+
+      if (!hasVideo && isReceipt && finance && finance.handleReceiptUpload) {
+        await finance.handleReceiptUpload(
+          CONFIG,
+          currentBatch,
+          dispatchTarget,
+          (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m),
+          callerIdentity,
+          airtableWriteWithAutoDrop,
+          (cfg, target, bodyText, btns) => whatsapp.sendWhatsAppButtons(cfg || CONFIG, target, bodyText, btns)
+        );
+        return;
+      }
+
+      // Zero-UI Install Kit Sign-Off via Video or Photo after /installkit
+      const pendingKitForMedia = pendingInstallKitSignoffs.get(speakerPhone);
+      if (pendingKitForMedia && (Date.now() - pendingKitForMedia.createdAtMs <= INSTALL_KIT_SIGNOFF_TTL_MS)) {
+        const latestVidForKit = getLatestVideoItemFromBatch(currentBatch.items);
+        const combinedKitCaption = currentBatch.items.map(i => i.caption).filter(Boolean).join(' | ');
+        const kitMediaSignedOff = await handleInstallKitVoiceOrVideoSignoff({
+          config: CONFIG,
+          audioBuffer: null,
+          mimeType: null,
+          videoItem: latestVidForKit ? latestVidForKit.item : currentBatch.items[0],
+          transcriptHint: combinedKitCaption,
+          allSites,
+          boundSite: currentBatch.site || site,
+          lookupMaps,
+          worker,
+          callerIdentity,
+          speakerPhone,
+          dispatchTarget
+        });
+        if (kitMediaSignedOff) return;
+      } else if (pendingKitForMedia) {
+        pendingInstallKitSignoffs.delete(speakerPhone);
+      }
+
+      const liveBoundId = whatsapp.getUserBoundSiteId
+        ? (whatsapp.getUserBoundSiteId(dispatchTarget) || whatsapp.getUserBoundSiteId(speakerPhone))
+        : null;
+      if (!currentBatch.site && liveBoundId) {
+        const freshSites = await getCachedSites();
+        currentBatch.site = freshSites.find(s => s.id === liveBoundId) || null;
+      }
+
+      if (!currentBatch.site) {
+        const combinedCaptionHint = currentBatch.items.map(i => i.caption).filter(Boolean).join(' ').trim();
+        if (combinedCaptionHint.length >= 3) {
+          const captionSiteMatch = findMatchingSite(allSites, combinedCaptionHint, null, lookupMaps);
+          if (captionSiteMatch) {
+            currentBatch.site = captionSiteMatch;
+            hydrateUserSiteMap(speakerPhone, captionSiteMatch.id);
+          }
+        }
+      }
+
+      if (hasVideo && !currentBatch.site) {
+        const latestVidHit = getLatestVideoItemFromBatch(currentBatch.items);
+        if (latestVidHit) {
+          const registeredNames = allSites
+            .filter(s => !isExecutiveOrOperationalSite(s) && Boolean(String(s.fields?.['Site Name'] || '').trim()))
+            .map(s => getSiteDisplayName(s))
+            .filter(Boolean);
+          const vidSpeech = await extractVideoVisualAndSpokenIntent(CONFIG, latestVidHit.item, registeredNames, currentBatch.site);
+          if (vidSpeech?.has_spoken_voice && vidSpeech?.spoken_transcript_en) {
+            latestVidHit.item.caption = (latestVidHit.item.caption ? (latestVidHit.item.caption + ' | ') : '') + ('[Spoken in Video]: ' + vidSpeech.spoken_transcript_en);
+            if (vidSpeech.is_pure_command_query) {
+              const cmdIntent = vidSpeech.command_intent;
+              if (cmdIntent === 'NAVIGATION_QUERY') {
+                return await sendSiteDirectionsCard(CONFIG, vidSpeech.spoken_transcript_en, vidSpeech.referenced_site_name, allSites, currentBatch.site, lookupMaps, dispatchTarget);
+              }
+              if (cmdIntent === 'COURT_SPECS_QUERY') {
+                return await handleCourtSpecsQuery(CONFIG, vidSpeech.spoken_transcript_en, vidSpeech.referenced_site_name, currentBatch.site, dispatchTarget);
+              }
+              if (cmdIntent === 'READINESS_QUERY' && vidSpeech.referenced_site_name) {
+                return await evaluateVirtualSiteReadiness(CONFIG, vidSpeech.referenced_site_name, dispatchTarget);
+              }
+              if (cmdIntent === 'QBO_ANALYST_QUERY' && hasFinanceAccess && finance?.handleQboExecutiveQuery) {
+                return await finance.handleQboExecutiveQuery(CONFIG, vidSpeech.spoken_transcript_en, dispatchTarget, (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m), callerIdentity);
+              }
+              if (cmdIntent === 'LEDGER_QUERY') {
+                return await executeLedgerQuery(CONFIG, vidSpeech.spoken_transcript_en, dispatchTarget);
+              }
+              if (cmdIntent === 'LOGISTICS_DISPATCH') {
+                return await dispatchLogisticsSwarmBroadcast({
+                  triage: { referenced_site_name: vidSpeech.referenced_site_name, transcript_en: vidSpeech.spoken_transcript_en },
+                  rawText: vidSpeech.spoken_transcript_en,
+                  allSites,
+                  boundSite: currentBatch.site,
+                  lookupMaps,
+                  allWorkers,
+                  callerIdentity,
+                  speakerPhone,
+                  dispatchTarget,
+                  displayBotPhone,
+                  dM: (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m)
+                });
+              }
+            }
+            if (!currentBatch.site && vidSpeech.referenced_site_name) {
+              const spokenSiteMatch = findMatchingSite(allSites, vidSpeech.referenced_site_name, null, lookupMaps);
+              if (spokenSiteMatch) {
+                currentBatch.site = spokenSiteMatch;
+                hydrateUserSiteMap(speakerPhone, spokenSiteMatch.id);
+              }
+            }
+          }
+        }
+      }
+
+      if (!currentBatch.site) {
+        const existingPending = pendingUnboundMediaBatches.get(speakerPhone);
+        const mergedItems = existingPending && (Date.now() - existingPending.timestamp <= UNBOUND_MEDIA_TTL_MS)
+          ? [...existingPending.batch.items, ...currentBatch.items]
+          : [...currentBatch.items];
+
+        pendingUnboundMediaBatches.set(speakerPhone, {
+          timestamp: Date.now(),
+          batch: {
+            ...currentBatch,
+            items: mergedItems
+          }
+        });
+
+        await whatsapp.sendWhatsAppMessage(
+          CONFIG,
+          dispatchTarget,
+          ('📍 *SITE CONTEXT REQUIRED*\nBuffered *' + (mergedItems.length) + '* media file(s) in RAM for 10 minutes.\n\nDrop a 📍 *WhatsApp Location Pin* on-site (or reply *"Check into [Court Name]"*), and I will apply your upload automatically—no need to re-upload.')
+        );
+        return;
+      }
+
+      await runForensicMediaBatch(currentBatch);
+    } catch (batchErr) {
+      console.error('[Batch Engine Error]:', batchErr.message);
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('⚠️ Media batch encountered a temporary error: ' + (batchErr.message)));
+    }
+  }, 3500);
+}
+// === END OF CHUNK 10 OF 12 ===
+// === START OF CHUNK 11 OF 12 ===
+// ====================================================================
+// 4C-2. WEBHOOK SUB-CONTROLLERS: VOICE TRIAGE, TEXT ROUTER & POST /WEBHOOK
+// ====================================================================
+
+async function handleWebhookVoiceMemo(ctx) {
+  const {
+    message,
+    messageId,
+    speakerPhone,
+    dispatchTarget,
+    displayBotPhone,
+    site,
+    worker,
+    callerIdentity,
+    allSites,
+    allWorkers,
+    allContacts,
+    lookupMaps,
+    hasFinanceAccess,
+    hasInventoryAccess,
+    hasBookkeepingAccess,
+    canAssignSubscribers,
+    send3Arg
+  } = ctx;
+
+  const audioObj = message[message.type];
+  const mediaId = audioObj?.id;
+  const mimeType = audioObj?.mime_type || 'audio/ogg';
+  const dM = (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m);
+  const dB = (cfg, t, m, b) => whatsapp.sendWhatsAppButtons(cfg || CONFIG, t, m, b);
+
+  if (metrics && metrics.incrementMetric) metrics.incrementMetric('voice_memos_processed');
+
+  try {
+    await whatsapp.sendWhatsAppReaction(CONFIG, dispatchTarget, messageId, '🎙️');
+  } catch (e) {}
+
+  let audioBuffer = null;
+  if (CONFIG.meta.accessToken && mediaId) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 20000);
+    try {
+      const mediaRes = await fetch(('' + (CONFIG.meta.graphApiUrl) + '/' + (mediaId)), {
+        headers: { 'Authorization': ('Bearer ' + (CONFIG.meta.accessToken)) },
+        signal: controller.signal
+      });
+      const mediaData = await mediaRes.json().catch(() => ({}));
+      if (mediaRes.ok && mediaData?.url) {
+        const audioRes = await fetch(mediaData.url, {
+          headers: { 'Authorization': ('Bearer ' + (CONFIG.meta.accessToken)) },
+          signal: controller.signal
+        });
+        if (audioRes.ok) {
+          audioBuffer = Buffer.from(await audioRes.arrayBuffer());
+        }
+      }
+    } catch (audioDlErr) {
+      console.warn('[Audio Ingress] Download warning for ' + (mediaId) + ':', audioDlErr.message);
+      return await dM(dispatchTarget, '⚠️ Could not download voice note from WhatsApp. Please resend.');
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
+  if (!audioBuffer || audioBuffer.length === 0) {
+    return await dM(dispatchTarget, '⚠️ Empty audio clip received. Please try recording your voice note again.');
+  }
+
+  const activeDraftSession = draftingSessions.get(speakerPhone);
+  if (activeDraftSession && (activeDraftSession.active || (activeDraftSession.lockedUntil && Date.now() < activeDraftSession.lockedUntil))) {
+    return await executeDraftingMode(CONFIG, null, audioBuffer, mimeType, activeDraftSession, speakerPhone, dispatchTarget, allContacts);
+  }
+
+  const activeClientReply = clientReplySessions.get(speakerPhone);
+  if (activeClientReply && activeClientReply.active && Date.now() - activeClientReply.timestamp <= CLIENT_REPLY_TTL_MS) {
+    return await dispatchExecutiveClientReply(activeClientReply, null, audioBuffer, mimeType, speakerPhone, dispatchTarget);
+  }
+
+  // Zero-UI Install Kit Voice Sign-Off Hook (active for 20 minutes after /installkit)
+  const pendingKitSignoff = pendingInstallKitSignoffs.get(speakerPhone);
+  if (pendingKitSignoff && (Date.now() - pendingKitSignoff.createdAtMs <= INSTALL_KIT_SIGNOFF_TTL_MS)) {
+    const signedOff = await handleInstallKitVoiceOrVideoSignoff({
+      config: CONFIG,
+      audioBuffer,
+      mimeType,
+      videoItem: null,
+      transcriptHint: '',
+      allSites,
+      boundSite: site,
+      lookupMaps,
+      worker,
+      callerIdentity,
+      speakerPhone,
+      dispatchTarget
+    });
+    if (signedOff) return;
+  } else if (pendingKitSignoff) {
+    pendingInstallKitSignoffs.delete(speakerPhone);
+  }
+
+  const registeredSiteNames = allSites
+    .filter(s => !isExecutiveOrOperationalSite(s) && Boolean(String(s.fields?.['Site Name'] || '').trim()))
+    .map(s => getSiteDisplayName(s))
+    .filter(Boolean);
+
+  const triagePrompt =
+    'You are the multimodal voice triage router for Titan OS (Bounce Padel).\n' +
+    'Listen carefully to the voice memo and transcribe it in English (`transcript_en`).\n' +
+    'Registered Courts in Ledger: ' + JSON.stringify(registeredSiteNames.slice(0, 140)) + '\n' +
+    'Active Bound Site: ' + (site ? getSiteDisplayName(site) : 'None') + '\n\n' +
+    'Classify into ONE intent:\n' +
+    '- CREATE_SITE: Creating one or more new court site records in Airtable.\n' +
+    '- RENT_PAYMENT: Reporting or confirming a monthly rent payment (e-transfer or cash).\n' +
+    '- INSTALL_KIT_CHECKLIST: Asking to pull up, display, or show the installation kit BOM checklist.\n' +
+    '- INSTALL_KIT_BOM: Checking off an install kit / hardware box or reporting missing/present kit items (excluding turf/lights).\n' +
+    '- SUPPLIER_STEEL_DISPATCH: Heading to JFab / paint shop with raw steel.\n' +
+    '- SUPPLIER_CRATE_READY: JFab crate painted/crated or reporting missing steel/crate parts.\n' +
+    '- WEEKLY_HOURS: Reporting weekly hours worked.\n' +
+    '- EARLY_COURT_DRAW: Asking for an early/partial court payout draw.\n' +
+    '- BLOCKER_HOLD: Reporting a slab/concrete/substrate/anchor issue or work hold.\n' +
+    '- RETURNABLES_PICKUP: Picking up or retrieving A-frames or steel crates from a site.\n' +
+    '- MAINTENANCE_TICKET: Scheduling or logging a court maintenance/service ticket.\n' +
+    '- NAVIGATION_QUERY: Asking for driving directions, address, or map link to a site.\n' +
+    '- COURT_SPECS_QUERY: Asking about a specific court\'s specs, lights, turf, steel color, status, or details.\n' +
+    '- QBO_ANALYST_QUERY: Asking about QuickBooks / QBO balances, P&L, open estimates, or AP bills.\n' +
+    '- LEDGER_QUERY: Asking fleet/court counts, pipeline/deposit breakdowns, A-frames/crates, or general Airtable analytics.\n' +
+    '- READINESS_QUERY: Asking whether a site is ready to mobilize / readiness check.\n' +
+    '- CREATE_ESTIMATE: Dictating a new client estimate/quote.\n' +
+    '- CONVERT_ESTIMATE: Converting an existing estimate into a draw/invoice.\n' +
+    '- CREATE_INVOICE: Dictating a new client invoice.\n' +
+    '- CHANGE_ORDER: Requesting a scope change-order.\n' +
+    '- AR_LOOKUP: Asking who owes money / overdue invoices.\n' +
+    '- ORACLE_QUERY: Asking technical/engineering/blueprint/spec questions.\n' +
+    '- INVENTORY_QUERY: Asking inventory stock levels.\n' +
+    '- INVENTORY_UPDATE: Adjusting/counting inventory quantities.\n' +
+    '- EQUIPMENT_QUERY: Asking where serialized equipment/trailers are.\n' +
+    '- EQUIPMENT_UPDATE: Moving/updating serialized equipment/trailers.\n' +
+    '- LOGISTICS_DISPATCH: Requesting supplies/hardware/parts delivered to a site or crew.\n' +
+    '- GENERAL_NOTE: Any other general note or comment.\n\n' +
+    'Return STRICTLY JSON:\n' +
+    '{\n' +
+    '  "transcript_en": "string",\n' +
+    '  "intent": "string",\n' +
+    '  "referenced_site_name": "string or null",\n' +
+    '  "qbo_customer_name": "string or null",\n' +
+    '  "qbo_estimate_number": "string or null",\n' +
+    '  "qbo_invoice_percentage": number or null,\n' +
+    '  "scheduled_date": "YYYY-MM-DD or null",\n' +
+    '  "structured_payload": {}\n' +
+    '}';
+
+  let spokenTriage = {
+    transcript_en: '',
+    intent: 'GENERAL_NOTE',
+    referenced_site_name: null,
+    qbo_customer_name: null,
+    qbo_estimate_number: null,
+    qbo_invoice_percentage: null,
+    scheduled_date: null,
+    structured_payload: {}
+  };
+
+  try {
+    const tRes = await callGeminiResilient(CONFIG, {
+      contents: [{
+        role: 'user',
+        parts: [
+          { text: triagePrompt },
+          { inline_data: { mime_type: mimeType, data: audioBuffer.toString('base64') } }
+        ]
+      }],
+      generationConfig: { temperature: 0.0, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } }
+    }, false);
+
+    if (tRes && tRes.ok) {
+      const tData = await tRes.json();
+      const rawJson = (tData.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+      const parsedTriage = JSON.parse(stripServerJsonFences(rawJson));
+      spokenTriage = { ...spokenTriage, ...parsedTriage };
+    }
+  } catch (triageErr) {
+    console.warn('[Voice Triage Warning]:', triageErr.message);
+  }
+
+  const transcript = String(spokenTriage.transcript_en || '').trim();
+  const transcriptLower = transcript.toLowerCase();
+  console.log('[Voice Triage] Speaker ' + speakerPhone + ' -> Intent: ' + spokenTriage.intent + ' | Site: ' + (spokenTriage.referenced_site_name || 'none') + ' | "' + transcript.slice(0, 120) + '"');
+
+  if (transcript) {
+    const mentionOutcome = await handleAmbientMentionRouting(
+      CONFIG,
+      transcript,
+      callerIdentity,
+      speakerPhone,
+      dispatchTarget,
+      allWorkers,
+      allSites,
+      lookupMaps
+    );
+    if (mentionOutcome?.handled) return;
+  }
+
+  if (spokenTriage.intent === 'CREATE_SITE' || detectConversationalSiteCreationIntent(transcript)) {
+    return await handleConversationalSiteCreation({
+      config: CONFIG,
+      rawText: transcript,
+      audioBuffer,
+      mimeType,
+      allSites,
+      callerIdentity,
+      speakerPhone,
+      dispatchTarget,
+      isAuthorized: canAssignSubscribers,
+      sourceTag: 'VOICE SITE CREATE'
+    });
+  }
+
+  if (spokenTriage.intent === 'RENT_PAYMENT' && finance && typeof finance.handleConversationalRentPayment === 'function') {
+    const rentRes = await finance.handleConversationalRentPayment(
+      CONFIG,
+      transcript,
+      dispatchTarget,
+      dM,
+      dB,
+      callerIdentity,
+      airtableWriteWithAutoDrop
+    );
+    if (rentRes?.handled) return;
+  }
+
+  if (
+    spokenTriage.intent === 'INSTALL_KIT_CHECKLIST' ||
+    /\b(?:show|pull\s+up|open|get|display|send)\s+(?:me\s+)?(?:the\s+)?install(?:ation)?\s+kit(?:\s+bom|\s+checklist|\s+list)?\b/i.test(transcriptLower)
+  ) {
+    if (!hasInventoryAccess && !hasBookkeepingAccess) {
+      return await dM(dispatchTarget, '🔒 Install Kit BOM checklists require Fabrication, Warehouse/Inventory, Bookkeeping, or Executive access.');
+    }
+    return await handleInstallKitCommand({
+      config: CONFIG,
+      rawText: spokenTriage.referenced_site_name || transcript,
+      allSites,
+      boundSite: site,
+      lookupMaps,
+      worker,
+      callerIdentity,
+      speakerPhone,
+      dispatchTarget
+    });
+  }
+
+  if (spokenTriage.intent === 'INSTALL_KIT_BOM' || detectInstallKitBomCheckIntent(transcript)) {
+    const kitRes = await handleAdditiveInstallKitBomCheck({
+      config: CONFIG,
+      rawText: transcript,
+      allSites,
+      boundSite: site,
+      lookupMaps,
+      worker,
+      callerIdentity,
+      dispatchTarget
+    });
+    if (kitRes?.handled) return;
+  }
+
+  if (spokenTriage.intent === 'SUPPLIER_STEEL_DISPATCH' || spokenTriage.intent === 'SUPPLIER_CRATE_READY') {
+    return await handleSupplierPipelineIntent({
+      intent: spokenTriage.intent,
+      triage: spokenTriage,
+      rawText: transcript,
+      mediaUrls: [],
+      crateAudit: null,
+      allSites,
+      allWorkers,
+      allContacts,
+      boundSite: site,
+      lookupMaps,
+      callerIdentity,
+      speakerPhone,
+      dispatchTarget
+    });
+  }
+
+  const voiceHrs = extractDeterministicWeeklyHours(transcript);
+  if (spokenTriage.intent === 'WEEKLY_HOURS' || voiceHrs !== null) {
+    const hoursToStage = voiceHrs !== null ? voiceHrs : Number(spokenTriage.structured_payload?.hours || 0);
+    if (hoursToStage > 0) {
+      return await handleWeeklyHoursSubmission(CONFIG, worker, callerIdentity, hoursToStage, transcript, dispatchTarget, dM, dB);
+    }
+  }
+
+  const voiceDraw = extractEarlyCourtPayoutRequest(transcript);
+  if (spokenTriage.intent === 'EARLY_COURT_DRAW' || voiceDraw !== null) {
+    return await handleEarlyCourtPayoutRequest(
+      CONFIG,
+      worker,
+      callerIdentity,
+      voiceDraw || { rawText: transcript, fraction: 0.5 },
+      allSites,
+      lookupMaps,
+      dispatchTarget,
+      dM,
+      dB
+    );
+  }
+
+  if (spokenTriage.intent === 'BLOCKER_HOLD' || detectFieldSubstrateOrBlockerReport(transcript)) {
+    return await handleFieldBlockerOrProgressReport(
+      CONFIG,
+      spokenTriage,
+      transcript,
+      allSites,
+      site,
+      lookupMaps,
+      callerIdentity,
+      worker,
+      speakerPhone,
+      dispatchTarget,
+      allWorkers
+    );
+  }
+
+  if (spokenTriage.intent === 'RETURNABLES_PICKUP') {
+    return await handleReturnablesPickupFlow(spokenTriage, transcript, allSites, site, lookupMaps, callerIdentity, dispatchTarget, dM);
+  }
+
+  if (spokenTriage.intent === 'MAINTENANCE_TICKET') {
+    return await handleMaintenanceTicketCreation(CONFIG, spokenTriage, transcript, allSites, site, lookupMaps, callerIdentity, worker, speakerPhone, dispatchTarget, dM);
+  }
+
+  if (spokenTriage.intent === 'NAVIGATION_QUERY') {
+    return await sendSiteDirectionsCard(CONFIG, transcript, spokenTriage.referenced_site_name, allSites, site, lookupMaps, dispatchTarget);
+  }
+
+  if (spokenTriage.intent === 'LOGISTICS_DISPATCH') {
+    return await dispatchLogisticsSwarmBroadcast({
+      triage: spokenTriage,
+      rawText: transcript,
+      allSites,
+      boundSite: site,
+      lookupMaps,
+      allWorkers,
+      callerIdentity,
+      speakerPhone,
+      dispatchTarget,
+      displayBotPhone,
+      dM
+    });
+  }
+
+  if (spokenTriage.intent === 'LEDGER_QUERY') {
+    return await executeLedgerQuery(CONFIG, transcript, dispatchTarget);
+  }
+
+  if (spokenTriage.intent === 'QBO_ANALYST_QUERY') {
+    if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial ledger queries require Executive Leadership, Finance, or Sales roles.');
+    if (finance && typeof finance.handleQboExecutiveQuery === 'function') {
+      return await finance.handleQboExecutiveQuery(CONFIG, transcript, dispatchTarget, dM, callerIdentity);
+    }
+    if (finance && typeof finance.handleARLookup === 'function') {
+      return await finance.handleARLookup(CONFIG, dispatchTarget, dM, callerIdentity, transcript);
+    }
+  }
+
+  if (spokenTriage.intent === 'COURT_SPECS_QUERY') {
+    return await handleCourtSpecsQuery(CONFIG, transcript, spokenTriage.referenced_site_name, site, dispatchTarget);
+  }
+
+  if (detectQboExecutiveQueryIntent(transcript)) {
+    if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial ledger queries require Executive Leadership, Finance, or Sales roles.');
+    if (finance && typeof finance.handleQboExecutiveQuery === 'function') {
+      return await finance.handleQboExecutiveQuery(CONFIG, transcript, dispatchTarget, dM, callerIdentity);
+    }
+  }
+
+  const wantsVoiceEstimate =
+    spokenTriage.intent === 'CREATE_ESTIMATE' ||
+    (/\b(create|make|build|draft|generate|prepare|new)\b/i.test(transcriptLower) &&
+     /\b(estimate|quote|proposal)\b/i.test(transcriptLower) &&
+     !/\bconvert\b/i.test(transcriptLower));
+
+  if (wantsVoiceEstimate && finance?.handleEstimateCreation) {
+    if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
+    const estTriage = { ...spokenTriage, intent: 'CREATE_ESTIMATE' };
+    return await finance.handleEstimateCreation(CONFIG, estTriage, dispatchTarget, getActiveOracleURIs(), dM, dB);
+  }
+
+  if (spokenTriage.intent === 'CONVERT_ESTIMATE' && finance?.handleInvoiceApproval) {
+    if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
+    return await finance.handleInvoiceApproval(CONFIG, spokenTriage, dispatchTarget, dM, dB);
+  }
+
+  if (spokenTriage.intent === 'CREATE_INVOICE' && finance?.handleInvoiceCreation) {
+    if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
+    return await finance.handleInvoiceCreation(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM, dB);
+  }
+
+  if (spokenTriage.intent === 'CHANGE_ORDER' && finance?.handleConversationalChangeOrder) {
+    if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
+    return await finance.handleConversationalChangeOrder(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM, dB, callerIdentity);
+  }
+
+  if (spokenTriage.intent === 'AR_LOOKUP') {
+    if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial ledger queries are restricted to Executive Leadership, Finance, or Sales roles.');
+    if (finance && typeof finance.handleQboExecutiveQuery === 'function') {
+      return await finance.handleQboExecutiveQuery(CONFIG, transcript, dispatchTarget, dM, callerIdentity);
+    }
+    if (finance?.handleARLookup) return await finance.handleARLookup(CONFIG, dispatchTarget, dM, callerIdentity, transcript);
+  }
+
+  if (spokenTriage.intent === 'ORACLE_QUERY' && oracle?.handleOracleQuery) {
+    return await oracle.handleOracleQuery(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM);
+  }
+
+  if (spokenTriage.intent === 'INVENTORY_QUERY' && inventory?.handleSpokenInventorySnapshot) {
+    if (!hasInventoryAccess && !hasBookkeepingAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Inventory queries require Fabrication, Central Warehouse and Inventory, Bookkeeping, or Executive roles.');
+    if (metrics && metrics.incrementMetric) metrics.incrementMetric('inventory_queries');
+    return await inventory.handleSpokenInventorySnapshot(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
+  }
+
+  if (spokenTriage.intent === 'INVENTORY_UPDATE' && inventory?.handleSpokenInventoryUpdate) {
+    if (!hasInventoryAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Inventory mutations require Fabrication or Central Warehouse and Inventory roles.');
+    callerIdentity.activeSite = site;
+    return await inventory.handleSpokenInventoryUpdate(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
+  }
+
+  if (spokenTriage.intent === 'EQUIPMENT_QUERY' && inventory?.handleSpokenEquipmentQuery) {
+    if (!hasInventoryAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Equipment queries require Logistics, Warehouse, iNOC, or Executive roles.');
+    return await inventory.handleSpokenEquipmentQuery(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
+  }
+
+  if (spokenTriage.intent === 'EQUIPMENT_UPDATE' && inventory?.handleSpokenEquipmentUpdate) {
+    if (!hasInventoryAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Equipment mutations require Logistics, Warehouse, iNOC, or Executive roles.');
+    return await inventory.handleSpokenEquipmentUpdate(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
+  }
+
+  if (spokenTriage.intent === 'READINESS_QUERY') {
+    const targetSiteName = spokenTriage.qbo_customer_name || spokenTriage.referenced_site_name || (site ? getSiteDisplayName(site) : null);
+    if (!targetSiteName) return await dM(dispatchTarget, '⚠️ Please specify a court name.');
+    return await evaluateVirtualSiteReadiness(CONFIG, targetSiteName, dispatchTarget);
+  }
+
+  if (transcript) {
+    await dM(dispatchTarget, ('🎙️ *Heard:* "' + transcript.slice(0, 220) + '"\n_Logged. Drop a 📍 Pin or specify a court/action if you want me to update a ledger._'));
+  }
+}
+
+async function handleWebhookTextAndCommands(ctx) {
+  let { site } = ctx;
+  const {
+    message,
+    interactiveButtonId,
+    speakerPhone,
+    dispatchTarget,
+    displayBotPhone,
+    worker,
+    callerIdentity,
+    userRoles,
+    isMasterAdmin,
+    allSites,
+    allWorkers,
+    allContacts,
+    lookupMaps,
+    hasPayrollAccess,
+    hasBookkeepingAccess,
+    hasFinanceAccess,
+    hasInventoryAccess,
+    canAssignSubscribers,
+    canRemoteBind,
+    send3Arg
+  } = ctx;
+
+  const payloadText = message.text?.body || message.interactive?.button_reply?.title || message.interactive?.list_reply?.title || '';
+  if (!(message.type === 'text' || message.type === 'interactive' || payloadText)) return;
+
+  const txt = payloadText.trim();
+  const lTxt = txt.toLowerCase();
+
+  console.log('[Text Engine] Parsing payload: "' + (txt) + '" from ' + (dispatchTarget) + ' (Caller: ' + (callerIdentity.name) + ', Roles: [' + (userRoles.join(', ')) + '])');
+
+  const textDarkMatterMatch = txt.match(/^(?:dark\s*matter|team\s*pulse)\s*:?\s*(.+)$/i);
+  if (!interactiveButtonId && textDarkMatterMatch && textDarkMatterMatch[1]) {
+    const saved = await storePassiveDarkMatterNote(
+      CONFIG,
+      textDarkMatterMatch[1].trim(),
+      callerIdentity.name,
+      site ? getSiteDisplayName(site) : 'Team Pulse'
+    );
+    return await whatsapp.sendWhatsAppMessage(
+      CONFIG,
+      dispatchTarget,
+      saved
+        ? '🌑 *Dark Matter Theme Noted* (passive pattern signal only — zero ticket or ledger change).'
+        : '🌑 Noted quietly for pattern tracking.'
+    );
+  }
+
+  if (!interactiveButtonId && (lTxt === '/fix-avalon' || lTxt === 'restore avalon 1' || lTxt.startsWith('/rename-site '))) {
+    if (!canAssignSubscribers) {
+      return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Restricted to Supervisor or Executive Leadership.');
+    }
+    return await healOverwrittenSiteName(txt, allSites, dispatchTarget);
+  }
+
+  if (!interactiveButtonId && (pendingContactCardBatches.has(speakerPhone) || /\b(subscriber|subscribers|subscribe|assign|add)\b/i.test(lTxt))) {
+    const contactOutcome = await trySiteNoteBackedSubscriberFlow({
+      instructionText: txt,
+      speakerPhone,
+      dispatchTarget,
+      callerIdentity,
+      allSites,
+      allContacts,
+      lookupMaps,
+      isAuthorized: canAssignSubscribers
+    });
+    if (contactOutcome?.handled) return;
+  }
+
+  if (!interactiveButtonId && clientReplySessions.has(speakerPhone)) {
+    const cSession = clientReplySessions.get(speakerPhone);
+    if (cSession.active && Date.now() - cSession.timestamp <= CLIENT_REPLY_TTL_MS) {
+      if (/^(cancel|stop|exit|nevermind)$/i.test(lTxt)) {
+        clientReplySessions.delete(speakerPhone);
+        return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🗑️ Client reply mode cancelled.');
+      }
+      return await dispatchExecutiveClientReply(cSession, txt, null, null, speakerPhone, dispatchTarget);
+    }
+  }
+
+  if (!interactiveButtonId && pendingCourtSelections.has(speakerPhone)) {
+    const pendingSel = pendingCourtSelections.get(speakerPhone);
+    if (Date.now() - pendingSel.timestamp <= MULTI_COURT_SELECT_TTL_MS && whatsapp.resolveCourtSelection) {
+      const chosenSite = whatsapp.resolveCourtSelection(txt, pendingSel.candidates);
+      if (chosenSite) {
+        pendingCourtSelections.delete(speakerPhone);
+        await completeSiteBindingFlow(chosenSite, worker, callerIdentity, dispatchTarget, speakerPhone);
+        return;
+      }
+    } else {
+      pendingCourtSelections.delete(speakerPhone);
+    }
+  }
+
+  if (/^rcpt_(?:accept|company)_/i.test(txt)) {
+    if (!hasPayrollAccess) {
+      return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Receipt triage requires the *Payroll* role pill.');
+    }
+    if (finance?.handleReceiptDecision) {
+      await finance.handleReceiptDecision(CONFIG, txt.toUpperCase(), dispatchTarget, (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m), airtableWriteWithAutoDrop);
+    }
+    return;
+  }
+
+  if (/^rent_(?:confirm|skip)_/i.test(txt)) {
+    if (!hasPayrollAccess) {
+      return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Rent confirmation requires the *Payroll* role pill.');
+    }
+    if (finance?.handleRentDecision) {
+      await finance.handleRentDecision(CONFIG, txt.toUpperCase(), dispatchTarget, (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m), airtableWriteWithAutoDrop);
+    }
+    return;
+  }
+
+  if (
+    !interactiveButtonId &&
+    (
+      /^\/(?:amend-hst|fix-hst|add-hst)\b/i.test(lTxt) ||
+      (/\b(?:add|amend|fix|include)\b.*\bhst\b/i.test(lTxt) && /\b(bill|voucher|invoice|oli|jorly)\b/i.test(lTxt))
+    )
+  ) {
+    if (!hasPayrollAccess) {
+      return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Amending QBO Supplier Bills requires the *Payroll* role pill.');
+    }
+    let targetRef = txt;
+    if (!txt.startsWith('/')) {
+      const docMatch = txt.match(/\b(WK-[A-Z0-9-]+|\d{4,8}|oli|jorly)\b/i);
+      targetRef = docMatch ? docMatch[1] : txt;
+    }
+    if (finance && typeof finance.amendSubcontractorBillHst === 'function') {
+      return await finance.amendSubcontractorBillHst(
+        CONFIG,
+        targetRef,
+        dispatchTarget,
+        (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m)
+      );
+    }
+  }
+
+  if (!interactiveButtonId && (/^\/?templates$/i.test(lTxt) || /^\/?joy-test(?:\s+.+)?$/i.test(lTxt))) {
+    if (!canAssignSubscribers) {
+      return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Template diagnostics require Executive Leadership, Supervisor, or Sales access.');
+    }
+    const normalizedCmd = lTxt === 'templates' ? '/templates' : (lTxt === 'joy-test' ? '/joy-test' : txt);
+    return await handleMetaTemplateDiagnosticOrTest(CONFIG, normalizedCmd, site, dispatchTarget);
+  }
+
+  if (!interactiveButtonId && (lTxt === '/pulse' || /\bmonthly\s+(?:health|pulse|rag)\b/i.test(lTxt))) {
+    if (!isMasterAdmin && !userRoles.some(r => r.includes('executive'))) {
+      return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Monthly Health Pulse requires Executive Leadership.');
+    }
+    const pulseCard = await buildMonthlyRagHealthPulse(CONFIG);
+    return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, pulseCard);
+  }
+
+  if (!interactiveButtonId && (lTxt === '/reminders' || lTxt === '/maint-reminders')) {
+    if (!canAssignSubscribers) {
+      return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Restricted to Supervisor or Executive Leadership.');
+    }
+    await checkAndDispatchScheduledMaintenanceReminders(CONFIG, dispatchTarget);
+    return;
+  }
+
+  if (!interactiveButtonId && /^\/?deliveries$/i.test(lTxt)) {
+    if (!canAssignSubscribers && !hasInventoryAccess && !hasPayrollAccess) {
+      return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Delivery receipts require Supervisor, Logistics, Payroll, or Executive access.');
+    }
+    const delCard = buildMetaDeliveriesCard(allWorkers, allContacts);
+    return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, delCard);
+  }
+
+  // On-Demand Install Kit BOM Checklist (/installkit, /install-kit, /kit)
+  if (!interactiveButtonId && (/^\/(?:install[-\s]?kit|kit)(?:\s+.+)?$/i.test(lTxt) || /^(?:install[-\s]?kit)$/i.test(lTxt))) {
+    if (!hasInventoryAccess && !hasBookkeepingAccess) {
+      return await whatsapp.sendWhatsAppMessage(
+        CONFIG,
+        dispatchTarget,
+        '🔒 Install Kit BOM checklists require Fabrication, Warehouse/Inventory, Bookkeeping, or Executive access.'
+      );
+    }
+    return await handleInstallKitCommand({
+      config: CONFIG,
+      rawText: txt,
+      allSites,
+      boundSite: site,
+      lookupMaps,
+      worker,
+      callerIdentity,
+      speakerPhone,
+      dispatchTarget
+    });
+  }
+
+  if (!interactiveButtonId && (lTxt === '/field' || lTxt === '/fab' || lTxt === '/inoc' || lTxt === '/bookkeeping' || lTxt === '/month-end' || /\b(?:field\s+report|fab(?:rication)?\s+report|backlog\s+report|inoc\s+brief|network\s+brief|bookkeeping\s+digest|month[-\s]*end\s+inventory)\b/i.test(lTxt))) {
+    return await handleRoleScopedReportRequest(CONFIG, txt, callerIdentity, isMasterAdmin, dispatchTarget);
+  }
+
+  if (!interactiveButtonId && (lTxt === '/checkout' || lTxt === 'checkout' || lTxt === 'check out' || lTxt === '/unbind' || lTxt === 'unbind')) {
+    const prevSiteName = site ? getSiteDisplayName(site) : null;
+    clearUserSiteBinding(speakerPhone);
+    clearUserSiteBinding(dispatchTarget);
+    pendingCourtSelections.delete(speakerPhone);
+    pendingNewSiteRequests.delete(speakerPhone);
+    pendingInstallKitSignoffs.delete(speakerPhone);
+    site = null;
+
+    return await whatsapp.sendWhatsAppMessage(
+      CONFIG,
+      dispatchTarget,
+      prevSiteName
+        ? ('👋 *Checked Out:* Unbound from *' + prevSiteName + '* (RAM + Supabase). Drop a 📍 Location Pin or say *"Check into [Court]"* when ready for your next court.')
+        : '👋 *Checked Out:* Cleared active court binding (RAM + Supabase). Drop a 📍 Location Pin when ready.'
+    );
+  }
+
+  const activeDraft = draftingSessions.get(speakerPhone);
+  if (!interactiveButtonId && activeDraft) {
+    const isSendNow = /^(?:send(?:\s+(?:it|email|now|suggested))?|dispatch(?:\s+(?:it|email|now))?|approve(?:\s+(?:and\s+)?send)?|looks?\s+good,?\s*send)$/i.test(lTxt);
+    const isReplyAllSend = /^(?:reply\s+all\s*(?:and\s*send)?|send\s+(?:to\s+)?all|include\s+(?:all|cc)\s*(?:and\s*send)?)$/i.test(lTxt);
+    const isCancelDraft = /^(?:cancel|discard|clear|nevermind|drop\s+draft)$/i.test(lTxt);
+    const sendToMatch = txt.match(/^(?:send|dispatch)\s+(?:it\s+)?to\s+([a-zA-Z0-9._+-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/i);
+
+    if (isCancelDraft) {
+      draftingSessions.delete(speakerPhone);
+      return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🗑️ Draft discarded.');
+    }
+
+    if (isReplyAllSend && (activeDraft.draftedBody || activeDraft.suggestedDraft)) {
+      if (Array.isArray(activeDraft.ccList) && activeDraft.ccList.length > 0) {
+        activeDraft.activeCcList = [...activeDraft.ccList];
+      }
+      await dispatchSessionEmail(CONFIG, activeDraft, null, speakerPhone, dispatchTarget, allContacts);
+      return;
+    }
+
+    if (isSendNow && (activeDraft.draftedBody || activeDraft.suggestedDraft)) {
+      await dispatchSessionEmail(CONFIG, activeDraft, null, speakerPhone, dispatchTarget, allContacts);
+      return;
+    }
+
+    if (sendToMatch && (activeDraft.draftedBody || activeDraft.suggestedDraft)) {
+      await dispatchSessionEmail(CONFIG, activeDraft, sendToMatch[1].trim().toLowerCase(), speakerPhone, dispatchTarget, allContacts);
+      return;
+    }
+
+    const isDraftSessionActive = activeDraft.active || (activeDraft.lockedUntil && Date.now() < activeDraft.lockedUntil);
+    if (isDraftSessionActive) {
+      await executeDraftingMode(CONFIG, txt, null, null, activeDraft, speakerPhone, dispatchTarget, allContacts);
+      return;
+    }
+  }
+
+  if (!interactiveButtonId) {
+    const mentionOutcome = await handleAmbientMentionRouting(
+      CONFIG,
+      txt,
+      callerIdentity,
+      speakerPhone,
+      dispatchTarget,
+      allWorkers,
+      allSites,
+      lookupMaps
+    );
+    if (mentionOutcome?.handled) return;
+  }
+
+  if (!interactiveButtonId && pendingNewSiteRequests.has(speakerPhone)) {
+    const pendingSite = pendingNewSiteRequests.get(speakerPhone);
+    const isExpired = (Date.now() - pendingSite.timestamp) > (15 * 60 * 1000);
+    if (isExpired) {
+      pendingNewSiteRequests.delete(speakerPhone);
+    } else {
+      if (/^create\s+site\s*:?\s*/i.test(lTxt) || detectConversationalSiteCreationIntent(txt) || !/^(?:no|nope|cancel|skip|ignore)$/i.test(lTxt)) {
+        return await handleConversationalSiteCreation({
+          config: CONFIG,
+          rawText: txt,
+          audioBuffer: null,
+          mimeType: null,
+          allSites,
+          callerIdentity,
+          speakerPhone,
+          dispatchTarget,
+          isAuthorized: true,
+          sourceTag: 'PIN SITE CREATE'
+        });
+      } else {
+        pendingNewSiteRequests.delete(speakerPhone);
+        return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🗑️ Ignored unmapped location pin.');
+      }
+    }
+  }
+
+  if (!interactiveButtonId && detectConversationalSiteCreationIntent(txt)) {
+    return await handleConversationalSiteCreation({
+      config: CONFIG,
+      rawText: txt,
+      audioBuffer: null,
+      mimeType: null,
+      allSites,
+      callerIdentity,
+      speakerPhone,
+      dispatchTarget,
+      isAuthorized: canAssignSubscribers,
+      sourceTag: 'TEXT SITE CREATE'
+    });
+  }
+
+  const isRemoteCheckInPhrase =
+    /^\/?(?:checkin|bind|link)(?:\s+site)?\b/i.test(lTxt) ||
+    /^(?:check\s*(?:me\s*)?in\s*(?:to|into)|bind\s*(?:me\s*)?to|switch\s*(?:me\s*)?to)\s+/i.test(lTxt);
+
+  if (!interactiveButtonId && isRemoteCheckInPhrase) {
+    return await handleRemoteSiteCheckIn(
+      txt,
+      allSites,
+      lookupMaps,
+      worker,
+      callerIdentity,
+      dispatchTarget,
+      speakerPhone,
+      canRemoteBind
+    );
+  }
+
+  const dM = (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m);
+  const dB = (cfg, t, m, b) => whatsapp.sendWhatsAppButtons(cfg || CONFIG, t, m, b);
+
+  // Text Sign-Off Hook when /installkit checklist is actively staged
+  const pendingTextKitSignoff = pendingInstallKitSignoffs.get(speakerPhone);
+  if (!interactiveButtonId && !txt.startsWith('/') && pendingTextKitSignoff && (Date.now() - pendingTextKitSignoff.createdAtMs <= INSTALL_KIT_SIGNOFF_TTL_MS)) {
+    if (/\b(all\s+(?:here|good|ready|packed|confirmed|accounted|pieces|items|things)|complete|missing|short\s+on|kit\s+is\s+ready|signed?\s*off)\b/i.test(lTxt)) {
+      const textSigned = await handleInstallKitVoiceOrVideoSignoff({
+        config: CONFIG,
+        audioBuffer: null,
+        mimeType: null,
+        videoItem: null,
+        transcriptHint: txt,
+        allSites,
+        boundSite: site,
+        lookupMaps,
+        worker,
+        callerIdentity,
+        speakerPhone,
+        dispatchTarget
+      });
+      if (textSigned) return;
+    }
+  }
+
+  if (!interactiveButtonId && finance && typeof finance.handleConversationalRentPayment === 'function') {
+    const rentResult = await finance.handleConversationalRentPayment(
+      CONFIG,
+      txt,
+      dispatchTarget,
+      dM,
+      dB,
+      callerIdentity,
+      airtableWriteWithAutoDrop
+    );
+    if (rentResult?.handled) return;
+  }
+
+  if (!interactiveButtonId && detectInstallKitBomCheckIntent(txt)) {
+    const kitResult = await handleAdditiveInstallKitBomCheck({
+      config: CONFIG,
+      rawText: txt,
+      allSites,
+      boundSite: site,
+      lookupMaps,
+      worker,
+      callerIdentity,
+      dispatchTarget
+    });
+    if (kitResult?.handled) return;
+  }
+
+  const textHrs = extractDeterministicWeeklyHours(txt);
+  if (!interactiveButtonId && textHrs !== null) {
+    return await handleWeeklyHoursSubmission(CONFIG, worker, callerIdentity, textHrs, txt, dispatchTarget, dM, dB);
+  }
+
+  const textDraw = extractEarlyCourtPayoutRequest(txt);
+  if (!interactiveButtonId && textDraw !== null) {
+    return await handleEarlyCourtPayoutRequest(
+      CONFIG,
+      worker,
+      callerIdentity,
+      textDraw,
+      allSites,
+      lookupMaps,
+      dispatchTarget,
+      dM,
+      dB
+    );
+  }
+
+  if (!interactiveButtonId && detectFieldSubstrateOrBlockerReport(txt)) {
+    return await handleFieldBlockerOrProgressReport(
+      CONFIG,
+      { transcript_en: txt, intent: 'BLOCKER_HOLD' },
+      txt,
+      allSites,
+      site,
+      lookupMaps,
+      callerIdentity,
+      worker,
+      speakerPhone,
+      dispatchTarget,
+      allWorkers
+    );
+  }
+
+  if (!interactiveButtonId && /\b(picked\s+up|picking\s+up|retrieved|returned|loaded\s+back)\b.*\b(a[-\s]?frames?|frames?|steel\s+crates?|crates?)\b/i.test(lTxt)) {
+    return await handleReturnablesPickupFlow({ transcript_en: txt }, txt, allSites, site, lookupMaps, callerIdentity, dispatchTarget, dM);
+  }
+
+  if (!interactiveButtonId && /\b(schedule|create|log|open)\s+(?:a\s+)?(?:court\s+)?maintenance(?:\s+ticket|\s+visit)?\b/i.test(lTxt)) {
+    return await handleMaintenanceTicketCreation(CONFIG, { transcript_en: txt }, txt, allSites, site, lookupMaps, callerIdentity, worker, speakerPhone, dispatchTarget, dM);
+  }
+
+  if (!interactiveButtonId && (lTxt.startsWith('/map') || /^(?:hey\s+titan[,\s]*)?(?:can\s+(?:i|you)\s+(?:get|have|send(?:\s+me)?|give(?:\s+me)?|show(?:\s+me)?)|could\s+you\s+(?:send(?:\s+me)?|give(?:\s+me)?)|i\s+need|give\s+me|show\s+me|send\s+me|please\s+send(?:\s+me)?)\s+(?:the\s+)?(?:site\s+)?(?:driving\s+)?(?:directions?\s+(?:to|for)|location\s+(?:for|of|to)|address\s+(?:for|of|to)|map\s+(?:of|for|to)|how\s+do\s+i\s+get\s+to)\b/i.test(lTxt))) {
+    return await sendSiteDirectionsCard(CONFIG, txt, null, allSites, site, lookupMaps, dispatchTarget);
+  }
+
+  if (!interactiveButtonId && !lTxt.startsWith('/')) {
+    const isSpecQuestion =
+      /\b(?:what|which|who|where)\b.*\b(?:lights?|turf|steel|color|colour|supplier|manufacturer|status|gate|model|config|configuration|specs?|specifications?|details?|address|location|deposit|year|installed|foundation)\b/i.test(lTxt) ||
+      /^(?:(?:site|court)\s+(?:details?|config|configuration|specs?|specifications?|info)|(?:lights?|turf|steel\s+color|colour|manufacturer|model\s+type|supplier|foundation)\s+(?:for|on|at))\b/i.test(lTxt);
+
+    if (isSpecQuestion) {
+      const explicitSite = findMatchingSite(allSites, txt, null, lookupMaps);
+      if (explicitSite || site) {
+        return await handleCourtSpecsQuery(CONFIG, txt, null, explicitSite || site, dispatchTarget);
+      }
+    }
+  }
+
+  if (!interactiveButtonId && !lTxt.startsWith('/') && detectQboExecutiveQueryIntent(txt)) {
+    if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial ledger queries require Executive Leadership, Finance, or Sales roles.');
+    if (finance && typeof finance.handleQboExecutiveQuery === 'function') {
+      return await finance.handleQboExecutiveQuery(CONFIG, txt, dispatchTarget, dM, callerIdentity);
+    }
+  }
+
+  if (!interactiveButtonId && !lTxt.startsWith('/') && /\b(how\s+many|count|total|number\s+of|what\s+is\s+our\s+court\s+count|which\s+courts|what\s+courts|deposit|deposits|50%|paid\s+in\s+full|pending\s+deposit|pipeline|perimeter\s+lighting|who\s+owes|a[-\s]?frames?|steel\s+crates?|forgotten\s+crates?|where\s+are\s+(?:my|the|our)\s+crates?)\b/i.test(lTxt)) {
+    return await executeLedgerQuery(CONFIG, txt, dispatchTarget);
+  }
+
+  let triage = {
+    intent: 'GENERAL_NOTE',
+    referenced_site_name: null,
+    qbo_customer_name: null,
+    qbo_customer_email: null,
+    qbo_estimate_number: null,
+    qbo_invoice_percentage: null,
+    qbo_line_items: null,
+    qbo_amount: null,
+    oracle_query: null,
+    structured_payload: {},
+    transcript_en: txt
+  };
+
+  const isExplicitSlash = txt.startsWith('/');
+  const isShortAck = !isExplicitSlash && txt.length <= 28 && /^(?:ok|okay|k|yes|yeah|yep|no|nope|sure|got\s+it|thanks|thank\s+you|cool|great|nice|noted|will\s+do|copy|roger|done|sounds\s+good)[.!]?$/i.test(txt);
+
+  const isStrongDispatchPhrase = !isExplicitSlash && (
+    /\b(?:need|send|bring|deliver|grab|drop\s*off|pick\s*up|order|ship|restock)\b.*\b(?:bolts?|screws?|anchors?|gaskets?|silicone|glue|adhesive|turf|sand|glass|mesh|clips?|brackets?|shims?|tools?|drill|generator|lift|crates?|a[-\s]?frames?|parts?|supplies|hardware|material|materials|tape|zip\s*ties?|light|lights|wire|cable)\b/i.test(txt) ||
+    /^(?:need|send|bring|deliver)\s+(?:a\s+|an\s+|some\s+|\d+\s+)?[a-z0-9\s-]{2,50}$/i.test(txt)
+  );
+
+  if (isExplicitSlash) {
+    if (lTxt === '/help') {
+      triage.intent = 'HELP_QUERY';
+    } else if (lTxt.startsWith('/ar')) {
+      triage.intent = 'AR_LOOKUP';
+    } else if (lTxt.startsWith('/estimate') || lTxt.startsWith('/quote')) {
+      triage.intent = 'CREATE_ESTIMATE';
+      triage.qbo_line_items = txt.replace(/^\/(?:estimate|quote)\s*/i, '').trim();
+    } else if (lTxt.startsWith('/invoice')) {
+      triage.intent = 'CREATE_INVOICE';
+      triage.qbo_line_items = txt.replace(/^\/invoice\s*/i, '').trim();
+    } else if (lTxt.startsWith('/convert')) {
+      triage.intent = 'CONVERT_ESTIMATE';
+      const parts = txt.split(/\s+/);
+      triage.qbo_customer_name = parts[1] || null;
+      triage.qbo_invoice_percentage = parseFloat(parts[2]) || 100;
+    } else if (lTxt.startsWith('/change-order') || lTxt.startsWith('/co')) {
+      triage.intent = 'CHANGE_ORDER';
+      triage.qbo_line_items = txt.replace(/^\/(?:change-order|co)\s*/i, '').trim();
+    } else if (lTxt.startsWith('/oracle') || lTxt.startsWith('/spec')) {
+      triage.intent = 'ORACLE_QUERY';
+      triage.oracle_query = txt.replace(/^\/(?:oracle|spec)\s*/i, '').trim();
+    } else if (lTxt.startsWith('/inv') || lTxt.startsWith('/inventory')) {
+      triage.intent = 'INVENTORY_QUERY';
+      triage.structured_payload = { query: txt.replace(/^\/(?:inv|inventory)\s*/i, '').trim() };
+    } else if (lTxt.startsWith('/equip') || lTxt.startsWith('/equipment')) {
+      triage.intent = 'EQUIPMENT_QUERY';
+      triage.structured_payload = { query: txt.replace(/^\/(?:equip|equipment)\s*/i, '').trim() };
+    } else if (lTxt.startsWith('/ready') || lTxt.startsWith('/readiness')) {
+      triage.intent = 'READINESS_QUERY';
+      triage.qbo_customer_name = txt.replace(/^\/(?:ready|readiness)\s*/i, '').trim() || (site ? getSiteDisplayName(site) : null);
+    } else if (lTxt.startsWith('/query')) {
+      triage.intent = 'LEDGER_QUERY';
+    } else if (lTxt.startsWith('/dispatch') || lTxt.startsWith('/logistics')) {
+      triage.intent = 'LOGISTICS_DISPATCH';
+      triage.structured_payload = { item: txt.replace(/^\/(?:dispatch|logistics)\s*/i, '').trim() };
+    }
+  } else if (isStrongDispatchPhrase) {
+    triage.intent = 'LOGISTICS_DISPATCH';
+    const matchedSiteInDispatch = findMatchingSite(allSites, txt, null, lookupMaps);
+    if (matchedSiteInDispatch) {
+      triage.referenced_site_name = getSiteDisplayName(matchedSiteInDispatch);
+    }
+    triage.structured_payload = { item: txt };
+  } else if (!isShortAck && CONFIG.gemini.apiKey) {
+    const registeredSiteNames = allSites
+      .filter(s => !isExecutiveOrOperationalSite(s) && Boolean(String(s.fields?.['Site Name'] || '').trim()))
+      .map(s => getSiteDisplayName(s))
+      .filter(Boolean);
+
+    const routerPrompt =
+      'You are the conversational intent router for Titan OS (Bounce Padel).\n' +
+      'Registered Courts in Ledger: ' + JSON.stringify(registeredSiteNames.slice(0, 140)) + '\n' +
+      'Active Bound Site: ' + (site ? getSiteDisplayName(site) : 'None') + '\n' +
+      'Inbound Message: "' + txt + '"\n\n' +
+      'Choose the single best intent:\n' +
+      '- CREATE_ESTIMATE / CONVERT_ESTIMATE / CREATE_INVOICE / CHANGE_ORDER / AR_LOOKUP / QBO_ANALYST_QUERY\n' +
+      '- ORACLE_QUERY (engineering/blueprint/spec questions)\n' +
+      '- INSTALL_KIT_CHECKLIST (asking to display/show the installation kit BOM checklist)\n' +
+      '- INVENTORY_QUERY / INVENTORY_UPDATE / EQUIPMENT_QUERY / EQUIPMENT_UPDATE\n' +
+      '- READINESS_QUERY / COURT_SPECS_QUERY / NAVIGATION_QUERY / LEDGER_QUERY\n' +
+      '- LOGISTICS_DISPATCH (requesting tools/parts/supplies/delivery)\n' +
+      '- GENERAL_NOTE (casual/operational note)\n\n' +
+      'Return STRICTLY JSON: {"intent":"string","referenced_site_name":null,"qbo_customer_name":null,"qbo_estimate_number":null,"qbo_invoice_percentage":null,"qbo_line_items":null,"oracle_query":null,"structured_payload":{}}';
+
+    try {
+      const rRes = await callGeminiResilient(CONFIG, {
+        contents: [{ role: 'user', parts: [{ text: routerPrompt }] }],
+        generationConfig: { temperature: 0.0, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } }
+      }, true);
+      if (rRes && rRes.ok) {
+        const rData = await rRes.json();
+        const rawJson = (rData.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+        const parsedR = JSON.parse(stripServerJsonFences(rawJson));
+        triage = { ...triage, ...parsedR, transcript_en: txt };
+      }
+    } catch (rErr) {
+      console.warn('[Text Intent Router Fallback]:', rErr.message);
+    }
+  }
+
+  if (triage.intent === 'HELP_QUERY') {
+    const helpCard =
+      '⚡ *TITAN OS V6.4.5 | COMMANDS & ZERO-UI*\n' +
+      '──────────────────────────────\n' +
+      '• 📍 *Location Pin:* Bind active court (<=800m) + weather tripwires\n' +
+      '• 🎥 *Photos / Video:* Forensic milestone audit + Joy Cannon\n' +
+      '• 🎙️ *Voice / Text:* Natural language for almost everything\n' +
+      '• `/installkit` — Live Install Kit BOM checklist + voice/video sign-off\n' +
+      '• `/checkout` — Clear active court binding\n' +
+      '• `/field` `/fab` `/inoc` `/bookkeeping` — Role-scoped briefs\n' +
+      '• `/amend-hst [Ref]` — Retroactive 13% HST bill & PDF voucher\n' +
+      '• `/templates` `/joy-test` `/deliveries` `/pulse` — Diagnostics';
+    return await dM(dispatchTarget, helpCard);
+  }
+
+  if (triage.intent === 'INSTALL_KIT_CHECKLIST') {
+    if (!hasInventoryAccess && !hasBookkeepingAccess) {
+      return await dM(dispatchTarget, '🔒 Install Kit BOM checklists require Fabrication, Warehouse/Inventory, Bookkeeping, or Executive access.');
+    }
+    return await handleInstallKitCommand({
+      config: CONFIG,
+      rawText: triage.referenced_site_name || txt,
+      allSites,
+      boundSite: site,
+      lookupMaps,
+      worker,
+      callerIdentity,
+      speakerPhone,
+      dispatchTarget
+    });
+  }
+
+  if (triage.intent === 'NAVIGATION_QUERY') {
+    return await sendSiteDirectionsCard(CONFIG, txt, triage.referenced_site_name, allSites, site, lookupMaps, dispatchTarget);
+  }
+
+  if (triage.intent === 'COURT_SPECS_QUERY') {
+    return await handleCourtSpecsQuery(CONFIG, txt, triage.referenced_site_name, site, dispatchTarget);
+  }
+
+  if (triage.intent === 'QBO_ANALYST_QUERY') {
+    if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial ledger queries require Executive Leadership, Finance, or Sales roles.');
+    if (finance && typeof finance.handleQboExecutiveQuery === 'function') {
+      return await finance.handleQboExecutiveQuery(CONFIG, txt, dispatchTarget, dM, callerIdentity);
+    }
+    if (finance && typeof finance.handleARLookup === 'function') {
+      return await finance.handleARLookup(CONFIG, dispatchTarget, dM, callerIdentity, txt);
+    }
+  }
+
+  if (triage.intent === 'LEDGER_QUERY') {
+    return await executeLedgerQuery(CONFIG, txt, dispatchTarget);
+  }
+
+  if (triage.intent === 'CREATE_ESTIMATE' && finance?.handleEstimateCreation) {
+    if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
+    return await finance.handleEstimateCreation(CONFIG, triage, dispatchTarget, getActiveOracleURIs(), dM, dB);
+  }
+
+  if (triage.intent === 'CONVERT_ESTIMATE' && finance?.handleInvoiceApproval) {
+    if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
+    return await finance.handleInvoiceApproval(CONFIG, triage, dispatchTarget, dM, dB);
+  }
+
+  if (triage.intent === 'CREATE_INVOICE' && finance?.handleInvoiceCreation) {
+    if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
+    return await finance.handleInvoiceCreation(CONFIG, triage, dispatchTarget, getActiveOracleURIs(), dM, dB);
+  }
+
+  if (triage.intent === 'CHANGE_ORDER' && finance?.handleConversationalChangeOrder) {
+    if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
+    return await finance.handleConversationalChangeOrder(CONFIG, triage, dispatchTarget, getActiveOracleURIs(), dM, dB, callerIdentity);
+  }
+
+  if (triage.intent === 'AR_LOOKUP') {
+    if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial ledger queries are restricted to Executive Leadership, Finance, or Sales roles.');
+    if (finance && typeof finance.handleQboExecutiveQuery === 'function') {
+      return await finance.handleQboExecutiveQuery(CONFIG, txt, dispatchTarget, dM, callerIdentity);
+    }
+    if (finance?.handleARLookup) return await finance.handleARLookup(CONFIG, dispatchTarget, dM, callerIdentity, txt);
+  }
+
+  if (triage.intent === 'ORACLE_QUERY' && oracle?.handleOracleQuery) {
+    return await oracle.handleOracleQuery(CONFIG, triage, dispatchTarget, getActiveOracleURIs(), dM);
+  }
+
+  if (triage.intent === 'INVENTORY_QUERY' && inventory?.handleSpokenInventorySnapshot) {
+    if (!hasInventoryAccess && !hasBookkeepingAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Inventory queries require Fabrication, Central Warehouse and Inventory, Bookkeeping, or Executive roles.');
+    if (metrics && metrics.incrementMetric) metrics.incrementMetric('inventory_queries');
+    return await inventory.handleSpokenInventorySnapshot(CONFIG, txt, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
+  }
+
+  if (triage.intent === 'INVENTORY_UPDATE' && inventory?.handleSpokenInventoryUpdate) {
+    if (!hasInventoryAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Inventory mutations require Fabrication or Central Warehouse and Inventory roles.');
+    callerIdentity.activeSite = site;
+    return await inventory.handleSpokenInventoryUpdate(CONFIG, txt, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
+  }
+
+  if (triage.intent === 'EQUIPMENT_QUERY' && inventory?.handleSpokenEquipmentQuery) {
+    if (!hasInventoryAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Equipment queries require Logistics, Warehouse, iNOC, or Executive roles.');
+    return await inventory.handleSpokenEquipmentQuery(CONFIG, txt, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
+  }
+
+  if (triage.intent === 'EQUIPMENT_UPDATE' && inventory?.handleSpokenEquipmentUpdate) {
+    if (!hasInventoryAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Equipment mutations require Logistics, Warehouse, iNOC, or Executive roles.');
+    return await inventory.handleSpokenEquipmentUpdate(CONFIG, txt, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
+  }
+
+  if (triage.intent === 'READINESS_QUERY') {
+    const targetSiteName = triage.qbo_customer_name || triage.referenced_site_name || (site ? getSiteDisplayName(site) : null);
+    if (!targetSiteName) return await dM(dispatchTarget, '⚠️ Please specify a court name.');
+    return await evaluateVirtualSiteReadiness(CONFIG, targetSiteName, dispatchTarget);
+  }
+
+  if (triage.intent === 'LOGISTICS_DISPATCH') {
+    return await dispatchLogisticsSwarmBroadcast({
+      triage,
+      rawText: txt,
+      allSites,
+      boundSite: site,
+      lookupMaps,
+      allWorkers,
+      callerIdentity,
+      speakerPhone,
+      dispatchTarget,
+      displayBotPhone,
+      dM
+    });
+  }
+
+  if (isShortAck) {
+    return;
+  }
+
+  await handleDynamicSiteUpdate({
+    config: CONFIG,
+    rawText: txt,
+    triage,
+    allSites,
+    boundSite: site,
+    lookupMaps,
+    callerIdentity,
+    dispatchTarget,
+    sourceTag: 'TEXT UPDATE'
+  });
+}
+
 // ====================================================================
 // 4C. MAIN META GRAPH API WEBHOOK CONTROLLER (SINGLE-THREADED ATOMIC)
 // ====================================================================
@@ -8199,7 +10411,6 @@ app.post('/webhook', async (req, res) => {
       site = allSites.find(s => s.id === sessionSiteId) || null;
     }
 
-    // Gate WhatsApp Group ID auto-binding strictly to actual group threads so 1:1 DMs never silently re-bind after /checkout
     if (!site && isGroupMessage && allSites.length > 0) {
       site = allSites.find(s => {
         const gid = String(s.fields['WhatsApp Group ID'] || s.fields['Client Whatsapp Group ID'] || s.fields['Client WhatsApp Group ID'] || '').replace(/\D/g, '');
@@ -8225,2117 +10436,69 @@ app.post('/webhook', async (req, res) => {
       return;
     }
 
-    // Unified interactive reply handler: supports both standard 3-button replies and 10-row Interactive List drawer replies
     const interactiveButtonId = message.interactive?.button_reply?.id || message.interactive?.list_reply?.id || '';
+
+    const webhookCtx = {
+      message,
+      messageId,
+      interactiveButtonId,
+      speakerPhone,
+      dispatchTarget,
+      displayBotPhone,
+      site,
+      worker,
+      callerIdentity,
+      userRoles,
+      isMasterAdmin,
+      allSites,
+      allWorkers,
+      allContacts,
+      lookupMaps,
+      hasPayrollAccess,
+      hasBookkeepingAccess,
+      hasFinanceAccess,
+      hasInventoryAccess,
+      canAssignSubscribers,
+      canRemoteBind,
+      send3Arg
+    };
+
     if (interactiveButtonId) {
-      if (interactiveButtonId.startsWith('CLAIM_ASSIGN_') || interactiveButtonId.startsWith('DONE_ASSIGN_')) {
-        await handleBroadcastAssignmentAction(
-          interactiveButtonId,
-          worker,
-          callerIdentity,
-          speakerPhone,
-          dispatchTarget,
-          allSites,
-          allWorkers
-        );
-        return;
-      }
-
-      if (interactiveButtonId.startsWith('RCPT_ACCEPT_') || interactiveButtonId.startsWith('RCPT_COMPANY_')) {
-        if (!hasPayrollAccess) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Access Denied. Receipt reimbursement triage requires the *Payroll* role pill.');
-        }
-        if (finance && typeof finance.handleReceiptDecision === 'function') {
-          await finance.handleReceiptDecision(
-            CONFIG,
-            interactiveButtonId,
-            dispatchTarget,
-            (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m),
-            airtableWriteWithAutoDrop
-          );
-        }
-        return;
-      }
-
-      if (interactiveButtonId.startsWith('QBO_POST_BILLS_') || interactiveButtonId.startsWith('QBO_SKIP_BILLS_')) {
-        if (!hasPayrollAccess) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Access Denied. Approving crew payouts and Supplier Bills requires the *Payroll* role pill.');
-        }
-        if (finance && typeof finance.executeApprovedQboPayoutBatch === 'function') {
-          await finance.executeApprovedQboPayoutBatch(
-            CONFIG,
-            interactiveButtonId,
-            dispatchTarget,
-            (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m),
-            airtableWriteWithAutoDrop
-          );
-        }
-        return;
-      }
-
-      if (interactiveButtonId.startsWith('RENT_CONFIRM_') || interactiveButtonId.startsWith('RENT_SKIP_')) {
-        if (!hasPayrollAccess) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Access Denied. Confirming rent receipts requires the *Payroll* role pill.');
-        }
-        if (finance && typeof finance.handleRentDecision === 'function') {
-          await finance.handleRentDecision(
-            CONFIG,
-            interactiveButtonId,
-            dispatchTarget,
-            (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m),
-            airtableWriteWithAutoDrop
-          );
-        }
-        return;
-      }
-
-      if (interactiveButtonId.startsWith('REPLY_CLIENT_')) {
-        const targetClientPhone = interactiveButtonId.replace('REPLY_CLIENT_', '').trim();
-        const existing = clientReplySessions.get(speakerPhone) || {};
-        const clientLabel = existing.targetPhone === targetClientPhone ? existing.clientName : ('+' + (targetClientPhone));
-        const siteLabel = existing.targetPhone === targetClientPhone ? existing.siteName : 'Bounce Padel';
-
-        clientReplySessions.set(speakerPhone, {
-          active: true,
-          targetPhone: targetClientPhone,
-          clientName: clientLabel,
-          siteName: siteLabel,
-          timestamp: Date.now()
-        });
-
-        await whatsapp.sendWhatsAppMessage(
-          CONFIG,
-          dispatchTarget,
-          ('🎙️ *Client Reply Mode Active*\nSend a voice note or text now to reply directly to *' + (clientLabel) + '* (' + (siteLabel) + ') on WhatsApp.\n_Reply "cancel" to exit._')
-        );
-        return;
-      }
-
-      if (
-        interactiveButtonId === 'DRAFT_REPLY' ||
-        interactiveButtonId.startsWith('DRAFT_REPLY_') ||
-        interactiveButtonId.startsWith('DRAFT_SONLY_') ||
-        interactiveButtonId.startsWith('DRAFT_RALL_')
-      ) {
-        const isReplyAll = interactiveButtonId.startsWith('DRAFT_RALL_');
-        const replyTargetEmail = interactiveButtonId
-          .replace(/^(?:DRAFT_REPLY_|DRAFT_SONLY_|DRAFT_RALL_|DRAFT_REPLY)/, '')
-          .trim()
-          .toLowerCase() || null;
-
-        const storedThread = (replyTargetEmail && recentEmailThreadsBySender.get(replyTargetEmail)) || null;
-        const existingSession = storedThread ? { ...storedThread } : (draftingSessions.get(speakerPhone) || {});
-        const threadCcList = Array.isArray(existingSession.ccList) ? [...existingSession.ccList] : [];
-        const activeCcList = isReplyAll ? [...threadCcList] : [];
-
-        draftingSessions.set(speakerPhone, {
-          ...existingSession,
-          active: true,
-          targetEmail: replyTargetEmail || existingSession.targetEmail || null,
-          ccList: threadCcList,
-          activeCcList,
-          lockedUntil: null
-        });
-
-        const toLabel = replyTargetEmail || existingSession.targetEmail || 'recipient';
-        const suggestedHint = existingSession.suggestedDraft
-          ? '\n💡 _Tip: Reply "Send suggested" to send the pre-written draft immediately, or dictate your own._'
-          : '';
-        const modeBanner = isReplyAll && activeCcList.length > 0
-          ? ('🎙️ *Drafting Mode Active (Reply All)*\n*To:* ' + (toLabel) + '\n*CC:* ' + (activeCcList.join(', ')) + '\n\nSend a voice note or text now to draft your reply.' + (suggestedHint))
-          : ('🎙️ *Drafting Mode Active' + (threadCcList.length > 0 ? ' (Sender Only)' : '') + '*\n*To:* ' + (toLabel) + (threadCcList.length > 0 ? ('\n_(Original CC excluded — say "Reply all" if you want them copied)_') : '') + '\n\nSend a voice note or text now to draft your reply.' + (suggestedHint));
-
-        await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, modeBanner);
-        return;
-      }
-
-      if (interactiveButtonId === 'SEND_DRAFTED_EMAIL' || interactiveButtonId === 'SEND_DRAFTED_RALL' || interactiveButtonId.startsWith('SEND_SUGGESTED_')) {
-        const quickTargetEmail = interactiveButtonId.startsWith('SEND_SUGGESTED_')
-          ? interactiveButtonId.replace('SEND_SUGGESTED_', '').trim().toLowerCase()
-          : null;
-        const session = (quickTargetEmail && recentEmailThreadsBySender.get(quickTargetEmail))
-          ? { ...recentEmailThreadsBySender.get(quickTargetEmail) }
-          : draftingSessions.get(speakerPhone);
-
-        if (!session || !(session.draftedBody || session.suggestedDraft)) {
-          await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ Drafting session expired or target email missing.');
-          return;
-        }
-        if (interactiveButtonId === 'SEND_DRAFTED_RALL' && Array.isArray(session.ccList) && session.ccList.length > 0) {
-          session.activeCcList = [...session.ccList];
-        }
-        await dispatchSessionEmail(CONFIG, session, quickTargetEmail, speakerPhone, dispatchTarget, allContacts);
-        return;
-      }
-
-      if (interactiveButtonId.startsWith('CLAIM_LOG_') || interactiveButtonId.startsWith('DONE_LOG_')) {
-        const ticketId = interactiveButtonId.split('_').pop();
-        const btnTitle = message.interactive?.button_reply?.title || message.interactive?.list_reply?.title || 'Updated Status';
-        const isDone = interactiveButtonId.startsWith('DONE_LOG_');
-        const statusUpdate = isDone ? 'Complete' : 'In Progress';
-        const nowIso = new Date().toISOString();
-
-        try {
-          const swarmEntry = activeLogisticsSwarms.get(ticketId) || null;
-
-          if (!isDone && swarmEntry?.claimedByPhone && swarmEntry.claimedByPhone !== speakerPhone) {
-            await whatsapp.sendWhatsAppMessage(
-              CONFIG,
-              dispatchTarget,
-              ('🔒 *Already Claimed*\n*' + (swarmEntry.claimedByName) + '* already claimed this dispatch for *' + (swarmEntry.targetSiteName) + '* ("' + (swarmEntry.requestedItem) + '"). Stand down — no duplicate run needed.')
-            );
-            return;
-          }
-
-          let existingNotes = '';
-          let existingStartTime = null;
-          let directionsStr = '';
-          let targetSiteName = swarmEntry?.targetSiteName || 'the site';
-          let requesterPhone = swarmEntry?.requesterPhone || null;
-          let requestedItemSummary = swarmEntry?.requestedItem || 'logistics request';
-
-          const openAssignments = await fetchAllAirtableRecords(airtableSchemaCache.assignmentsTable, ('RECORD_ID()=\'' + (ticketId) + '\''));
-
-          if (openAssignments.length > 0) {
-            const recFields = openAssignments[0].fields || {};
-            existingNotes = String(recFields['Notes'] || '');
-            existingStartTime = recFields['Start Time'] || null;
-
-            const reqMatch = existingNotes.match(/\[(?:MISSING_KIT_ITEM\]\s*\[)?(?:FAB DEFECT \/ )?FIELD REQUEST\]\s*[^(]+\((\d{10,15})\)\s*at\s*([^:]+):\s*([^\n]+)/i);
-            if (reqMatch) {
-              requesterPhone = reqMatch[1];
-              targetSiteName = reqMatch[2].trim();
-              requestedItemSummary = reqMatch[3].trim();
-            }
-
-            const siteArr = recFields['Sites'] || recFields['Site'];
-            if (Array.isArray(siteArr) && siteArr.length > 0) {
-              const boundSite = allSites.find(s => s.id === siteArr[0]);
-              if (boundSite) {
-                targetSiteName = getSiteDisplayName(boundSite);
-                const coords = await whatsapp.resolveCoordinates(CONFIG, memoryCache, boundSite, airtableWriteWithAutoDrop);
-                if (coords) {
-                  directionsStr = ('\n\n🚗 *Tap to Navigate:*\nhttps://www.google.com/maps/dir/?api=1&destination=' + (coords.lat) + ',' + (coords.lon) + '&dir_action=navigate');
-                }
-              }
-            }
-
-            if (!directionsStr) {
-              const gpsMatch = existingNotes.match(/GPS:\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/i);
-              if (gpsMatch) {
-                directionsStr = ('\n\n🚗 *Tap to Navigate:*\nhttps://www.google.com/maps/dir/?api=1&destination=' + (gpsMatch[1]) + ',' + (gpsMatch[2]) + '&dir_action=navigate');
-              }
-            }
-          }
-
-          const stampLine = ('[' + (nowIso) + '] ' + (callerIdentity.name) + ' clicked: ' + (btnTitle));
-          const updatedNotes = existingNotes ? ('' + (existingNotes) + '\n' + (stampLine)) : stampLine;
-
-          const patchFields = {
-            'Status': statusUpdate,
-            'Notes': updatedNotes
-          };
-          if (worker && worker.id) {
-            patchFields['Worker'] = [worker.id];
-          }
-          if (!isDone) {
-            if (!existingStartTime) patchFields['Start Time'] = nowIso;
-          } else {
-            if (!existingStartTime) patchFields['Start Time'] = nowIso;
-            patchFields['End Time'] = nowIso;
-          }
-
-          await airtableWriteWithAutoDrop('Daily Assignments', patchFields, ticketId);
-
-          if (swarmEntry) {
-            if (!isDone) {
-              swarmEntry.claimedByName = callerIdentity.name;
-              swarmEntry.claimedByPhone = speakerPhone;
-            } else {
-              swarmEntry.completedByName = callerIdentity.name;
-              activeLogisticsSwarms.delete(ticketId);
-            }
-          }
-
-          const updateMsg = isDone
-            ? ('✅ *Dispatch Completed*\nTicket for *' + (targetSiteName) + '* sealed as Complete by ' + (callerIdentity.name) + '. Great job.')
-            : ('✅ *Dispatch Claimed*\n' + (callerIdentity.name) + ' is now assigned to the ticket for *' + (targetSiteName) + '*. Drive safe.' + (directionsStr));
-
-          await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, updateMsg);
-
-          if (requesterPhone && requesterPhone !== dispatchTarget && requesterPhone !== speakerPhone) {
-            const requesterNotice = isDone
-              ? ('✅ *Dispatch Completed:*\n' + (callerIdentity.name) + ' has marked your request (*' + (requestedItemSummary) + '*) for *' + (targetSiteName) + '* as Complete.')
-              : ('🚚 *Dispatch Update:*\n' + (callerIdentity.name) + ' has claimed your request (*' + (requestedItemSummary) + '*) for *' + (targetSiteName) + '* and is en route.');
-            await whatsapp.sendWhatsAppMessage(CONFIG, requesterPhone, requesterNotice).catch(() => {});
-          }
-
-          if (swarmEntry && Array.isArray(swarmEntry.targetPhones)) {
-            const peerNotice = isDone
-              ? ('✅ *Dispatch Completed by ' + (callerIdentity.name) + '*\n📍 *Site:* ' + (targetSiteName) + '\n📦 *Items:* "' + (requestedItemSummary) + '"')
-              : ('🔒 *Dispatch Claimed by ' + (callerIdentity.name) + '*\n📍 *Site:* ' + (targetSiteName) + '\n📦 *Items:* "' + (requestedItemSummary) + '"\n_Stand down — ' + (callerIdentity.name) + ' has this run covered._');
-
-            for (const peerPhone of swarmEntry.targetPhones) {
-              if (peerPhone === speakerPhone || peerPhone === dispatchTarget || peerPhone === requesterPhone) continue;
-              await whatsapp.sendWhatsAppMessage(CONFIG, peerPhone, peerNotice).catch(() => {});
-            }
-          }
-        } catch (e) {
-          console.warn('[Team Logistics Claim Error]', e.message);
-          await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ Failed to update dispatch ticket status on the ledger.');
-        }
-        return;
-      }
-
-      if (interactiveButtonId.startsWith('CLAIM_DISPATCH_')) {
-        const parts = interactiveButtonId.split('_');
-        const assignmentId = parts[2];
-        const requesterPhone = parts[3];
-
-        try {
-          await airtableWriteWithAutoDrop('Daily Assignments', {
-            'Worker': worker ? [worker.id] : [],
-            'Status': 'In Progress'
-          }, assignmentId);
-
-          let directionsStr = '';
-          let targetSiteName = 'the site';
-          const openAssignments = await fetchAllAirtableRecords(airtableSchemaCache.assignmentsTable, ('RECORD_ID()=\'' + (assignmentId) + '\''));
-
-          if (openAssignments.length > 0) {
-            const siteArr = openAssignments[0].fields['Sites'] || openAssignments[0].fields['Site'];
-            if (siteArr && siteArr.length > 0) {
-              const boundSite = allSites.find(s => s.id === siteArr[0]);
-              if (boundSite) {
-                targetSiteName = getSiteDisplayName(boundSite);
-                const coords = await whatsapp.resolveCoordinates(CONFIG, memoryCache, boundSite, airtableWriteWithAutoDrop);
-                if (coords) {
-                  directionsStr = ('\n\n🚗 *Tap to Navigate:*\nhttps://www.google.com/maps/dir/?api=1&destination=' + (coords.lat) + ',' + (coords.lon) + '&dir_action=navigate');
-                }
-              }
-            }
-          }
-          await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('✅ *Dispatch Claimed*\n' + (callerIdentity.name) + ' is now the owner of this ticket for ' + (targetSiteName) + '. Drive safe.' + (directionsStr)));
-
-          if (requesterPhone && requesterPhone !== dispatchTarget) {
-            await whatsapp.sendWhatsAppMessage(CONFIG, requesterPhone, ('🚚 *Dispatch Update:*\n' + (callerIdentity.name) + ' has accepted your request and is en route to ' + (targetSiteName) + '.'));
-          }
-        } catch (e) {
-          console.warn('[Logistics Claim Error]', e);
-          await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ Failed to claim dispatch on the ledger.');
-        }
-        return;
-      }
-
-      if (interactiveButtonId.startsWith('BIND_SITE_')) {
-        pendingCourtSelections.delete(speakerPhone);
-        const selectedSiteId = interactiveButtonId.replace('BIND_SITE_', '');
-        const selectedSite = allSites.find(s => s.id === selectedSiteId);
-        if (selectedSite) {
-          await completeSiteBindingFlow(selectedSite, worker, callerIdentity, dispatchTarget, speakerPhone);
-        }
-        return;
-      }
-
-      if (interactiveButtonId.startsWith('QBO_EMAIL_EST_')) {
-        if (!hasFinanceAccess) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
-        }
-        const estId = interactiveButtonId.replace('QBO_EMAIL_EST_', '');
-        await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⏳ Dispatching Estimate PDF via QuickBooks...');
-        try {
-          const emailRes = await finance.sendQboTransactionEmail(CONFIG, 'estimate', estId);
-          if (emailRes) {
-            await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '✅ *Estimate Dispatched:*\nOfficial QuickBooks PDF delivered to client.');
-          } else {
-            await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ QuickBooks could not send email. Verify client email address.');
-          }
-        } catch (emailErr) {
-          await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ Failed to send estimate email.');
-        }
-        return;
-      }
-
-      if (interactiveButtonId.startsWith('QBO_EMAIL_INV_')) {
-        if (!hasFinanceAccess) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
-        }
-        const invId = interactiveButtonId.replace('QBO_EMAIL_INV_', '');
-        await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⏳ Dispatching Invoice PDF via QuickBooks...');
-        try {
-          const emailRes = await finance.sendQboTransactionEmail(CONFIG, 'invoice', invId);
-          if (emailRes) {
-            await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '✅ *Invoice Dispatched:*\nOfficial QuickBooks Invoice delivered to client.');
-          } else {
-            await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ QuickBooks could not send invoice email.');
-          }
-        } catch (emailErr) {
-          await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ Failed to send invoice email.');
-        }
-        return;
-      }
-
-      if (interactiveButtonId.startsWith('QBO_CONVERT_')) {
-        if (!hasFinanceAccess) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
-        }
-        const parts = interactiveButtonId.split('_');
-        const estimateId = parts[2];
-        const percentage = parseFloat(parts[3]) || 100;
-        await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('⏳ Converting estimate into active ' + (percentage) + '% invoice...'));
-
-        try {
-          const estData = await finance.qboApiRequest(CONFIG, ('/estimate/' + (estimateId)));
-          const estimate = estData?.Estimate;
-          if (!estimate) {
-            return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('⚠️ Could not locate estimate #' + (estimateId) + '.'));
-          }
-
-          const defaultItemRef = finance.getDefaultQboItemRef
-            ? await finance.getDefaultQboItemRef(CONFIG)
-            : { value: '1', name: 'Services' };
-          const defaultTaxRef = finance.resolveQboTaxCode
-            ? await finance.resolveQboTaxCode(CONFIG, true)
-            : { value: 'TAX' };
-
-          const invLines = [];
-          const estLines = (estimate.Line || []).filter(l => l.DetailType === 'SalesItemLineDetail');
-
-          if (estLines.length > 0) {
-            for (const line of estLines) {
-              const origAmt = parseFloat(line.Amount) || 0;
-              const drawAmt = parseFloat((origAmt * (percentage / 100)).toFixed(2));
-              invLines.push({
-                Amount: drawAmt,
-                DetailType: 'SalesItemLineDetail',
-                Description: ('Progress Draw (' + (percentage) + '%) - ' + (line.Description || 'Bounce Padel Court Construction')),
-                SalesItemLineDetail: {
-                  Qty: line.SalesItemLineDetail?.Qty || 1,
-                  UnitPrice: drawAmt,
-                  ItemRef: line.SalesItemLineDetail?.ItemRef || { value: String(defaultItemRef.value) },
-                  TaxCodeRef: line.SalesItemLineDetail?.TaxCodeRef || { value: String(defaultTaxRef.value) }
-                }
-              });
-            }
-          } else {
-            const totalAmt = parseFloat(estimate.TotalAmt) || 0;
-            const drawAmt = parseFloat((totalAmt * (percentage / 100)).toFixed(2));
-            invLines.push({
-              Amount: drawAmt,
-              DetailType: 'SalesItemLineDetail',
-              Description: ('Progress Draw (' + (percentage) + '%) against Estimate #' + (estimate.DocNumber || estimate.Id)),
-              SalesItemLineDetail: {
-                Qty: 1,
-                UnitPrice: drawAmt,
-                ItemRef: { value: String(defaultItemRef.value) },
-                TaxCodeRef: { value: String(defaultTaxRef.value) }
-              }
-            });
-          }
-
-          const nextSeqDocNum = await getNextSequentialQboInvoiceNumber(CONFIG);
-          const invPayload = {
-            ...(nextSeqDocNum ? { DocNumber: nextSeqDocNum } : {}),
-            CustomerRef: { value: String(estimate.CustomerRef.value), name: estimate.CustomerRef.name },
-            GlobalTaxCalculation: 'TaxExcluded',
-            Line: invLines,
-            LinkedTxn: [{ TxnId: estimate.Id, TxnType: 'Estimate' }]
-          };
-          if (estimate.BillEmail) invPayload.BillEmail = estimate.BillEmail;
-          if (estimate.BillAddr) invPayload.BillAddr = estimate.BillAddr;
-
-          const cleanInvPayload = sanitizeOutgoingInvoicePayload(invPayload, {
-            isRentInvoice: false,
-            allowExplicitDocNumber: Boolean(nextSeqDocNum)
-          });
-
-          let invRes = null;
-          try {
-            invRes = await finance.qboApiRequest(CONFIG, '/invoice', 'POST', cleanInvPayload);
-          } catch (docNumCollisionErr) {
-            if (cleanInvPayload.DocNumber) {
-              console.warn('[QBO Sequential DocNumber Retry] Retrying progress draw without explicit DocNumber:', docNumCollisionErr.message);
-              const fallbackPayload = { ...cleanInvPayload };
-              delete fallbackPayload.DocNumber;
-              invRes = await finance.qboApiRequest(CONFIG, '/invoice', 'POST', fallbackPayload);
-            } else {
-              throw docNumCollisionErr;
-            }
-          }
-
-          if ((!invRes || !invRes.Invoice?.Id) && cleanInvPayload.DocNumber) {
-            const fallbackPayload = { ...cleanInvPayload };
-            delete fallbackPayload.DocNumber;
-            invRes = await finance.qboApiRequest(CONFIG, '/invoice', 'POST', fallbackPayload);
-          }
-
-          const inv = invRes?.Invoice;
-          if (!inv || !inv.Id) {
-            return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ QuickBooks rejected the progress draw invoice payload.');
-          }
-          if (metrics && metrics.incrementMetric) metrics.incrementMetric('invoices_generated');
-
-          const invoiceNum = inv.DocNumber || inv.Id || 'Issued';
-          const invTotal = inv.TotalAmt ? parseFloat(inv.TotalAmt).toFixed(2) : '0.00';
-
-          const successCard = '🧾 *TITAN OS | PROGRESS DRAW INVOICE ISSUED*\n' +
-                              '──────────────────────────────\n' +
-                              ('*Invoice:* #' + (invoiceNum) + '\n') +
-                              ('*Client:* ' + (estimate.CustomerRef.name) + '\n') +
-                              ('*Estimate Ref:* #' + (estimate.DocNumber || estimate.Id) + '\n') +
-                              ('*Draw Split:* ' + (percentage) + '%\n') +
-                              ('*Total (Inc. Tax):* \x24' + (invTotal) + ' CAD\n') +
-                              '──────────────────────────────\n' +
-                              '✅ Invoice sealed in QuickBooks Online.';
-
-          const buttons = [{ id: ('QBO_EMAIL_INV_' + (inv.Id)), title: 'Email Invoice' }];
-          await whatsapp.sendWhatsAppButtons(CONFIG, dispatchTarget, successCard, buttons);
-        } catch (convErr) {
-          await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, 'Headquarters is finalizing the ledger sync for this invoice.');
-        }
-        return;
-      }
-
-      if (interactiveButtonId.startsWith('QBO_APPROVE_CO_')) {
-        if (!hasFinanceAccess) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
-        }
-        const coEstimateId = interactiveButtonId.replace('QBO_APPROVE_CO_', '');
-        try {
-          await finance.qboApiRequest(CONFIG, '/estimate?operation=update', 'POST', {
-            Id: coEstimateId,
-            SyncToken: '0',
-            TxnStatus: 'Accepted'
-          });
-          await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('✅ *TITAN OS | CHANGE-ORDER SEALED*\nScope approved on QBO Estimate #' + (coEstimateId) + '. Authorized to proceed.'));
-        } catch (coApproveErr) {
-          await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, 'Headquarters is finalizing the change-order ledger sync.');
-        }
-        return;
-      }
+      const handledInteractive = await handleWebhookInteractiveAction(webhookCtx);
+      if (handledInteractive) return;
     }
 
-    // ------------------------------------------------------------------
-    // ROUTE B: GEOSPATIAL LOCATION PIN CHECK-IN (<= 800m HAVERSINE)
-    // ------------------------------------------------------------------
     if (message.type === 'location') {
-      console.log('[Location Triage] Received pin from ' + (speakerPhone) + ' in thread ' + (dispatchTarget) + '. Triggering reaction...');
-
-      try {
-        await whatsapp.sendWhatsAppReaction(CONFIG, dispatchTarget, messageId, '📍');
-      } catch (e) {
-        console.error('[Meta API] Reaction Error:', e.message);
-      }
-      const userLat = message.location?.latitude;
-      const userLon = message.location?.longitude;
-
-      if (userLat && userLon) {
-        whatsapp.lastDroppedCoordinates.set(speakerPhone, { lat: userLat, lon: userLon, timestamp: Date.now() });
-
-        let currentSites = [];
-        try {
-          currentSites = await getCachedSites(true);
-        } catch (cacheError) {
-          console.error('[Cache Error] Failed to retrieve sites:', cacheError.message);
-        }
-
-        const nearby = [];
-
-        for (const s of currentSites) {
-          if (isExecutiveOrOperationalSite(s) || !String(s.fields?.['Site Name'] || '').trim()) continue;
-          try {
-            const coords = await whatsapp.resolveCoordinates(CONFIG, memoryCache, s, airtableWriteWithAutoDrop);
-            if (coords) {
-              const dist = whatsapp.haversineDistanceKm(userLat, userLon, coords.lat, coords.lon) * 1000;
-              if (dist <= 800) nearby.push({ site: s, distance: dist });
-            }
-          } catch (geocodeError) {
-            console.warn('[Geocoding Error] Failed to resolve coordinates for site ' + (s.id) + ':', geocodeError.message);
-          }
-        }
-
-        nearby.sort((a, b) => {
-          const distDiff = Math.round(a.distance) - Math.round(b.distance);
-          if (Math.abs(distDiff) > 5) return distDiff;
-          return getSiteDisplayName(a.site).localeCompare(getSiteDisplayName(b.site), undefined, { numeric: true, sensitivity: 'base' });
-        });
-
-        if (nearby.length === 1) {
-          console.log('[Location Triage] Single site found (' + (getSiteDisplayName(nearby[0].site)) + '). Binding context.');
-          pendingCourtSelections.delete(speakerPhone);
-          await completeSiteBindingFlow(nearby[0].site, worker, callerIdentity, dispatchTarget, speakerPhone);
-        } else if (nearby.length > 1) {
-          const candidateRecords = nearby.map(n => {
-            n.site.distanceMeters = n.distance;
-            return n.site;
-          });
-          pendingCourtSelections.set(speakerPhone, {
-            candidates: candidateRecords,
-            timestamp: Date.now()
-          });
-
-          if (nearby.length <= 3) {
-            console.log('[Location Triage] ' + (nearby.length) + ' sites found within 800m. Dispatching interactive buttons.');
-            const buttons = nearby.map((n) => {
-              let safeTitle = getSiteDisplayName(n.site).trim();
-              if (safeTitle.length > 20) {
-                safeTitle = safeTitle.substring(0, 20).trim();
-              }
-              return {
-                id: ('BIND_SITE_' + (n.site.id)),
-                title: safeTitle
-              };
-            });
-            await whatsapp.sendWhatsAppButtons(CONFIG, dispatchTarget, '📍 Multiple courts detected within 800m. Select or speak your active court:', buttons);
-          } else if (nearby.length <= 10) {
-            console.log('[Location Triage] ' + (nearby.length) + ' sites found within 800m. Dispatching Native Interactive List Drawer.');
-            const rows = nearby.map((n) => {
-              const fullTitle = getSiteDisplayName(n.site).trim();
-              const rawGate = replaceGateNumbersWithNames(String(n.site.fields?.['Current Gate'] || n.site.fields?.['Workflow Mode'] || 'Ready'), 'en', n.site);
-              const distLabel = (Math.round(n.distance || 0) + 'm • ' + rawGate).slice(0, 72);
-              return {
-                id: ('BIND_SITE_' + (n.site.id)),
-                title: fullTitle,
-                fullTitle,
-                description: distLabel
-              };
-            });
-            await sendWhatsAppInteractiveList(
-              CONFIG,
-              dispatchTarget,
-              ('📍 *' + (nearby.length) + ' courts detected within 800m.*\nTap the menu below (or reply/speak the court name) to bind your active court:'),
-              ('Select Court (' + (nearby.length) + ')'),
-              rows,
-              'Nearby Courts'
-            );
-          } else {
-            console.log('[Location Triage] ' + (nearby.length) + ' sites found within 800m (>10 Meta list cap). Dispatching numbered prompt.');
-            const multiPrompt = whatsapp.buildMultiCourtPrompt
-              ? whatsapp.buildMultiCourtPrompt(candidateRecords, 800)
-              : ('📍 Multiple courts found within 800m. Reply or speak the court number or name:\n' +
-                (candidateRecords.map((s, idx) => ('' + (idx + 1) + '. ' + (getSiteDisplayName(s)) + ' (' + (Math.round(s.distanceMeters || 0)) + 'm)')).join('\n')));
-            await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, multiPrompt);
-          }
-        } else {
-          console.log('[Site Engine] Unmapped location pin dropped at (' + (userLat.toFixed(5)) + ', ' + (userLon.toFixed(5)) + ') by ' + (speakerPhone));
-
-          pendingNewSiteRequests.set(speakerPhone, {
-            lat: userLat,
-            lon: userLon,
-            timestamp: Date.now()
-          });
-
-          const promptMsg = '📍 *UNREGISTERED LOCATION DETECTED*\n' +
-            '━━━━━━━━━━━━━━━━━━━━\n' +
-            ('Coordinates: `' + (userLat.toFixed(5)) + ', ' + (userLon.toFixed(5)) + '`\n') +
-            'No Bounce Padel courts were located within 800m.\n\n' +
-            'Would you like to register this as a *NEW SITE*?\n\n' +
-            'Send a *voice note* or *text* with the site name & specs:\n' +
-            '*CREATE SITE: [Site Name]*\n' +
-            '_(e.g., CREATE SITE: Fairgrounds Yorkdale Court 1 — or voice multiple courts with specs)_';
-
-          await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, promptMsg);
-        }
-      }
+      await handleWebhookLocationPin(webhookCtx);
       return;
     }
 
-    // ------------------------------------------------------------------
-    // ROUTE C: VISUAL MEDIA BURST INGESTION (3,500ms SLIDING DEBOUNCE)
-    // ------------------------------------------------------------------
     if (message.type === 'video' || message.type === 'image' || message.type === 'document') {
-      const mediaObj = message[message.type];
-      const mediaId = mediaObj.id;
-      const mimeType = mediaObj.mime_type || (message.type === 'video' ? 'video/mp4' : 'image/jpeg');
-
-      if (metrics && metrics.incrementMetric) metrics.incrementMetric('photos_processed');
-
-      await whatsapp.sendWhatsAppReaction(CONFIG, dispatchTarget, messageId, message.type === 'video' ? '🎥' : '🧾');
-
-      let mediaBuffer = null;
-      let mediaUri = null;
-
-      if (CONFIG.meta.accessToken && mediaId) {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 25000);
-        try {
-          const metaMediaRes = await fetch(('' + (CONFIG.meta.graphApiUrl) + '/' + (mediaId)), {
-            headers: { 'Authorization': ('Bearer ' + (CONFIG.meta.accessToken)) },
-            signal: controller.signal
-          });
-          const metaMediaData = await metaMediaRes.json().catch(() => ({}));
-          if (metaMediaRes.ok && metaMediaData?.url) {
-            const mediaBufferRes = await fetch(metaMediaData.url, {
-              headers: { 'Authorization': ('Bearer ' + (CONFIG.meta.accessToken)) },
-              signal: controller.signal
-            });
-            if (mediaBufferRes.ok) {
-              mediaBuffer = Buffer.from(await mediaBufferRes.arrayBuffer());
-            }
-          }
-        } catch (downloadErr) {
-          console.warn('[Media Ingress] Download failed/timed out for ' + (mediaId) + ':', downloadErr.message);
-          await whatsapp.sendWhatsAppMessage(
-            CONFIG,
-            dispatchTarget,
-            ('⚠️ *Media Download Timed Out*\nMeta\'s servers took too long to transfer that ' + (message.type) + '. Please resend it or try a slightly shorter clip.')
-          );
-          return;
-        } finally {
-          clearTimeout(timeoutId);
-        }
-      }
-
-      if (!mediaBuffer) {
-        console.warn('[Media Ingress] Failed to download media buffer for id: ' + (mediaId));
-        await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('⚠️ Could not retrieve that ' + (message.type) + ' from WhatsApp. Please resend it.'));
-        return;
-      }
-
-      if (mediaBuffer.length > 12 * 1024 * 1024) {
-        console.log('[Media Ingress] Large ' + (message.type) + ' (' + ((mediaBuffer.length / (1024 * 1024)).toFixed(1)) + ' MB). Uploading to Gemini File API...');
-        mediaUri = await uploadMediaBufferToGeminiFileApi(CONFIG, mediaBuffer, mimeType, ('titan_' + (mediaId)));
-        if (mediaUri) {
-          console.log('[Media Ingress] Gemini File API ready: ' + (mediaUri));
-        } else {
-          console.warn('[Media Ingress] Gemini File API upload failed for ' + (mediaId) + '; falling back to inline buffer.');
-        }
-      }
-
-      const queueKey = ('' + (dispatchTarget) + '_' + (site?.id || 'unbound'));
-
-      if (!whatsapp.mediaDebounceQueues.has(queueKey)) {
-        whatsapp.mediaDebounceQueues.set(queueKey, {
-          items: [],
-          timer: null,
-          site,
-          worker,
-          dispatchTarget,
-          callerIdentity
-        });
-      }
-
-      const queue = whatsapp.mediaDebounceQueues.get(queueKey);
-      queue.items.push({
-        buffer: mediaBuffer,
-        uri: mediaUri,
-        mimeType,
-        messageId,
-        type: message.type,
-        caption: mediaObj.caption || ''
-      });
-
-      if (queue.timer) clearTimeout(queue.timer);
-      queue.timer = setTimeout(async () => {
-        const currentBatch = whatsapp.mediaDebounceQueues.get(queueKey);
-        whatsapp.mediaDebounceQueues.delete(queueKey);
-        if (!currentBatch || currentBatch.items.length === 0) return;
-
-        console.log('[Batch Engine] Executing analysis on ' + (currentBatch.items.length) + ' files from ' + (dispatchTarget));
-
-        try {
-          const hasVideo = currentBatch.items.some(i => i.type === 'video');
-          const hasReceiptKeyword = currentBatch.items.some(i => /receipt|expense|costco|depot|gas|fuel|food|lunch|dinner|invoice|hardware|bill|store/i.test(i.caption || ''));
-
-          let isReceipt = hasReceiptKeyword;
-          let isScreenshot = false;
-
-          if (!hasVideo && currentBatch.items.length > 0) {
-            try {
-              const firstImg = currentBatch.items[0];
-              const checkPrompt = 'Determine if this image is a paper/digital financial receipt/invoice/store bill, a screenshot of an email/text message, OR a construction/padel court scene. Return JSON strictly: {"is_receipt": boolean, "is_message_screenshot": boolean, "sender_name": "sender\'s name if visible on message screenshot, else null", "sender_email": "sender\'s email address if visible on message screenshot, else null", "cc_emails": ["any CC or secondary email addresses visible on screenshot"], "subject": "email subject if visible, else null", "ocr_text": "extracted text if message screenshot, else null"}';
-
-              const imgPart = firstImg.uri
-                ? { file_data: { mime_type: firstImg.mimeType, file_uri: firstImg.uri } }
-                : { inline_data: { mime_type: firstImg.mimeType, data: firstImg.buffer.toString('base64') } };
-
-              const checkRes = await callGeminiResilient(CONFIG, {
-                contents: [{ role: 'user', parts: [{ text: checkPrompt }, imgPart] }],
-                generationConfig: { temperature: 0.0, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } }
-              }, true);
-
-              if (checkRes && checkRes.ok) {
-                const checkData = await checkRes.json();
-                const parsedCheck = JSON.parse(checkData.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
-                if (parsedCheck.is_receipt === true) isReceipt = true;
-                if (parsedCheck.is_message_screenshot === true) isScreenshot = true;
-
-                if (isScreenshot) {
-                  const extractedOcr = String(parsedCheck.ocr_text || '');
-                  const selfEmail = String(CONFIG?.gmail?.authenticatedEmail || 'bburk@bouncepadelcourts.com').toLowerCase().trim();
-                  let resolvedTargetEmail = parsedCheck.sender_email ? String(parsedCheck.sender_email).trim().toLowerCase() : null;
-
-                  if (!resolvedTargetEmail) {
-                    const ocrEmailMatch = extractedOcr.match(/([a-zA-Z0-9._+-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/i);
-                    if (ocrEmailMatch && ocrEmailMatch[1].toLowerCase() !== selfEmail) {
-                      resolvedTargetEmail = ocrEmailMatch[1].toLowerCase();
-                    }
-                  }
-
-                  const extractedScreenshotCc = extractEmailsClean(parsedCheck.cc_emails).filter(
-                    addr => addr && addr !== resolvedTargetEmail && addr !== selfEmail
-                  );
-
-                  let candidateName = parsedCheck.sender_name ? String(parsedCheck.sender_name).trim() : '';
-                  if (!candidateName) {
-                    const greetingMatch = extractedOcr.match(/\b(?:From:|Hi|Hello|Dear|Hey)\s+([A-Z][a-z]{2,20})\b/);
-                    if (greetingMatch) candidateName = greetingMatch[1];
-                  }
-
-                  let matchedContactLabel = null;
-                  if (!resolvedTargetEmail && candidateName && allContacts.length > 0) {
-                    const lowerName = candidateName.toLowerCase();
-                    const matches = allContacts.filter(c => {
-                      const f = c.fields || {};
-                      const full = String(f['Full Name'] || f['Contact Name'] || f['Name'] || f['First Name'] || '').toLowerCase();
-                      const email = String(f['Email'] || '').trim();
-                      return email && (full === lowerName || full.split(/\s+/).includes(lowerName) || full.includes(lowerName));
-                    });
-
-                    if (matches.length >= 1) {
-                      resolvedTargetEmail = String(matches[0].fields['Email']).trim().toLowerCase();
-                      matchedContactLabel = matches[0].fields['Full Name'] || matches[0].fields['First Name'] || candidateName;
-                      console.log('[Sales Engine] Auto-matched screenshot contact "' + (candidateName) + '" -> ' + (resolvedTargetEmail));
-                    }
-                  }
-
-                  let salesTicketId = null;
-                  try {
-                    const assignmentPayload = {
-                      'Assignment Type': 'Sales',
-                      'Date': new Date().toISOString().split('T')[0],
-                      'Status': 'Open',
-                      'Priority': 'High',
-                      'Notes': ('[COMMERCIAL LEAD - SCREENSHOT INGESTION] Follow up required.' + (resolvedTargetEmail ? ('\nMatched Contact: ' + (matchedContactLabel || candidateName || '') + ' (' + (resolvedTargetEmail) + ')') : '') + (extractedScreenshotCc.length > 0 ? ('\nCC: ' + (extractedScreenshotCc.join(', '))) : '') + '\n\nExtracted Text:\n' + (extractedOcr.slice(0, 500)) + '...')
-                    };
-
-                    const createdAssign = await airtableWriteWithAutoDrop('Daily Assignments', assignmentPayload);
-                    salesTicketId = createdAssign?.record?.id || null;
-                    console.log('[Sales Engine] Autonomous Sales Assignment created (' + (salesTicketId || 'untracked') + ') from screenshot ingestion by ' + (speakerPhone) + '.');
-
-                    if (salesTicketId) {
-                      broadcastAssignableTicket(CONFIG, {
-                        existingAssignmentId: salesTicketId,
-                        assignmentType: 'Sales',
-                        taskCategory: 'Sales',
-                        priority: 'High',
-                        allWorkers,
-                        title: ('Screenshot Lead' + (matchedContactLabel || candidateName ? (': ' + (matchedContactLabel || candidateName)) : '')),
-                        summary: extractedOcr.slice(0, 380),
-                        requesterLabel: ('' + (callerIdentity.name) + ' (Screenshot)'),
-                        excludePhone: speakerPhone
-                      }).catch(bErr => console.warn('[Screenshot Sales Broadcast Warning]:', bErr.message));
-                    }
-                  } catch (assignErr) {
-                    console.error('[Sales Engine] Failed to create Daily Assignment from screenshot:', assignErr.message);
-                  }
-
-                  const draftSubject = parsedCheck.subject
-                    ? (String(parsedCheck.subject).startsWith('Re:') ? String(parsedCheck.subject) : ('Re: ' + (parsedCheck.subject)))
-                    : 'Re: Bounce Padel Commercial Inquiry';
-
-                  const screenshotSession = {
-                    active: false,
-                    context: extractedOcr,
-                    subject: draftSubject,
-                    targetEmail: resolvedTargetEmail,
-                    ccList: extractedScreenshotCc,
-                    activeCcList: [],
-                    salesTicketId: salesTicketId,
-                    draftedBody: null,
-                    lockedUntil: null
-                  };
-
-                  draftingSessions.set(speakerPhone, screenshotSession);
-                  if (resolvedTargetEmail) {
-                    recentEmailThreadsBySender.set(resolvedTargetEmail, screenshotSession);
-                  }
-
-                  const buttons = extractedScreenshotCc.length > 0 && resolvedTargetEmail
-                    ? [
-                        { id: ('DRAFT_SONLY_' + (resolvedTargetEmail)), title: 'Reply Sender' },
-                        { id: ('DRAFT_RALL_' + (resolvedTargetEmail)), title: ('Reply All (+' + (extractedScreenshotCc.length) + ')') }
-                      ]
-                    : [{
-                        id: resolvedTargetEmail ? ('DRAFT_REPLY_' + (resolvedTargetEmail)) : 'DRAFT_REPLY',
-                        title: 'Draft Reply'
-                      }];
-
-                  if (salesTicketId && buttons.length < 3) {
-                    buttons.push({ id: ('CLAIM_ASSIGN_' + (salesTicketId)), title: 'Claim Lead' });
-                  }
-
-                  const matchLine = resolvedTargetEmail
-                    ? ('\n📇 *Matched Contact:* ' + (matchedContactLabel ? ('' + (matchedContactLabel) + ' (' + (resolvedTargetEmail) + ')') : resolvedTargetEmail) + (extractedScreenshotCc.length > 0 ? ('\n👥 *CC:* ' + (extractedScreenshotCc.join(', '))) : ''))
-                    : '';
-
-                  await whatsapp.sendWhatsAppButtons(
-                    CONFIG,
-                    dispatchTarget,
-                    ('📸 *TITAN OS | MESSAGE SCREENSHOT DETECTED*\n──────────────────────────────\nWould you like to draft a professional reply or claim this lead?' + (matchLine) + '\n\n_Note: A Sales ticket has been logged & broadcast to the Sales pill._'),
-                    buttons
-                  );
-                  return;
-                }
-              }
-            } catch (e) {
-              console.warn('[Batch Triage] Fast visual classifier bypassed:', e.message);
-            }
-          }
-
-          if (!hasVideo && isReceipt && finance && finance.handleReceiptUpload) {
-            await finance.handleReceiptUpload(
-              CONFIG,
-              currentBatch,
-              dispatchTarget,
-              (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m),
-              callerIdentity,
-              airtableWriteWithAutoDrop,
-              (cfg, target, bodyText, btns) => whatsapp.sendWhatsAppButtons(cfg || CONFIG, target, bodyText, btns)
-            );
-            return;
-          }
-
-          // Zero-UI Install Kit Sign-Off via Video or Photo after /installkit
-          const pendingKitForMedia = pendingInstallKitSignoffs.get(speakerPhone);
-          if (pendingKitForMedia && (Date.now() - pendingKitForMedia.createdAtMs <= INSTALL_KIT_SIGNOFF_TTL_MS)) {
-            const latestVidForKit = getLatestVideoItemFromBatch(currentBatch.items);
-            const combinedKitCaption = currentBatch.items.map(i => i.caption).filter(Boolean).join(' | ');
-            const kitMediaSignedOff = await handleInstallKitVoiceOrVideoSignoff({
-              config: CONFIG,
-              audioBuffer: null,
-              mimeType: null,
-              videoItem: latestVidForKit ? latestVidForKit.item : currentBatch.items[0],
-              transcriptHint: combinedKitCaption,
-              allSites,
-              boundSite: currentBatch.site || site,
-              lookupMaps,
-              worker,
-              callerIdentity,
-              speakerPhone,
-              dispatchTarget
-            });
-            if (kitMediaSignedOff) return;
-          } else if (pendingKitForMedia) {
-            pendingInstallKitSignoffs.delete(speakerPhone);
-          }
-
-          const liveBoundId = whatsapp.getUserBoundSiteId
-            ? (whatsapp.getUserBoundSiteId(dispatchTarget) || whatsapp.getUserBoundSiteId(speakerPhone))
-            : null;
-          if (!currentBatch.site && liveBoundId) {
-            const freshSites = await getCachedSites();
-            currentBatch.site = freshSites.find(s => s.id === liveBoundId) || null;
-          }
-
-          if (!currentBatch.site) {
-            const combinedCaptionHint = currentBatch.items.map(i => i.caption).filter(Boolean).join(' ').trim();
-            if (combinedCaptionHint.length >= 3) {
-              const captionSiteMatch = findMatchingSite(allSites, combinedCaptionHint, null, lookupMaps);
-              if (captionSiteMatch) {
-                currentBatch.site = captionSiteMatch;
-                hydrateUserSiteMap(speakerPhone, captionSiteMatch.id);
-              }
-            }
-          }
-
-          if (hasVideo && !currentBatch.site) {
-            const latestVidHit = getLatestVideoItemFromBatch(currentBatch.items);
-            if (latestVidHit) {
-              const registeredNames = allSites
-                .filter(s => !isExecutiveOrOperationalSite(s) && Boolean(String(s.fields?.['Site Name'] || '').trim()))
-                .map(s => getSiteDisplayName(s))
-                .filter(Boolean);
-              const vidSpeech = await extractVideoVisualAndSpokenIntent(CONFIG, latestVidHit.item, registeredNames, currentBatch.site);
-              if (vidSpeech?.has_spoken_voice && vidSpeech?.spoken_transcript_en) {
-                latestVidHit.item.caption = (latestVidHit.item.caption ? (latestVidHit.item.caption + ' | ') : '') + ('[Spoken in Video]: ' + vidSpeech.spoken_transcript_en);
-                if (vidSpeech.is_pure_command_query) {
-                  const cmdIntent = vidSpeech.command_intent;
-                  if (cmdIntent === 'NAVIGATION_QUERY') {
-                    return await sendSiteDirectionsCard(CONFIG, vidSpeech.spoken_transcript_en, vidSpeech.referenced_site_name, allSites, currentBatch.site, lookupMaps, dispatchTarget);
-                  }
-                  if (cmdIntent === 'COURT_SPECS_QUERY') {
-                    return await handleCourtSpecsQuery(CONFIG, vidSpeech.spoken_transcript_en, vidSpeech.referenced_site_name, currentBatch.site, dispatchTarget);
-                  }
-                  if (cmdIntent === 'READINESS_QUERY' && vidSpeech.referenced_site_name) {
-                    return await evaluateVirtualSiteReadiness(CONFIG, vidSpeech.referenced_site_name, dispatchTarget);
-                  }
-                  if (cmdIntent === 'QBO_ANALYST_QUERY' && hasFinanceAccess && finance?.handleQboExecutiveQuery) {
-                    return await finance.handleQboExecutiveQuery(CONFIG, vidSpeech.spoken_transcript_en, dispatchTarget, (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m), callerIdentity);
-                  }
-                  if (cmdIntent === 'LEDGER_QUERY') {
-                    return await executeLedgerQuery(CONFIG, vidSpeech.spoken_transcript_en, dispatchTarget);
-                  }
-                  if (cmdIntent === 'LOGISTICS_DISPATCH') {
-                    return await dispatchLogisticsSwarmBroadcast({
-                      triage: { referenced_site_name: vidSpeech.referenced_site_name, transcript_en: vidSpeech.spoken_transcript_en },
-                      rawText: vidSpeech.spoken_transcript_en,
-                      allSites,
-                      boundSite: currentBatch.site,
-                      lookupMaps,
-                      allWorkers,
-                      callerIdentity,
-                      speakerPhone,
-                      dispatchTarget,
-                      displayBotPhone,
-                      dM: (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m)
-                    });
-                  }
-                }
-                if (!currentBatch.site && vidSpeech.referenced_site_name) {
-                  const spokenSiteMatch = findMatchingSite(allSites, vidSpeech.referenced_site_name, null, lookupMaps);
-                  if (spokenSiteMatch) {
-                    currentBatch.site = spokenSiteMatch;
-                    hydrateUserSiteMap(speakerPhone, spokenSiteMatch.id);
-                  }
-                }
-              }
-            }
-          }
-
-          if (!currentBatch.site) {
-            const existingPending = pendingUnboundMediaBatches.get(speakerPhone);
-            const mergedItems = existingPending && (Date.now() - existingPending.timestamp <= UNBOUND_MEDIA_TTL_MS)
-              ? [...existingPending.batch.items, ...currentBatch.items]
-              : [...currentBatch.items];
-
-            pendingUnboundMediaBatches.set(speakerPhone, {
-              timestamp: Date.now(),
-              batch: {
-                ...currentBatch,
-                items: mergedItems
-              }
-            });
-
-            await whatsapp.sendWhatsAppMessage(
-              CONFIG,
-              dispatchTarget,
-              ('📍 *SITE CONTEXT REQUIRED*\nBuffered *' + (mergedItems.length) + '* media file(s) in RAM for 10 minutes.\n\nDrop a 📍 *WhatsApp Location Pin* on-site (or reply *"Check into [Court Name]"*), and I will apply your upload automatically—no need to re-upload.')
-            );
-            return;
-          }
-
-          await runForensicMediaBatch(currentBatch);
-        } catch (batchErr) {
-          console.error('[Batch Engine Error]:', batchErr.message);
-          await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('⚠️ Media batch encountered a temporary error: ' + (batchErr.message)));
-        }
-      }, 3500);
+      await handleWebhookVisualMediaBurst(webhookCtx);
       return;
     }
-    // ------------------------------------------------------------------
-    // ROUTE D: AUDIO / VOICE MEMO INGESTION & GEMINI TRIAGE
-    // ------------------------------------------------------------------
+
     if (message.type === 'audio' || message.type === 'voice') {
-      const audioObj = message[message.type];
-      const mediaId = audioObj.id;
-      const mimeType = audioObj.mime_type || 'audio/ogg';
-      const dM = (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m);
-      const dB = (cfg, t, m, b) => whatsapp.sendWhatsAppButtons(cfg || CONFIG, t, m, b);
-
-      if (metrics && metrics.incrementMetric) metrics.incrementMetric('voice_memos_processed');
-
-      try {
-        await whatsapp.sendWhatsAppReaction(CONFIG, dispatchTarget, messageId, '🎙️');
-      } catch (e) {}
-
-      let audioBuffer = null;
-      if (CONFIG.meta.accessToken && mediaId) {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 20000);
-        try {
-          const mediaRes = await fetch(('' + (CONFIG.meta.graphApiUrl) + '/' + (mediaId)), {
-            headers: { 'Authorization': ('Bearer ' + (CONFIG.meta.accessToken)) },
-            signal: controller.signal
-          });
-          const mediaData = await mediaRes.json().catch(() => ({}));
-          if (mediaRes.ok && mediaData?.url) {
-            const audioRes = await fetch(mediaData.url, {
-              headers: { 'Authorization': ('Bearer ' + (CONFIG.meta.accessToken)) },
-              signal: controller.signal
-            });
-            if (audioRes.ok) {
-              audioBuffer = Buffer.from(await audioRes.arrayBuffer());
-            }
-          }
-        } catch (audioDlErr) {
-          console.warn('[Audio Ingress] Download warning for ' + (mediaId) + ':', audioDlErr.message);
-          return await dM(dispatchTarget, '⚠️ Could not download voice note from WhatsApp. Please resend.');
-        } finally {
-          clearTimeout(timeoutId);
-        }
-      }
-
-      if (!audioBuffer || audioBuffer.length === 0) {
-        return await dM(dispatchTarget, '⚠️ Empty audio clip received. Please try recording your voice note again.');
-      }
-
-      const activeDraftSession = draftingSessions.get(speakerPhone);
-      if (activeDraftSession && (activeDraftSession.active || (activeDraftSession.lockedUntil && Date.now() < activeDraftSession.lockedUntil))) {
-        return await executeDraftingMode(CONFIG, null, audioBuffer, mimeType, activeDraftSession, speakerPhone, dispatchTarget, allContacts);
-      }
-
-      const activeClientReply = clientReplySessions.get(speakerPhone);
-      if (activeClientReply && activeClientReply.active && Date.now() - activeClientReply.timestamp <= CLIENT_REPLY_TTL_MS) {
-        return await dispatchExecutiveClientReply(activeClientReply, null, audioBuffer, mimeType, speakerPhone, dispatchTarget);
-      }
-
-      // Zero-UI Install Kit Voice Sign-Off Hook (active for 20 minutes after /installkit)
-      const pendingKitSignoff = pendingInstallKitSignoffs.get(speakerPhone);
-      if (pendingKitSignoff && (Date.now() - pendingKitSignoff.createdAtMs <= INSTALL_KIT_SIGNOFF_TTL_MS)) {
-        const signedOff = await handleInstallKitVoiceOrVideoSignoff({
-          config: CONFIG,
-          audioBuffer,
-          mimeType,
-          videoItem: null,
-          transcriptHint: '',
-          allSites,
-          boundSite: site,
-          lookupMaps,
-          worker,
-          callerIdentity,
-          speakerPhone,
-          dispatchTarget
-        });
-        if (signedOff) return;
-      } else if (pendingKitSignoff) {
-        pendingInstallKitSignoffs.delete(speakerPhone);
-      }
-
-      const registeredSiteNames = allSites
-        .filter(s => !isExecutiveOrOperationalSite(s) && Boolean(String(s.fields?.['Site Name'] || '').trim()))
-        .map(s => getSiteDisplayName(s))
-        .filter(Boolean);
-
-      const triagePrompt =
-        'You are the multimodal voice triage router for Titan OS (Bounce Padel).\n' +
-        'Listen carefully to the voice memo and transcribe it in English (`transcript_en`).\n' +
-        'Registered Courts in Ledger: ' + JSON.stringify(registeredSiteNames.slice(0, 140)) + '\n' +
-        'Active Bound Site: ' + (site ? getSiteDisplayName(site) : 'None') + '\n\n' +
-        'Classify into ONE intent:\n' +
-        '- CREATE_SITE: Creating one or more new court site records in Airtable.\n' +
-        '- RENT_PAYMENT: Reporting or confirming a monthly rent payment (e-transfer or cash).\n' +
-        '- INSTALL_KIT_CHECKLIST: Asking to pull up, display, or show the installation kit BOM checklist.\n' +
-        '- INSTALL_KIT_BOM: Checking off an install kit / hardware box or reporting missing/present kit items (excluding turf/lights).\n' +
-        '- SUPPLIER_STEEL_DISPATCH: Heading to JFab / paint shop with raw steel.\n' +
-        '- SUPPLIER_CRATE_READY: JFab crate painted/crated or reporting missing steel/crate parts.\n' +
-        '- WEEKLY_HOURS: Reporting weekly hours worked.\n' +
-        '- EARLY_COURT_DRAW: Asking for an early/partial court payout draw.\n' +
-        '- BLOCKER_HOLD: Reporting a slab/concrete/substrate/anchor issue or work hold.\n' +
-        '- RETURNABLES_PICKUP: Picking up or retrieving A-frames or steel crates from a site.\n' +
-        '- MAINTENANCE_TICKET: Scheduling or logging a court maintenance/service ticket.\n' +
-        '- NAVIGATION_QUERY: Asking for driving directions, address, or map link to a site.\n' +
-        '- COURT_SPECS_QUERY: Asking about a specific court\'s specs, lights, turf, steel color, status, or details.\n' +
-        '- QBO_ANALYST_QUERY: Asking about QuickBooks / QBO balances, P&L, open estimates, or AP bills.\n' +
-        '- LEDGER_QUERY: Asking fleet/court counts, pipeline/deposit breakdowns, A-frames/crates, or general Airtable analytics.\n' +
-        '- READINESS_QUERY: Asking whether a site is ready to mobilize / readiness check.\n' +
-        '- CREATE_ESTIMATE: Dictating a new client estimate/quote.\n' +
-        '- CONVERT_ESTIMATE: Converting an existing estimate into a draw/invoice.\n' +
-        '- CREATE_INVOICE: Dictating a new client invoice.\n' +
-        '- CHANGE_ORDER: Requesting a scope change-order.\n' +
-        '- AR_LOOKUP: Asking who owes money / overdue invoices.\n' +
-        '- ORACLE_QUERY: Asking technical/engineering/blueprint/spec questions.\n' +
-        '- INVENTORY_QUERY: Asking inventory stock levels.\n' +
-        '- INVENTORY_UPDATE: Adjusting/counting inventory quantities.\n' +
-        '- EQUIPMENT_QUERY: Asking where serialized equipment/trailers are.\n' +
-        '- EQUIPMENT_UPDATE: Moving/updating serialized equipment/trailers.\n' +
-        '- LOGISTICS_DISPATCH: Requesting supplies/hardware/parts delivered to a site or crew.\n' +
-        '- GENERAL_NOTE: Any other general note or comment.\n\n' +
-        'Return STRICTLY JSON:\n' +
-        '{\n' +
-        '  "transcript_en": "string",\n' +
-        '  "intent": "string",\n' +
-        '  "referenced_site_name": "string or null",\n' +
-        '  "qbo_customer_name": "string or null",\n' +
-        '  "qbo_estimate_number": "string or null",\n' +
-        '  "qbo_invoice_percentage": number or null,\n' +
-        '  "scheduled_date": "YYYY-MM-DD or null",\n' +
-        '  "structured_payload": {}\n' +
-        '}';
-
-      let spokenTriage = {
-        transcript_en: '',
-        intent: 'GENERAL_NOTE',
-        referenced_site_name: null,
-        qbo_customer_name: null,
-        qbo_estimate_number: null,
-        qbo_invoice_percentage: null,
-        scheduled_date: null,
-        structured_payload: {}
-      };
-
-      try {
-        const tRes = await callGeminiResilient(CONFIG, {
-          contents: [{
-            role: 'user',
-            parts: [
-              { text: triagePrompt },
-              { inline_data: { mime_type: mimeType, data: audioBuffer.toString('base64') } }
-            ]
-          }],
-          generationConfig: { temperature: 0.0, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } }
-        }, false);
-
-        if (tRes && tRes.ok) {
-          const tData = await tRes.json();
-          const rawJson = (tData.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
-          const parsedTriage = JSON.parse(stripServerJsonFences(rawJson));
-          spokenTriage = { ...spokenTriage, ...parsedTriage };
-        }
-      } catch (triageErr) {
-        console.warn('[Voice Triage Warning]:', triageErr.message);
-      }
-
-      const transcript = String(spokenTriage.transcript_en || '').trim();
-      const transcriptLower = transcript.toLowerCase();
-      console.log('[Voice Triage] Speaker ' + speakerPhone + ' -> Intent: ' + spokenTriage.intent + ' | Site: ' + (spokenTriage.referenced_site_name || 'none') + ' | "' + transcript.slice(0, 120) + '"');
-
-      if (transcript) {
-        const mentionOutcome = await handleAmbientMentionRouting(
-          CONFIG,
-          transcript,
-          callerIdentity,
-          speakerPhone,
-          dispatchTarget,
-          allWorkers,
-          allSites,
-          lookupMaps
-        );
-        if (mentionOutcome?.handled) return;
-      }
-
-      if (spokenTriage.intent === 'CREATE_SITE' || detectConversationalSiteCreationIntent(transcript)) {
-        return await handleConversationalSiteCreation({
-          config: CONFIG,
-          rawText: transcript,
-          audioBuffer,
-          mimeType,
-          allSites,
-          callerIdentity,
-          speakerPhone,
-          dispatchTarget,
-          isAuthorized: canAssignSubscribers,
-          sourceTag: 'VOICE SITE CREATE'
-        });
-      }
-
-      if (spokenTriage.intent === 'RENT_PAYMENT' && finance && typeof finance.handleConversationalRentPayment === 'function') {
-        const rentRes = await finance.handleConversationalRentPayment(
-          CONFIG,
-          transcript,
-          dispatchTarget,
-          dM,
-          dB,
-          callerIdentity,
-          airtableWriteWithAutoDrop
-        );
-        if (rentRes?.handled) return;
-      }
-
-      if (
-        spokenTriage.intent === 'INSTALL_KIT_CHECKLIST' ||
-        /\b(?:show|pull\s+up|open|get|display|send)\s+(?:me\s+)?(?:the\s+)?install(?:ation)?\s+kit(?:\s+bom|\s+checklist|\s+list)?\b/i.test(transcriptLower)
-      ) {
-        if (!hasInventoryAccess && !hasBookkeepingAccess) {
-          return await dM(dispatchTarget, '🔒 Install Kit BOM checklists require Fabrication, Warehouse/Inventory, Bookkeeping, or Executive access.');
-        }
-        return await handleInstallKitCommand({
-          config: CONFIG,
-          rawText: spokenTriage.referenced_site_name || transcript,
-          allSites,
-          boundSite: site,
-          lookupMaps,
-          worker,
-          callerIdentity,
-          speakerPhone,
-          dispatchTarget
-        });
-      }
-
-      if (spokenTriage.intent === 'INSTALL_KIT_BOM' || detectInstallKitBomCheckIntent(transcript)) {
-        const kitRes = await handleAdditiveInstallKitBomCheck({
-          config: CONFIG,
-          rawText: transcript,
-          allSites,
-          boundSite: site,
-          lookupMaps,
-          worker,
-          callerIdentity,
-          dispatchTarget
-        });
-        if (kitRes?.handled) return;
-      }
-
-      if (spokenTriage.intent === 'SUPPLIER_STEEL_DISPATCH' || spokenTriage.intent === 'SUPPLIER_CRATE_READY') {
-        return await handleSupplierPipelineIntent({
-          intent: spokenTriage.intent,
-          triage: spokenTriage,
-          rawText: transcript,
-          mediaUrls: [],
-          crateAudit: null,
-          allSites,
-          allWorkers,
-          allContacts,
-          boundSite: site,
-          lookupMaps,
-          callerIdentity,
-          speakerPhone,
-          dispatchTarget
-        });
-      }
-
-      const voiceHrs = extractDeterministicWeeklyHours(transcript);
-      if (spokenTriage.intent === 'WEEKLY_HOURS' || voiceHrs !== null) {
-        const hoursToStage = voiceHrs !== null ? voiceHrs : Number(spokenTriage.structured_payload?.hours || 0);
-        if (hoursToStage > 0) {
-          return await handleWeeklyHoursSubmission(CONFIG, worker, callerIdentity, hoursToStage, transcript, dispatchTarget, dM, dB);
-        }
-      }
-
-      const voiceDraw = extractEarlyCourtPayoutRequest(transcript);
-      if (spokenTriage.intent === 'EARLY_COURT_DRAW' || voiceDraw !== null) {
-        return await handleEarlyCourtPayoutRequest(
-          CONFIG,
-          worker,
-          callerIdentity,
-          voiceDraw || { rawText: transcript, fraction: 0.5 },
-          allSites,
-          lookupMaps,
-          dispatchTarget,
-          dM,
-          dB
-        );
-      }
-
-      if (spokenTriage.intent === 'BLOCKER_HOLD' || detectFieldSubstrateOrBlockerReport(transcript)) {
-        return await handleFieldBlockerOrProgressReport(
-          CONFIG,
-          spokenTriage,
-          transcript,
-          allSites,
-          site,
-          lookupMaps,
-          callerIdentity,
-          worker,
-          speakerPhone,
-          dispatchTarget,
-          allWorkers
-        );
-      }
-
-      if (spokenTriage.intent === 'RETURNABLES_PICKUP') {
-        return await handleReturnablesPickupFlow(spokenTriage, transcript, allSites, site, lookupMaps, callerIdentity, dispatchTarget, dM);
-      }
-
-      if (spokenTriage.intent === 'MAINTENANCE_TICKET') {
-        return await handleMaintenanceTicketCreation(CONFIG, spokenTriage, transcript, allSites, site, lookupMaps, callerIdentity, worker, speakerPhone, dispatchTarget, dM);
-      }
-
-      if (spokenTriage.intent === 'NAVIGATION_QUERY') {
-        return await sendSiteDirectionsCard(CONFIG, transcript, spokenTriage.referenced_site_name, allSites, site, lookupMaps, dispatchTarget);
-      }
-
-      if (spokenTriage.intent === 'LOGISTICS_DISPATCH') {
-        return await dispatchLogisticsSwarmBroadcast({
-          triage: spokenTriage,
-          rawText: transcript,
-          allSites,
-          boundSite: site,
-          lookupMaps,
-          allWorkers,
-          callerIdentity,
-          speakerPhone,
-          dispatchTarget,
-          displayBotPhone,
-          dM
-        });
-      }
-
-      if (spokenTriage.intent === 'LEDGER_QUERY') {
-        return await executeLedgerQuery(CONFIG, transcript, dispatchTarget);
-      }
-
-      if (spokenTriage.intent === 'QBO_ANALYST_QUERY') {
-        if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial ledger queries require Executive Leadership, Finance, or Sales roles.');
-        if (finance && typeof finance.handleQboExecutiveQuery === 'function') {
-          return await finance.handleQboExecutiveQuery(CONFIG, transcript, dispatchTarget, dM, callerIdentity);
-        }
-        if (finance && typeof finance.handleARLookup === 'function') {
-          return await finance.handleARLookup(CONFIG, dispatchTarget, dM, callerIdentity, transcript);
-        }
-      }
-
-      if (spokenTriage.intent === 'COURT_SPECS_QUERY') {
-        return await handleCourtSpecsQuery(CONFIG, transcript, spokenTriage.referenced_site_name, site, dispatchTarget);
-      }
-
-      if (detectQboExecutiveQueryIntent(transcript)) {
-        if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial ledger queries require Executive Leadership, Finance, or Sales roles.');
-        if (finance && typeof finance.handleQboExecutiveQuery === 'function') {
-          return await finance.handleQboExecutiveQuery(CONFIG, transcript, dispatchTarget, dM, callerIdentity);
-        }
-      }
-
-      const wantsVoiceEstimate =
-        spokenTriage.intent === 'CREATE_ESTIMATE' ||
-        (/\b(create|make|build|draft|generate|prepare|new)\b/i.test(transcriptLower) &&
-         /\b(estimate|quote|proposal)\b/i.test(transcriptLower) &&
-         !/\bconvert\b/i.test(transcriptLower));
-
-      if (wantsVoiceEstimate && finance?.handleEstimateCreation) {
-        if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
-        const estTriage = { ...spokenTriage, intent: 'CREATE_ESTIMATE' };
-        return await finance.handleEstimateCreation(CONFIG, estTriage, dispatchTarget, getActiveOracleURIs(), dM, dB);
-      }
-
-      if (spokenTriage.intent === 'CONVERT_ESTIMATE' && finance?.handleInvoiceApproval) {
-        if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
-        return await finance.handleInvoiceApproval(CONFIG, spokenTriage, dispatchTarget, dM, dB);
-      }
-
-      if (spokenTriage.intent === 'CREATE_INVOICE' && finance?.handleInvoiceCreation) {
-        if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
-        return await finance.handleInvoiceCreation(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM, dB);
-      }
-
-      if (spokenTriage.intent === 'CHANGE_ORDER' && finance?.handleConversationalChangeOrder) {
-        if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
-        return await finance.handleConversationalChangeOrder(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM, dB, callerIdentity);
-      }
-
-      if (spokenTriage.intent === 'AR_LOOKUP') {
-        if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial ledger queries are restricted to Executive Leadership, Finance, or Sales roles.');
-        if (finance && typeof finance.handleQboExecutiveQuery === 'function') {
-          return await finance.handleQboExecutiveQuery(CONFIG, transcript, dispatchTarget, dM, callerIdentity);
-        }
-        if (finance?.handleARLookup) return await finance.handleARLookup(CONFIG, dispatchTarget, dM, callerIdentity, transcript);
-      }
-
-      if (spokenTriage.intent === 'ORACLE_QUERY' && oracle?.handleOracleQuery) {
-        return await oracle.handleOracleQuery(CONFIG, spokenTriage, dispatchTarget, getActiveOracleURIs(), dM);
-      }
-
-      if (spokenTriage.intent === 'INVENTORY_QUERY' && inventory?.handleSpokenInventorySnapshot) {
-        if (!hasInventoryAccess && !hasBookkeepingAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Inventory queries require Fabrication, Central Warehouse and Inventory, Bookkeeping, or Executive roles.');
-        if (metrics && metrics.incrementMetric) metrics.incrementMetric('inventory_queries');
-        return await inventory.handleSpokenInventorySnapshot(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
-      }
-
-      if (spokenTriage.intent === 'INVENTORY_UPDATE' && inventory?.handleSpokenInventoryUpdate) {
-        if (!hasInventoryAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Inventory mutations require Fabrication or Central Warehouse and Inventory roles.');
-        callerIdentity.activeSite = site;
-        return await inventory.handleSpokenInventoryUpdate(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
-      }
-
-      if (spokenTriage.intent === 'EQUIPMENT_QUERY' && inventory?.handleSpokenEquipmentQuery) {
-        if (!hasInventoryAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Equipment queries require Logistics, Warehouse, iNOC, or Executive roles.');
-        return await inventory.handleSpokenEquipmentQuery(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
-      }
-
-      if (spokenTriage.intent === 'EQUIPMENT_UPDATE' && inventory?.handleSpokenEquipmentUpdate) {
-        if (!hasInventoryAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Equipment mutations require Logistics, Warehouse, iNOC, or Executive roles.');
-        return await inventory.handleSpokenEquipmentUpdate(CONFIG, transcript, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
-      }
-
-      if (spokenTriage.intent === 'READINESS_QUERY') {
-        const targetSiteName = spokenTriage.qbo_customer_name || spokenTriage.referenced_site_name || (site ? getSiteDisplayName(site) : null);
-        if (!targetSiteName) return await dM(dispatchTarget, '⚠️ Please specify a court name.');
-        return await evaluateVirtualSiteReadiness(CONFIG, targetSiteName, dispatchTarget);
-      }
-
-      if (transcript) {
-        await dM(dispatchTarget, ('🎙️ *Heard:* "' + transcript.slice(0, 220) + '"\n_Logged. Drop a 📍 Pin or specify a court/action if you want me to update a ledger._'));
-      }
+      await handleWebhookVoiceMemo(webhookCtx);
       return;
     }
 
-    // ------------------------------------------------------------------
-    // ROUTE E: TEXT COMMANDS & NATURAL LANGUAGE TRIAGE
-    // ------------------------------------------------------------------
-    const payloadText = message.text?.body || message.interactive?.button_reply?.title || message.interactive?.list_reply?.title || '';
-    if (message.type === 'text' || message.type === 'interactive' || payloadText) {
-      const txt = payloadText.trim();
-      const lTxt = txt.toLowerCase();
-
-      console.log('[Text Engine] Parsing payload: "' + (txt) + '" from ' + (dispatchTarget) + ' (Caller: ' + (callerIdentity.name) + ', Roles: [' + (userRoles.join(', ')) + '])');
-
-      const textDarkMatterMatch = txt.match(/^(?:dark\s*matter|team\s*pulse)\s*:?\s*(.+)$/i);
-      if (!interactiveButtonId && textDarkMatterMatch && textDarkMatterMatch[1]) {
-        const saved = await storePassiveDarkMatterNote(
-          CONFIG,
-          textDarkMatterMatch[1].trim(),
-          callerIdentity.name,
-          site ? getSiteDisplayName(site) : 'Team Pulse'
-        );
-        return await whatsapp.sendWhatsAppMessage(
-          CONFIG,
-          dispatchTarget,
-          saved
-            ? '🌑 *Dark Matter Theme Noted* (passive pattern signal only — zero ticket or ledger change).'
-            : '🌑 Noted quietly for pattern tracking.'
-        );
-      }
-
-      if (!interactiveButtonId && (lTxt === '/fix-avalon' || lTxt === 'restore avalon 1' || lTxt.startsWith('/rename-site '))) {
-        if (!canAssignSubscribers) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Restricted to Supervisor or Executive Leadership.');
-        }
-        return await healOverwrittenSiteName(txt, allSites, dispatchTarget);
-      }
-
-      if (!interactiveButtonId && (pendingContactCardBatches.has(speakerPhone) || /\b(subscriber|subscribers|subscribe|assign|add)\b/i.test(lTxt))) {
-        const contactOutcome = await trySiteNoteBackedSubscriberFlow({
-          instructionText: txt,
-          speakerPhone,
-          dispatchTarget,
-          callerIdentity,
-          allSites,
-          allContacts,
-          lookupMaps,
-          isAuthorized: canAssignSubscribers
-        });
-        if (contactOutcome?.handled) return;
-      }
-
-      if (!interactiveButtonId && clientReplySessions.has(speakerPhone)) {
-        const cSession = clientReplySessions.get(speakerPhone);
-        if (cSession.active && Date.now() - cSession.timestamp <= CLIENT_REPLY_TTL_MS) {
-          if (/^(cancel|stop|exit|nevermind)$/i.test(lTxt)) {
-            clientReplySessions.delete(speakerPhone);
-            return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🗑️ Client reply mode cancelled.');
-          }
-          return await dispatchExecutiveClientReply(cSession, txt, null, null, speakerPhone, dispatchTarget);
-        }
-      }
-
-      if (!interactiveButtonId && pendingCourtSelections.has(speakerPhone)) {
-        const pendingSel = pendingCourtSelections.get(speakerPhone);
-        if (Date.now() - pendingSel.timestamp <= MULTI_COURT_SELECT_TTL_MS && whatsapp.resolveCourtSelection) {
-          const chosenSite = whatsapp.resolveCourtSelection(txt, pendingSel.candidates);
-          if (chosenSite) {
-            pendingCourtSelections.delete(speakerPhone);
-            await completeSiteBindingFlow(chosenSite, worker, callerIdentity, dispatchTarget, speakerPhone);
-            return;
-          }
-        } else {
-          pendingCourtSelections.delete(speakerPhone);
-        }
-      }
-
-      if (/^rcpt_(?:accept|company)_/i.test(txt)) {
-        if (!hasPayrollAccess) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Receipt triage requires the *Payroll* role pill.');
-        }
-        if (finance?.handleReceiptDecision) {
-          await finance.handleReceiptDecision(CONFIG, txt.toUpperCase(), dispatchTarget, (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m), airtableWriteWithAutoDrop);
-        }
-        return;
-      }
-
-      if (/^rent_(?:confirm|skip)_/i.test(txt)) {
-        if (!hasPayrollAccess) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Rent confirmation requires the *Payroll* role pill.');
-        }
-        if (finance?.handleRentDecision) {
-          await finance.handleRentDecision(CONFIG, txt.toUpperCase(), dispatchTarget, (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m), airtableWriteWithAutoDrop);
-        }
-        return;
-      }
-
-      if (
-        !interactiveButtonId &&
-        (
-          /^\/(?:amend-hst|fix-hst|add-hst)\b/i.test(lTxt) ||
-          (/\b(?:add|amend|fix|include)\b.*\bhst\b/i.test(lTxt) && /\b(bill|voucher|invoice|oli|jorly)\b/i.test(lTxt))
-        )
-      ) {
-        if (!hasPayrollAccess) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Amending QBO Supplier Bills requires the *Payroll* role pill.');
-        }
-        let targetRef = txt;
-        if (!txt.startsWith('/')) {
-          const docMatch = txt.match(/\b(WK-[A-Z0-9-]+|\d{4,8}|oli|jorly)\b/i);
-          targetRef = docMatch ? docMatch[1] : txt;
-        }
-        if (finance && typeof finance.amendSubcontractorBillHst === 'function') {
-          return await finance.amendSubcontractorBillHst(
-            CONFIG,
-            targetRef,
-            dispatchTarget,
-            (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m)
-          );
-        }
-      }
-
-      if (!interactiveButtonId && (/^\/?templates$/i.test(lTxt) || /^\/?joy-test(?:\s+.+)?$/i.test(lTxt))) {
-        if (!canAssignSubscribers) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Template diagnostics require Executive Leadership, Supervisor, or Sales access.');
-        }
-        const normalizedCmd = lTxt === 'templates' ? '/templates' : (lTxt === 'joy-test' ? '/joy-test' : txt);
-        return await handleMetaTemplateDiagnosticOrTest(CONFIG, normalizedCmd, site, dispatchTarget);
-      }
-
-      if (!interactiveButtonId && (lTxt === '/pulse' || /\bmonthly\s+(?:health|pulse|rag)\b/i.test(lTxt))) {
-        if (!isMasterAdmin && !userRoles.some(r => r.includes('executive'))) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Monthly Health Pulse requires Executive Leadership.');
-        }
-        const pulseCard = await buildMonthlyRagHealthPulse(CONFIG);
-        return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, pulseCard);
-      }
-
-      if (!interactiveButtonId && (lTxt === '/reminders' || lTxt === '/maint-reminders')) {
-        if (!canAssignSubscribers) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Restricted to Supervisor or Executive Leadership.');
-        }
-        await checkAndDispatchScheduledMaintenanceReminders(CONFIG, dispatchTarget);
-        return;
-      }
-
-      if (!interactiveButtonId && /^\/?deliveries$/i.test(lTxt)) {
-        if (!canAssignSubscribers && !hasInventoryAccess && !hasPayrollAccess) {
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Delivery receipts require Supervisor, Logistics, Payroll, or Executive access.');
-        }
-        const delCard = buildMetaDeliveriesCard(allWorkers, allContacts);
-        return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, delCard);
-      }
-
-      // On-Demand Install Kit BOM Checklist (/installkit, /install-kit, /kit)
-      if (!interactiveButtonId && (/^\/(?:install[-\s]?kit|kit)(?:\s+.+)?$/i.test(lTxt) || /^(?:install[-\s]?kit)$/i.test(lTxt))) {
-        if (!hasInventoryAccess && !hasBookkeepingAccess) {
-          return await whatsapp.sendWhatsAppMessage(
-            CONFIG,
-            dispatchTarget,
-            '🔒 Install Kit BOM checklists require Fabrication, Warehouse/Inventory, Bookkeeping, or Executive access.'
-          );
-        }
-        return await handleInstallKitCommand({
-          config: CONFIG,
-          rawText: txt,
-          allSites,
-          boundSite: site,
-          lookupMaps,
-          worker,
-          callerIdentity,
-          speakerPhone,
-          dispatchTarget
-        });
-      }
-
-      if (!interactiveButtonId && (lTxt === '/field' || lTxt === '/fab' || lTxt === '/inoc' || lTxt === '/bookkeeping' || lTxt === '/month-end' || /\b(?:field\s+report|fab(?:rication)?\s+report|backlog\s+report|inoc\s+brief|network\s+brief|bookkeeping\s+digest|month[-\s]*end\s+inventory)\b/i.test(lTxt))) {
-        return await handleRoleScopedReportRequest(CONFIG, txt, callerIdentity, isMasterAdmin, dispatchTarget);
-      }
-
-      if (!interactiveButtonId && (lTxt === '/checkout' || lTxt === 'checkout' || lTxt === 'check out' || lTxt === '/unbind' || lTxt === 'unbind')) {
-        const prevSiteName = site ? getSiteDisplayName(site) : null;
-        clearUserSiteBinding(speakerPhone);
-        clearUserSiteBinding(dispatchTarget);
-        pendingCourtSelections.delete(speakerPhone);
-        pendingNewSiteRequests.delete(speakerPhone);
-        pendingInstallKitSignoffs.delete(speakerPhone);
-        site = null;
-
-        return await whatsapp.sendWhatsAppMessage(
-          CONFIG,
-          dispatchTarget,
-          prevSiteName
-            ? ('👋 *Checked Out:* Unbound from *' + prevSiteName + '* (RAM + Supabase). Drop a 📍 Location Pin or say *"Check into [Court]"* when ready for your next court.')
-            : '👋 *Checked Out:* Cleared active court binding (RAM + Supabase). Drop a 📍 Location Pin when ready.'
-        );
-      }
-
-      const activeDraft = draftingSessions.get(speakerPhone);
-      if (!interactiveButtonId && activeDraft) {
-        const isSendNow = /^(?:send(?:\s+(?:it|email|now|suggested))?|dispatch(?:\s+(?:it|email|now))?|approve(?:\s+(?:and\s+)?send)?|looks?\s+good,?\s*send)$/i.test(lTxt);
-        const isReplyAllSend = /^(?:reply\s+all\s*(?:and\s*send)?|send\s+(?:to\s+)?all|include\s+(?:all|cc)\s*(?:and\s*send)?)$/i.test(lTxt);
-        const isCancelDraft = /^(?:cancel|discard|clear|nevermind|drop\s+draft)$/i.test(lTxt);
-        const sendToMatch = txt.match(/^(?:send|dispatch)\s+(?:it\s+)?to\s+([a-zA-Z0-9._+-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/i);
-
-        if (isCancelDraft) {
-          draftingSessions.delete(speakerPhone);
-          return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🗑️ Draft discarded.');
-        }
-
-        if (isReplyAllSend && (activeDraft.draftedBody || activeDraft.suggestedDraft)) {
-          if (Array.isArray(activeDraft.ccList) && activeDraft.ccList.length > 0) {
-            activeDraft.activeCcList = [...activeDraft.ccList];
-          }
-          await dispatchSessionEmail(CONFIG, activeDraft, null, speakerPhone, dispatchTarget, allContacts);
-          return;
-        }
-
-        if (isSendNow && (activeDraft.draftedBody || activeDraft.suggestedDraft)) {
-          await dispatchSessionEmail(CONFIG, activeDraft, null, speakerPhone, dispatchTarget, allContacts);
-          return;
-        }
-
-        if (sendToMatch && (activeDraft.draftedBody || activeDraft.suggestedDraft)) {
-          await dispatchSessionEmail(CONFIG, activeDraft, sendToMatch[1].trim().toLowerCase(), speakerPhone, dispatchTarget, allContacts);
-          return;
-        }
-
-        const isDraftSessionActive = activeDraft.active || (activeDraft.lockedUntil && Date.now() < activeDraft.lockedUntil);
-        if (isDraftSessionActive) {
-          await executeDraftingMode(CONFIG, txt, null, null, activeDraft, speakerPhone, dispatchTarget, allContacts);
-          return;
-        }
-      }
-
-      if (!interactiveButtonId) {
-        const mentionOutcome = await handleAmbientMentionRouting(
-          CONFIG,
-          txt,
-          callerIdentity,
-          speakerPhone,
-          dispatchTarget,
-          allWorkers,
-          allSites,
-          lookupMaps
-        );
-        if (mentionOutcome?.handled) return;
-      }
-
-      if (!interactiveButtonId && pendingNewSiteRequests.has(speakerPhone)) {
-        const pendingSite = pendingNewSiteRequests.get(speakerPhone);
-        const isExpired = (Date.now() - pendingSite.timestamp) > (15 * 60 * 1000);
-        if (isExpired) {
-          pendingNewSiteRequests.delete(speakerPhone);
-        } else {
-          if (/^create\s+site\s*:?\s*/i.test(lTxt) || detectConversationalSiteCreationIntent(txt) || !/^(?:no|nope|cancel|skip|ignore)$/i.test(lTxt)) {
-            return await handleConversationalSiteCreation({
-              config: CONFIG,
-              rawText: txt,
-              audioBuffer: null,
-              mimeType: null,
-              allSites,
-              callerIdentity,
-              speakerPhone,
-              dispatchTarget,
-              isAuthorized: true,
-              sourceTag: 'PIN SITE CREATE'
-            });
-          } else {
-            pendingNewSiteRequests.delete(speakerPhone);
-            return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🗑️ Ignored unmapped location pin.');
-          }
-        }
-      }
-
-      if (!interactiveButtonId && detectConversationalSiteCreationIntent(txt)) {
-        return await handleConversationalSiteCreation({
-          config: CONFIG,
-          rawText: txt,
-          audioBuffer: null,
-          mimeType: null,
-          allSites,
-          callerIdentity,
-          speakerPhone,
-          dispatchTarget,
-          isAuthorized: canAssignSubscribers,
-          sourceTag: 'TEXT SITE CREATE'
-        });
-      }
-
-      const isRemoteCheckInPhrase =
-        /^\/?(?:checkin|bind|link)(?:\s+site)?\b/i.test(lTxt) ||
-        /^(?:check\s*(?:me\s*)?in\s*(?:to|into)|bind\s*(?:me\s*)?to|switch\s*(?:me\s*)?to)\s+/i.test(lTxt);
-
-      if (!interactiveButtonId && isRemoteCheckInPhrase) {
-        return await handleRemoteSiteCheckIn(
-          txt,
-          allSites,
-          lookupMaps,
-          worker,
-          callerIdentity,
-          dispatchTarget,
-          speakerPhone,
-          canRemoteBind
-        );
-      }
-
-      const dM = (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m);
-      const dB = (cfg, t, m, b) => whatsapp.sendWhatsAppButtons(cfg || CONFIG, t, m, b);
-
-      // Text Sign-Off Hook when /installkit checklist is actively staged
-      const pendingTextKitSignoff = pendingInstallKitSignoffs.get(speakerPhone);
-      if (!interactiveButtonId && !txt.startsWith('/') && pendingTextKitSignoff && (Date.now() - pendingTextKitSignoff.createdAtMs <= INSTALL_KIT_SIGNOFF_TTL_MS)) {
-        if (/\b(all\s+(?:here|good|ready|packed|confirmed|accounted|pieces|items|things)|complete|missing|short\s+on|kit\s+is\s+ready|signed?\s*off)\b/i.test(lTxt)) {
-          const textSigned = await handleInstallKitVoiceOrVideoSignoff({
-            config: CONFIG,
-            audioBuffer: null,
-            mimeType: null,
-            videoItem: null,
-            transcriptHint: txt,
-            allSites,
-            boundSite: site,
-            lookupMaps,
-            worker,
-            callerIdentity,
-            speakerPhone,
-            dispatchTarget
-          });
-          if (textSigned) return;
-        }
-      }
-
-      if (!interactiveButtonId && finance && typeof finance.handleConversationalRentPayment === 'function') {
-        const rentResult = await finance.handleConversationalRentPayment(
-          CONFIG,
-          txt,
-          dispatchTarget,
-          dM,
-          dB,
-          callerIdentity,
-          airtableWriteWithAutoDrop
-        );
-        if (rentResult?.handled) return;
-      }
-
-      if (!interactiveButtonId && detectInstallKitBomCheckIntent(txt)) {
-        const kitResult = await handleAdditiveInstallKitBomCheck({
-          config: CONFIG,
-          rawText: txt,
-          allSites,
-          boundSite: site,
-          lookupMaps,
-          worker,
-          callerIdentity,
-          dispatchTarget
-        });
-        if (kitResult?.handled) return;
-      }
-
-      const textHrs = extractDeterministicWeeklyHours(txt);
-      if (!interactiveButtonId && textHrs !== null) {
-        return await handleWeeklyHoursSubmission(CONFIG, worker, callerIdentity, textHrs, txt, dispatchTarget, dM, dB);
-      }
-
-      const textDraw = extractEarlyCourtPayoutRequest(txt);
-      if (!interactiveButtonId && textDraw !== null) {
-        return await handleEarlyCourtPayoutRequest(
-          CONFIG,
-          worker,
-          callerIdentity,
-          textDraw,
-          allSites,
-          lookupMaps,
-          dispatchTarget,
-          dM,
-          dB
-        );
-      }
-
-      if (!interactiveButtonId && detectFieldSubstrateOrBlockerReport(txt)) {
-        return await handleFieldBlockerOrProgressReport(
-          CONFIG,
-          { transcript_en: txt, intent: 'BLOCKER_HOLD' },
-          txt,
-          allSites,
-          site,
-          lookupMaps,
-          callerIdentity,
-          worker,
-          speakerPhone,
-          dispatchTarget,
-          allWorkers
-        );
-      }
-
-      if (!interactiveButtonId && /\b(picked\s+up|picking\s+up|retrieved|returned|loaded\s+back)\b.*\b(a[-\s]?frames?|frames?|steel\s+crates?|crates?)\b/i.test(lTxt)) {
-        return await handleReturnablesPickupFlow({ transcript_en: txt }, txt, allSites, site, lookupMaps, callerIdentity, dispatchTarget, dM);
-      }
-
-      if (!interactiveButtonId && /\b(schedule|create|log|open)\s+(?:a\s+)?(?:court\s+)?maintenance(?:\s+ticket|\s+visit)?\b/i.test(lTxt)) {
-        return await handleMaintenanceTicketCreation(CONFIG, { transcript_en: txt }, txt, allSites, site, lookupMaps, callerIdentity, worker, speakerPhone, dispatchTarget, dM);
-      }
-
-      if (!interactiveButtonId && (lTxt.startsWith('/map') || /^(?:hey\s+titan[,\s]*)?(?:can\s+(?:i|you)\s+(?:get|have|send(?:\s+me)?|give(?:\s+me)?|show(?:\s+me)?)|could\s+you\s+(?:send(?:\s+me)?|give(?:\s+me)?)|i\s+need|give\s+me|show\s+me|send\s+me|please\s+send(?:\s+me)?)\s+(?:the\s+)?(?:site\s+)?(?:driving\s+)?(?:directions?\s+(?:to|for)|location\s+(?:for|of|to)|address\s+(?:for|of|to)|map\s+(?:of|for|to)|how\s+do\s+i\s+get\s+to)\b/i.test(lTxt))) {
-        return await sendSiteDirectionsCard(CONFIG, txt, null, allSites, site, lookupMaps, dispatchTarget);
-      }
-
-      if (!interactiveButtonId && !lTxt.startsWith('/')) {
-        const isSpecQuestion =
-          /\b(?:what|which|who|where)\b.*\b(?:lights?|turf|steel|color|colour|supplier|manufacturer|status|gate|model|config|configuration|specs?|specifications?|details?|address|location|deposit|year|installed|foundation)\b/i.test(lTxt) ||
-          /^(?:(?:site|court)\s+(?:details?|config|configuration|specs?|specifications?|info)|(?:lights?|turf|steel\s+color|colour|manufacturer|model\s+type|supplier|foundation)\s+(?:for|on|at))\b/i.test(lTxt);
-
-        if (isSpecQuestion) {
-          const explicitSite = findMatchingSite(allSites, txt, null, lookupMaps);
-          if (explicitSite || site) {
-            return await handleCourtSpecsQuery(CONFIG, txt, null, explicitSite || site, dispatchTarget);
-          }
-        }
-      }
-
-      if (!interactiveButtonId && !lTxt.startsWith('/') && detectQboExecutiveQueryIntent(txt)) {
-        if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial ledger queries require Executive Leadership, Finance, or Sales roles.');
-        if (finance && typeof finance.handleQboExecutiveQuery === 'function') {
-          return await finance.handleQboExecutiveQuery(CONFIG, txt, dispatchTarget, dM, callerIdentity);
-        }
-      }
-
-      if (!interactiveButtonId && !lTxt.startsWith('/') && /\b(how\s+many|count|total|number\s+of|what\s+is\s+our\s+court\s+count|which\s+courts|what\s+courts|deposit|deposits|50%|paid\s+in\s+full|pending\s+deposit|pipeline|perimeter\s+lighting|who\s+owes|a[-\s]?frames?|steel\s+crates?|forgotten\s+crates?|where\s+are\s+(?:my|the|our)\s+crates?)\b/i.test(lTxt)) {
-        return await executeLedgerQuery(CONFIG, txt, dispatchTarget);
-      }
-
-      let triage = {
-        intent: 'GENERAL_NOTE',
-        referenced_site_name: null,
-        qbo_customer_name: null,
-        qbo_customer_email: null,
-        qbo_estimate_number: null,
-        qbo_invoice_percentage: null,
-        qbo_line_items: null,
-        qbo_amount: null,
-        oracle_query: null,
-        structured_payload: {},
-        transcript_en: txt
-      };
-
-      const isExplicitSlash = txt.startsWith('/');
-      const isShortAck = !isExplicitSlash && txt.length <= 28 && /^(?:ok|okay|k|yes|yeah|yep|no|nope|sure|got\s+it|thanks|thank\s+you|cool|great|nice|noted|will\s+do|copy|roger|done|sounds\s+good)[.!]?$/i.test(txt);
-
-      const isStrongDispatchPhrase = !isExplicitSlash && (
-        /\b(?:need|send|bring|deliver|grab|drop\s*off|pick\s*up|order|ship|restock)\b.*\b(?:bolts?|screws?|anchors?|gaskets?|silicone|glue|adhesive|turf|sand|glass|mesh|clips?|brackets?|shims?|tools?|drill|generator|lift|crates?|a[-\s]?frames?|parts?|supplies|hardware|material|materials|tape|zip\s*ties?|light|lights|wire|cable)\b/i.test(txt) ||
-        /^(?:need|send|bring|deliver)\s+(?:a\s+|an\s+|some\s+|\d+\s+)?[a-z0-9\s-]{2,50}$/i.test(txt)
-      );
-
-      if (isExplicitSlash) {
-        if (lTxt === '/help') {
-          triage.intent = 'HELP_QUERY';
-        } else if (lTxt.startsWith('/ar')) {
-          triage.intent = 'AR_LOOKUP';
-        } else if (lTxt.startsWith('/estimate') || lTxt.startsWith('/quote')) {
-          triage.intent = 'CREATE_ESTIMATE';
-          triage.qbo_line_items = txt.replace(/^\/(?:estimate|quote)\s*/i, '').trim();
-        } else if (lTxt.startsWith('/invoice')) {
-          triage.intent = 'CREATE_INVOICE';
-          triage.qbo_line_items = txt.replace(/^\/invoice\s*/i, '').trim();
-        } else if (lTxt.startsWith('/convert')) {
-          triage.intent = 'CONVERT_ESTIMATE';
-          const parts = txt.split(/\s+/);
-          triage.qbo_customer_name = parts[1] || null;
-          triage.qbo_invoice_percentage = parseFloat(parts[2]) || 100;
-        } else if (lTxt.startsWith('/change-order') || lTxt.startsWith('/co')) {
-          triage.intent = 'CHANGE_ORDER';
-          triage.qbo_line_items = txt.replace(/^\/(?:change-order|co)\s*/i, '').trim();
-        } else if (lTxt.startsWith('/oracle') || lTxt.startsWith('/spec')) {
-          triage.intent = 'ORACLE_QUERY';
-          triage.oracle_query = txt.replace(/^\/(?:oracle|spec)\s*/i, '').trim();
-        } else if (lTxt.startsWith('/inv') || lTxt.startsWith('/inventory')) {
-          triage.intent = 'INVENTORY_QUERY';
-          triage.structured_payload = { query: txt.replace(/^\/(?:inv|inventory)\s*/i, '').trim() };
-        } else if (lTxt.startsWith('/equip') || lTxt.startsWith('/equipment')) {
-          triage.intent = 'EQUIPMENT_QUERY';
-          triage.structured_payload = { query: txt.replace(/^\/(?:equip|equipment)\s*/i, '').trim() };
-        } else if (lTxt.startsWith('/ready') || lTxt.startsWith('/readiness')) {
-          triage.intent = 'READINESS_QUERY';
-          triage.qbo_customer_name = txt.replace(/^\/(?:ready|readiness)\s*/i, '').trim() || (site ? getSiteDisplayName(site) : null);
-        } else if (lTxt.startsWith('/query')) {
-          triage.intent = 'LEDGER_QUERY';
-        } else if (lTxt.startsWith('/dispatch') || lTxt.startsWith('/logistics')) {
-          triage.intent = 'LOGISTICS_DISPATCH';
-          triage.structured_payload = { item: txt.replace(/^\/(?:dispatch|logistics)\s*/i, '').trim() };
-        }
-      } else if (isStrongDispatchPhrase) {
-        triage.intent = 'LOGISTICS_DISPATCH';
-        const matchedSiteInDispatch = findMatchingSite(allSites, txt, null, lookupMaps);
-        if (matchedSiteInDispatch) {
-          triage.referenced_site_name = getSiteDisplayName(matchedSiteInDispatch);
-        }
-        triage.structured_payload = { item: txt };
-      } else if (!isShortAck && CONFIG.gemini.apiKey) {
-        const registeredSiteNames = allSites
-          .filter(s => !isExecutiveOrOperationalSite(s) && Boolean(String(s.fields?.['Site Name'] || '').trim()))
-          .map(s => getSiteDisplayName(s))
-          .filter(Boolean);
-
-        const routerPrompt =
-          'You are the conversational intent router for Titan OS (Bounce Padel).\n' +
-          'Registered Courts in Ledger: ' + JSON.stringify(registeredSiteNames.slice(0, 140)) + '\n' +
-          'Active Bound Site: ' + (site ? getSiteDisplayName(site) : 'None') + '\n' +
-          'Inbound Message: "' + txt + '"\n\n' +
-          'Choose the single best intent:\n' +
-          '- CREATE_ESTIMATE / CONVERT_ESTIMATE / CREATE_INVOICE / CHANGE_ORDER / AR_LOOKUP / QBO_ANALYST_QUERY\n' +
-          '- ORACLE_QUERY (engineering/blueprint/spec questions)\n' +
-          '- INSTALL_KIT_CHECKLIST (asking to display/show the installation kit BOM checklist)\n' +
-          '- INVENTORY_QUERY / INVENTORY_UPDATE / EQUIPMENT_QUERY / EQUIPMENT_UPDATE\n' +
-          '- READINESS_QUERY / COURT_SPECS_QUERY / NAVIGATION_QUERY / LEDGER_QUERY\n' +
-          '- LOGISTICS_DISPATCH (requesting tools/parts/supplies/delivery)\n' +
-          '- GENERAL_NOTE (casual/operational note)\n\n' +
-          'Return STRICTLY JSON: {"intent":"string","referenced_site_name":null,"qbo_customer_name":null,"qbo_estimate_number":null,"qbo_invoice_percentage":null,"qbo_line_items":null,"oracle_query":null,"structured_payload":{}}';
-
-        try {
-          const rRes = await callGeminiResilient(CONFIG, {
-            contents: [{ role: 'user', parts: [{ text: routerPrompt }] }],
-            generationConfig: { temperature: 0.0, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } }
-          }, true);
-          if (rRes && rRes.ok) {
-            const rData = await rRes.json();
-            const rawJson = (rData.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
-            const parsedR = JSON.parse(stripServerJsonFences(rawJson));
-            triage = { ...triage, ...parsedR, transcript_en: txt };
-          }
-        } catch (rErr) {
-          console.warn('[Text Intent Router Fallback]:', rErr.message);
-        }
-      }
-
-      if (triage.intent === 'HELP_QUERY') {
-        const helpCard =
-          '⚡ *TITAN OS V6.4.3 | COMMANDS & ZERO-UI*\n' +
-          '──────────────────────────────\n' +
-          '• 📍 *Location Pin:* Bind active court (<=800m) + weather tripwires\n' +
-          '• 🎥 *Photos / Video:* Forensic milestone audit + Joy Cannon\n' +
-          '• 🎙️ *Voice / Text:* Natural language for almost everything\n' +
-          '• `/installkit` — Live Install Kit BOM checklist + voice/video sign-off\n' +
-          '• `/checkout` — Clear active court binding\n' +
-          '• `/field` `/fab` `/inoc` `/bookkeeping` — Role-scoped briefs\n' +
-          '• `/amend-hst [Ref]` — Retroactive 13% HST bill & PDF voucher\n' +
-          '• `/templates` `/joy-test` `/deliveries` `/pulse` — Diagnostics';
-        return await dM(dispatchTarget, helpCard);
-      }
-
-      if (triage.intent === 'INSTALL_KIT_CHECKLIST') {
-        if (!hasInventoryAccess && !hasBookkeepingAccess) {
-          return await dM(dispatchTarget, '🔒 Install Kit BOM checklists require Fabrication, Warehouse/Inventory, Bookkeeping, or Executive access.');
-        }
-        return await handleInstallKitCommand({
-          config: CONFIG,
-          rawText: triage.referenced_site_name || txt,
-          allSites,
-          boundSite: site,
-          lookupMaps,
-          worker,
-          callerIdentity,
-          speakerPhone,
-          dispatchTarget
-        });
-      }
-
-      if (triage.intent === 'NAVIGATION_QUERY') {
-        return await sendSiteDirectionsCard(CONFIG, txt, triage.referenced_site_name, allSites, site, lookupMaps, dispatchTarget);
-      }
-
-      if (triage.intent === 'COURT_SPECS_QUERY') {
-        return await handleCourtSpecsQuery(CONFIG, txt, triage.referenced_site_name, site, dispatchTarget);
-      }
-
-      if (triage.intent === 'QBO_ANALYST_QUERY') {
-        if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial ledger queries require Executive Leadership, Finance, or Sales roles.');
-        if (finance && typeof finance.handleQboExecutiveQuery === 'function') {
-          return await finance.handleQboExecutiveQuery(CONFIG, txt, dispatchTarget, dM, callerIdentity);
-        }
-        if (finance && typeof finance.handleARLookup === 'function') {
-          return await finance.handleARLookup(CONFIG, dispatchTarget, dM, callerIdentity, txt);
-        }
-      }
-
-      if (triage.intent === 'LEDGER_QUERY') {
-        return await executeLedgerQuery(CONFIG, txt, dispatchTarget);
-      }
-
-      if (triage.intent === 'CREATE_ESTIMATE' && finance?.handleEstimateCreation) {
-        if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
-        return await finance.handleEstimateCreation(CONFIG, triage, dispatchTarget, getActiveOracleURIs(), dM, dB);
-      }
-
-      if (triage.intent === 'CONVERT_ESTIMATE' && finance?.handleInvoiceApproval) {
-        if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
-        return await finance.handleInvoiceApproval(CONFIG, triage, dispatchTarget, dM, dB);
-      }
-
-      if (triage.intent === 'CREATE_INVOICE' && finance?.handleInvoiceCreation) {
-        if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
-        return await finance.handleInvoiceCreation(CONFIG, triage, dispatchTarget, getActiveOracleURIs(), dM, dB);
-      }
-
-      if (triage.intent === 'CHANGE_ORDER' && finance?.handleConversationalChangeOrder) {
-        if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial operations require Executive Leadership, Finance, or Sales roles.');
-        return await finance.handleConversationalChangeOrder(CONFIG, triage, dispatchTarget, getActiveOracleURIs(), dM, dB, callerIdentity);
-      }
-
-      if (triage.intent === 'AR_LOOKUP') {
-        if (!hasFinanceAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Financial ledger queries are restricted to Executive Leadership, Finance, or Sales roles.');
-        if (finance && typeof finance.handleQboExecutiveQuery === 'function') {
-          return await finance.handleQboExecutiveQuery(CONFIG, txt, dispatchTarget, dM, callerIdentity);
-        }
-        if (finance?.handleARLookup) return await finance.handleARLookup(CONFIG, dispatchTarget, dM, callerIdentity, txt);
-      }
-
-      if (triage.intent === 'ORACLE_QUERY' && oracle?.handleOracleQuery) {
-        return await oracle.handleOracleQuery(CONFIG, triage, dispatchTarget, getActiveOracleURIs(), dM);
-      }
-
-      if (triage.intent === 'INVENTORY_QUERY' && inventory?.handleSpokenInventorySnapshot) {
-        if (!hasInventoryAccess && !hasBookkeepingAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Inventory queries require Fabrication, Central Warehouse and Inventory, Bookkeeping, or Executive roles.');
-        if (metrics && metrics.incrementMetric) metrics.incrementMetric('inventory_queries');
-        return await inventory.handleSpokenInventorySnapshot(CONFIG, txt, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
-      }
-
-      if (triage.intent === 'INVENTORY_UPDATE' && inventory?.handleSpokenInventoryUpdate) {
-        if (!hasInventoryAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Inventory mutations require Fabrication or Central Warehouse and Inventory roles.');
-        callerIdentity.activeSite = site;
-        return await inventory.handleSpokenInventoryUpdate(CONFIG, txt, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
-      }
-
-      if (triage.intent === 'EQUIPMENT_QUERY' && inventory?.handleSpokenEquipmentQuery) {
-        if (!hasInventoryAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Equipment queries require Logistics, Warehouse, iNOC, or Executive roles.');
-        return await inventory.handleSpokenEquipmentQuery(CONFIG, txt, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
-      }
-
-      if (triage.intent === 'EQUIPMENT_UPDATE' && inventory?.handleSpokenEquipmentUpdate) {
-        if (!hasInventoryAccess) return await dM(dispatchTarget, '⚠️ Access Denied. Equipment mutations require Logistics, Warehouse, iNOC, or Executive roles.');
-        return await inventory.handleSpokenEquipmentUpdate(CONFIG, txt, dispatchTarget, send3Arg, callerIdentity, airtableWriteWithAutoDrop);
-      }
-
-      if (triage.intent === 'READINESS_QUERY') {
-        const targetSiteName = triage.qbo_customer_name || triage.referenced_site_name || (site ? getSiteDisplayName(site) : null);
-        if (!targetSiteName) return await dM(dispatchTarget, '⚠️ Please specify a court name.');
-        return await evaluateVirtualSiteReadiness(CONFIG, targetSiteName, dispatchTarget);
-      }
-
-      if (triage.intent === 'LOGISTICS_DISPATCH') {
-        return await dispatchLogisticsSwarmBroadcast({
-          triage,
-          rawText: txt,
-          allSites,
-          boundSite: site,
-          lookupMaps,
-          allWorkers,
-          callerIdentity,
-          speakerPhone,
-          dispatchTarget,
-          displayBotPhone,
-          dM
-        });
-      }
-
-      if (isShortAck) {
-        return;
-      }
-
-      await handleDynamicSiteUpdate({
-        config: CONFIG,
-        rawText: txt,
-        triage,
-        allSites,
-        boundSite: site,
-        lookupMaps,
-        callerIdentity,
-        dispatchTarget,
-        sourceTag: 'TEXT UPDATE'
-      });
-    }
+    await handleWebhookTextAndCommands(webhookCtx);
   } catch (err) {
     console.error('[CRITICAL] Webhook handler crash:', err.message);
   }
 });
+// === END OF CHUNK 11 OF 12 ===
+// === START OF CHUNK 12 OF 12 ===
 // ====================================================================
-// 5. IDENTITY BOUNCER, DIRECT WABA TEMPLATE ENGINE & ATOMIC BOOT
+// 5. IDENTITY BOUNCER, DIRECT WABA PORTFOLIO ENGINE & ATOMIC BOOT
 // ====================================================================
 
 async function resolveIdentity(rawPhone) {
   const digits = String(rawPhone || '').replace(/\D/g, '');
-  const e164 = whatsapp.normalizeE164Phone ? whatsapp.normalizeE164Phone(digits) : (digits.length === 10 ? ('1' + (digits)) : digits);
+  const e164 = whatsapp.normalizeE164Phone
+    ? whatsapp.normalizeE164Phone(digits)
+    : (digits.length === 10 ? ('1' + digits) : digits);
 
   if (e164 === CONFIG.meta.targetVerifiedPhone || digits === CONFIG.meta.targetVerifiedPhone || digits === '14379287172') {
     const workers = await getCachedWorkers();
@@ -10419,6 +10582,7 @@ function parseWabaTemplateMetadata(rawTpl = {}) {
   ).toUpperCase();
 
   return {
+    id: String(rawTpl.id || '').trim(),
     name: String(rawTpl.name || '').trim(),
     language: String(rawTpl.language || 'en').trim(),
     status: String(rawTpl.status || 'APPROVED').trim().toUpperCase(),
@@ -10435,6 +10599,48 @@ function parseWabaTemplateMetadata(rawTpl = {}) {
   };
 }
 
+async function ensureWabaSubscribedAppsSync(config, explicitWabaId = null) {
+  const cfg = config || CONFIG;
+  const wabaId = cleanEnv(explicitWabaId || cfg?.meta?.wabaId);
+  const accessToken = cleanEnv(cfg?.meta?.accessToken);
+  if (!wabaId || !accessToken) return { subscribed: false, apps: [] };
+
+  const subUrl = (cfg.meta.graphApiUrl + '/' + encodeURIComponent(wabaId) + '/subscribed_apps');
+  let apps = [];
+
+  try {
+    const getRes = await fetchWithExponentialBackoff(subUrl, {
+      headers: { 'Authorization': ('Bearer ' + accessToken) }
+    }, 1, 10000);
+    if (getRes && getRes.ok) {
+      const getJson = await getRes.json().catch(() => ({}));
+      apps = Array.isArray(getJson?.data)
+        ? getJson.data.map(item => item?.whatsapp_business_api_data?.name || item?.whatsapp_business_api_data?.id || 'App')
+        : [];
+    }
+
+    if (apps.length === 0) {
+      const postRes = await fetchWithExponentialBackoff(subUrl, {
+        method: 'POST',
+        headers: {
+          'Authorization': ('Bearer ' + accessToken),
+          'Content-Type': 'application/json'
+        }
+      }, 1, 10000);
+      if (postRes && postRes.ok) {
+        console.log('[WABA Namespace Sync] Subscribed Meta App to WABA ' + wabaId + ' (subscribed_apps=true).');
+        return { subscribed: true, autoBound: true, apps: ['Auto-Subscribed'] };
+      }
+    } else {
+      return { subscribed: true, autoBound: false, apps };
+    }
+  } catch (err) {
+    console.warn('[WABA Namespace Sync Warning]:', err.message);
+  }
+
+  return { subscribed: apps.length > 0, autoBound: false, apps };
+}
+
 async function fetchLiveApprovedWabaTemplates(config, forceRefresh = false) {
   const cfg = config || CONFIG;
   const now = Date.now();
@@ -10447,7 +10653,7 @@ async function fetchLiveApprovedWabaTemplates(config, forceRefresh = false) {
   if (!wabaId || !accessToken) return cachedApprovedWabaTemplates || [];
 
   try {
-    const fieldsParam = 'name,language,status,category,parameter_format,components';
+    const fieldsParam = 'id,name,language,status,category,parameter_format,components';
     const url = (cfg.meta.graphApiUrl + '/' + encodeURIComponent(wabaId) + '/message_templates?limit=100&fields=' + fieldsParam);
     const res = await fetchWithExponentialBackoff(url, {
       headers: { 'Authorization': ('Bearer ' + accessToken) }
@@ -10482,25 +10688,156 @@ async function verifyWabaPhoneAlignmentDirect(config) {
   const result = {
     configuredWabaId,
     configuredPhoneId,
+    owningWabaId: configuredWabaId,
     phoneFoundInWaba: false,
+    phoneDisplayNumber: '',
+    phoneVerifiedName: '',
+    phonePlatformType: '',
+    phoneAccountMode: '',
+    phoneStatus: '',
+    templateNamespace: '',
+    appSubscribed: false,
+    subscribedApps: [],
+    tokenScopedWabaIds: [],
+    templatesByWaba: {},
     wabaPhones: []
   };
 
-  if (!configuredWabaId || !accessToken) return result;
+  if (!accessToken) return result;
+
+  if (configuredPhoneId) {
+    try {
+      const pFields = 'id,display_phone_number,verified_name,code_verification_status,quality_rating,platform_type,account_mode,status,name_status';
+      const pUrl = (cfg.meta.graphApiUrl + '/' + encodeURIComponent(configuredPhoneId) + '?fields=' + pFields);
+      const pRes = await fetchWithExponentialBackoff(pUrl, {
+        headers: { 'Authorization': ('Bearer ' + accessToken) }
+      }, 1, 10000);
+      if (pRes && pRes.ok) {
+        const pData = await pRes.json().catch(() => ({}));
+        result.phoneDisplayNumber = String(pData?.display_phone_number || '').trim();
+        result.phoneVerifiedName = String(pData?.verified_name || '').trim();
+        result.phonePlatformType = String(pData?.platform_type || '').trim();
+        result.phoneAccountMode = String(pData?.account_mode || '').trim();
+        result.phoneStatus = String(pData?.status || '').trim();
+      }
+    } catch (err) {
+      console.warn('[Phone Node Inspection Warning]:', err.message);
+    }
+  }
+
+  const discoveredWabaSet = new Set();
+  if (configuredWabaId) discoveredWabaSet.add(configuredWabaId);
 
   try {
-    const url = (cfg.meta.graphApiUrl + '/' + encodeURIComponent(configuredWabaId) + '/phone_numbers?fields=id,display_phone_number,verified_name');
-    const res = await fetchWithExponentialBackoff(url, {
+    const dbgUrl = (cfg.meta.graphApiUrl + '/debug_token?input_token=' + encodeURIComponent(accessToken) + '&access_token=' + encodeURIComponent(accessToken));
+    const dbgRes = await fetchWithExponentialBackoff(dbgUrl, {}, 1, 10000);
+    if (dbgRes && dbgRes.ok) {
+      const dbgData = await dbgRes.json().catch(() => ({}));
+      const scopes = Array.isArray(dbgData?.data?.granular_scopes) ? dbgData.data.granular_scopes : [];
+      for (const sc of scopes) {
+        if (
+          (sc?.scope === 'whatsapp_business_management' || sc?.scope === 'whatsapp_business_messaging') &&
+          Array.isArray(sc.target_ids)
+        ) {
+          sc.target_ids.forEach(id => {
+            const cleanId = String(id || '').trim();
+            if (cleanId) discoveredWabaSet.add(cleanId);
+          });
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[Token Scope Audit Warning]:', err.message);
+  }
+
+  try {
+    const bizUrl = (cfg.meta.graphApiUrl + '/me/businesses?fields=id,name,owned_whatsapp_business_accounts{id,name,message_template_namespace},client_whatsapp_business_accounts{id,name,message_template_namespace}');
+    const bizRes = await fetchWithExponentialBackoff(bizUrl, {
       headers: { 'Authorization': ('Bearer ' + accessToken) }
     }, 1, 10000);
-    if (!res || !res.ok) return result;
-    const data = await res.json().catch(() => ({}));
-    const list = Array.isArray(data?.data) ? data.data : [];
-    result.wabaPhones = list;
-    result.phoneFoundInWaba = list.some(p => String(p?.id || '').trim() === configuredPhoneId);
-  } catch (err) {
-    console.warn('[WABA Alignment Check Warning]:', err.message);
+    if (bizRes && bizRes.ok) {
+      const bizJson = await bizRes.json().catch(() => ({}));
+      const businesses = Array.isArray(bizJson?.data) ? bizJson.data : [];
+      for (const b of businesses) {
+        const owned = Array.isArray(b?.owned_whatsapp_business_accounts?.data) ? b.owned_whatsapp_business_accounts.data : [];
+        const client = Array.isArray(b?.client_whatsapp_business_accounts?.data) ? b.client_whatsapp_business_accounts.data : [];
+        [...owned, ...client].forEach(w => {
+          const cleanId = String(w?.id || '').trim();
+          if (cleanId) discoveredWabaSet.add(cleanId);
+        });
+      }
+    }
+  } catch (err) {}
+
+  result.tokenScopedWabaIds = [...discoveredWabaSet];
+
+  for (const candWabaId of result.tokenScopedWabaIds) {
+    try {
+      const [wabaMetaRes, phonesRes, tplsRes] = await Promise.all([
+        fetchWithExponentialBackoff(
+          cfg.meta.graphApiUrl + '/' + encodeURIComponent(candWabaId) + '?fields=id,name,message_template_namespace,account_review_status',
+          { headers: { 'Authorization': ('Bearer ' + accessToken) } },
+          1,
+          10000
+        ),
+        fetchWithExponentialBackoff(
+          cfg.meta.graphApiUrl + '/' + encodeURIComponent(candWabaId) + '/phone_numbers?fields=id,display_phone_number,verified_name',
+          { headers: { 'Authorization': ('Bearer ' + accessToken) } },
+          1,
+          10000
+        ),
+        fetchWithExponentialBackoff(
+          cfg.meta.graphApiUrl + '/' + encodeURIComponent(candWabaId) + '/message_templates?limit=50&fields=name,language,status',
+          { headers: { 'Authorization': ('Bearer ' + accessToken) } },
+          1,
+          10000
+        )
+      ]);
+
+      const wabaMeta = wabaMetaRes && wabaMetaRes.ok ? await wabaMetaRes.json().catch(() => ({})) : {};
+      const phonesData = phonesRes && phonesRes.ok ? await phonesRes.json().catch(() => ({})) : {};
+      const phoneList = Array.isArray(phonesData?.data) ? phonesData.data : [];
+      const ownsConfiguredPhone = phoneList.some(p => String(p?.id || '').trim() === configuredPhoneId);
+
+      const tplsData = tplsRes && tplsRes.ok ? await tplsRes.json().catch(() => ({})) : {};
+      const tplList = (Array.isArray(tplsData?.data) ? tplsData.data : []).map(
+        t => (t.name + '[' + t.language + ':' + t.status + ']')
+      );
+
+      result.templatesByWaba[candWabaId] = {
+        wabaName: String(wabaMeta?.name || '').trim(),
+        namespace: String(wabaMeta?.message_template_namespace || '').trim(),
+        ownsPhone: ownsConfiguredPhone,
+        phones: phoneList.map(p => (p.id + ' (' + (p.display_phone_number || p.verified_name || '') + ')')),
+        templates: tplList
+      };
+
+      if (candWabaId === configuredWabaId) {
+        result.wabaPhones = phoneList;
+        if (wabaMeta?.message_template_namespace) {
+          result.templateNamespace = String(wabaMeta.message_template_namespace).trim();
+        }
+        if (ownsConfiguredPhone) result.phoneFoundInWaba = true;
+      }
+
+      if (ownsConfiguredPhone) {
+        result.owningWabaId = candWabaId;
+        if (wabaMeta?.message_template_namespace) {
+          result.templateNamespace = String(wabaMeta.message_template_namespace).trim();
+        }
+        if (candWabaId === configuredWabaId) result.phoneFoundInWaba = true;
+      }
+    } catch (err) {
+      console.warn('[WABA Portfolio Audit Warning] ' + candWabaId + ':', err.message);
+    }
   }
+
+  if (result.owningWabaId) {
+    const subCheck = await ensureWabaSubscribedAppsSync(cfg, result.owningWabaId);
+    result.appSubscribed = subCheck.subscribed;
+    result.subscribedApps = subCheck.apps;
+  }
+
   return result;
 }
 
@@ -10580,11 +10917,6 @@ function resolveBestHeroImageUrlForSite(activeCfg, explicitImageUrl = null, targ
   return FALLBACK_PADEL_HERO_IMAGE_URL;
 }
 
-/**
- * Downloads an HTTPS image into RAM and uploads it directly to Meta's
- * /{phoneNumberId}/media endpoint so IMAGE-header templates use a guaranteed
- * Meta-hosted `media_id` rather than relying on Meta's servers fetching external URLs.
- */
 async function uploadImageToMetaMediaId(activeCfg, imageUrl, optionalBuffer = null) {
   if (!activeCfg?.meta?.phoneNumberId || !activeCfg?.meta?.accessToken) return null;
 
@@ -10603,7 +10935,7 @@ async function uploadImageToMetaMediaId(activeCfg, imageUrl, optionalBuffer = nu
   if (!imgBuf && cacheKey) {
     try {
       const dlRes = await fetchWithExponentialBackoff(cacheKey, {
-        headers: { 'User-Agent': 'TitanOS/6.4.3', 'Accept': 'image/jpeg,image/png,image/*;q=0.8' }
+        headers: { 'User-Agent': 'TitanOS/6.4.5', 'Accept': 'image/jpeg,image/png,image/*;q=0.8' }
       }, 1, 12000);
       if (dlRes && dlRes.ok) {
         const ct = String(dlRes.headers?.get?.('content-type') || '').toLowerCase();
@@ -10711,7 +11043,6 @@ function buildTemplateBodyParamsForSchema(tplMeta, fourSlots) {
     ];
   }
   if (count === 3) {
-    // Matches titan_ops_alert (3p, no hdr) cleanly: {{1}} Court/Site, {{2}} Details, {{3}} Phase/Progress
     return [
       { type: 'text', text: courtName },
       { type: 'text', text: sanitizeColdTemplateParam(phaseLabel + ' (' + progressLabel + ') — ' + latestUpdate) },
@@ -10731,23 +11062,26 @@ function buildTemplateBodyParamsForSchema(tplMeta, fourSlots) {
   return params.slice(0, count);
 }
 
-/**
- * Direct-Only Cold Template Dispatcher:
- * NEVER calls whatsapp.sendWhatsAppTemplateDetailed (eliminating the en_GB / en_CA
- * brute-force locale loop). Uses strictly the exact `language` code returned by
- * Meta's live WABA catalog (`en`), uploads IMAGE headers to Meta's `/media` endpoint
- * for a deterministic `media_id` (falling back to `image.link`), and cascades
- * across court_status_update_v2 -> court_status_update -> joy_cannon_update -> titan_ops_alert.
- */
 async function postDirectApprovedWabaTemplate(activeCfg, cleanRecipient, tpl, slotsObj = {}) {
-  const endpoint = (activeCfg.meta.graphApiUrl + '/' + activeCfg.meta.phoneNumberId + '/messages');
+  const phoneNumberId = cleanEnv(activeCfg?.meta?.phoneNumberId);
+  const wabaId = cleanEnv(slotsObj.owningWabaId || activeCfg?.meta?.wabaId);
+  const baseGraphUrl = String(activeCfg?.meta?.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
+  const v25GraphUrl = String(activeCfg?.meta?.graphV25ApiUrl || 'https://graph.facebook.com/v25.0').replace(/\/+$/, '');
+  const v22GraphUrl = 'https://graph.facebook.com/v22.0';
+
   const courtName = sanitizeColdTemplateParam(slotsObj.courtName, 'Bounce Padel Court');
   const phaseLabel = sanitizeColdTemplateParam(slotsObj.phaseLabel, 'In Progress');
   const progressLabel = sanitizeColdTemplateParam(slotsObj.progressLabel, 'On Track');
   const latestUpdate = sanitizeColdTemplateParam(slotsObj.latestUpdate, 'Field progress verified.');
 
   const bodyParams = Array.isArray(slotsObj.explicitBodyParams) && slotsObj.explicitBodyParams.length === tpl.bodyParamCount
-    ? slotsObj.explicitBodyParams.map(v => ({ type: 'text', text: sanitizeColdTemplateParam(v) }))
+    ? slotsObj.explicitBodyParams.map((v, idx) => {
+        const pObj = { type: 'text', text: sanitizeColdTemplateParam(v) };
+        if (tpl.parameterFormat === 'NAMED' && Array.isArray(tpl.namedParams) && tpl.namedParams[idx]) {
+          pObj.parameter_name = tpl.namedParams[idx];
+        }
+        return pObj;
+      })
     : buildTemplateBodyParamsForSchema(tpl, [courtName, phaseLabel, progressLabel, latestUpdate]);
 
   const headerVariants = [];
@@ -10784,64 +11118,123 @@ async function postDirectApprovedWabaTemplate(activeCfg, cleanRecipient, tpl, sl
     headerVariants.push({ label: 'no_hdr', comp: null });
   }
 
+  const localeCandidates = tpl.language === 'en' ? ['en', 'en_US'] : [tpl.language, 'en'];
+
+  const transportModes = [];
+  if (wabaId) {
+    transportModes.push({
+      label: 'MAID-v25',
+      endpoint: (v25GraphUrl + '/' + phoneNumberId + '/messages'),
+      includeMaid: true
+    });
+    if (baseGraphUrl !== v25GraphUrl && baseGraphUrl !== v22GraphUrl) {
+      transportModes.push({
+        label: 'MAID-cfg',
+        endpoint: (baseGraphUrl + '/' + phoneNumberId + '/messages'),
+        includeMaid: true
+      });
+    }
+    transportModes.push({
+      label: 'MAID-v22',
+      endpoint: (v22GraphUrl + '/' + phoneNumberId + '/messages'),
+      includeMaid: true
+    });
+  }
+  transportModes.push({
+    label: 'STD',
+    endpoint: (baseGraphUrl + '/' + phoneNumberId + '/messages'),
+    includeMaid: false
+  });
+
   let lastReason = 'Rejected by Meta';
 
-  for (const variant of headerVariants) {
-    const components = [];
-    if (variant.comp) components.push(variant.comp);
-    if (bodyParams.length > 0) {
-      components.push({ type: 'body', parameters: bodyParams });
-    }
+  for (const langCode of localeCandidates) {
+    let sawNon132001Error = false;
 
-    const payload = {
-      messaging_product: 'whatsapp',
-      recipient_type: 'individual',
-      to: cleanRecipient,
-      type: 'template',
-      template: {
-        name: tpl.name,
-        language: { code: tpl.language },
-        ...(components.length > 0 ? { components } : {})
-      }
-    };
+    for (const mode of transportModes) {
+      let modeUnsupported = false;
 
-    try {
-      const res = await fetchWithExponentialBackoff(endpoint, {
-        method: 'POST',
-        headers: {
-          'Authorization': ('Bearer ' + activeCfg.meta.accessToken),
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(payload)
-      }, 0, 15000);
+      for (const variant of headerVariants) {
+        const components = [];
+        if (variant.comp) components.push(variant.comp);
+        if (bodyParams.length > 0) {
+          components.push({ type: 'body', parameters: bodyParams });
+        }
 
-      if (res && res.ok) {
-        const resJson = await res.json().catch(() => ({}));
-        const wamid = resJson?.messages?.[0]?.id || null;
-        console.log('[Direct WABA Template] Delivered "' + tpl.name + '" [' + tpl.language + ' | ' + variant.label + '] to +' + cleanRecipient + ' (wamid: ' + (wamid || 'ok') + ').');
-        return {
-          ok: true,
-          templateName: tpl.name,
-          language: tpl.language,
-          wamid
+        const payload = {
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to: cleanRecipient,
+          ...(mode.includeMaid && wabaId ? { messaging_account_id: wabaId } : {}),
+          type: 'template',
+          template: {
+            name: tpl.name,
+            language: { code: langCode },
+            ...(components.length > 0 ? { components } : {})
+          }
         };
+
+        try {
+          const res = await fetchWithExponentialBackoff(mode.endpoint, {
+            method: 'POST',
+            headers: {
+              'Authorization': ('Bearer ' + activeCfg.meta.accessToken),
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(payload)
+          }, 0, 15000);
+
+          if (res && res.ok) {
+            const resJson = await res.json().catch(() => ({}));
+            const wamid = resJson?.messages?.[0]?.id || null;
+            console.log('[Direct WABA Template] Delivered "' + tpl.name + '" [' + langCode + ' | ' + mode.label + ' | ' + variant.label + '] to +' + cleanRecipient + ' (wamid: ' + (wamid || 'ok') + ').');
+            return {
+              ok: true,
+              templateName: tpl.name,
+              language: langCode,
+              transportMode: mode.label,
+              wamid
+            };
+          }
+
+          const errTxt = res ? await res.text().catch(() => '') : 'Network error';
+          let errCode = 0;
+          try {
+            const parsed = JSON.parse(errTxt);
+            const mErr = parsed?.error;
+            errCode = Number(mErr?.code || 0);
+            lastReason = mErr
+              ? ('Code ' + mErr.code + ' (' + mode.label + '): ' + (mErr.error_data?.details || mErr.error_user_msg || mErr.message))
+              : ('HTTP ' + (res ? res.status : 'NET') + ': ' + errTxt.slice(0, 140));
+          } catch (e) {
+            lastReason = ('HTTP ' + (res ? res.status : 'NET') + ': ' + errTxt.slice(0, 140));
+          }
+
+          console.warn('[Direct WABA Template] "' + tpl.name + '" [' + langCode + ' | ' + mode.label + ' | ' + variant.label + '] -> ' + lastReason);
+
+          if (
+            mode.includeMaid &&
+            (errCode === 100 || errCode === 2500 || /messaging_account_id|unknown path|unsupported version/i.test(errTxt))
+          ) {
+            modeUnsupported = true;
+            break;
+          }
+
+          if (errCode === 132001 || errTxt.includes('132001')) {
+            break;
+          } else {
+            sawNon132001Error = true;
+          }
+        } catch (err) {
+          lastReason = err.message;
+          console.warn('[Direct WABA Template Exception] "' + tpl.name + '" [' + langCode + ' | ' + mode.label + ']:', err.message);
+        }
       }
 
-      const errTxt = res ? await res.text().catch(() => '') : 'Network error';
-      try {
-        const parsed = JSON.parse(errTxt);
-        const mErr = parsed?.error;
-        lastReason = mErr
-          ? ('Code ' + mErr.code + ': ' + (mErr.error_data?.details || mErr.error_user_msg || mErr.message))
-          : ('HTTP ' + (res ? res.status : 'NET') + ': ' + errTxt.slice(0, 140));
-      } catch (e) {
-        lastReason = ('HTTP ' + (res ? res.status : 'NET') + ': ' + errTxt.slice(0, 140));
-      }
-      console.warn('[Direct WABA Template] "' + tpl.name + '" [' + tpl.language + ' | ' + variant.label + '] rejected -> ' + lastReason);
-    } catch (err) {
-      lastReason = err.message;
-      console.warn('[Direct WABA Template Exception] "' + tpl.name + '" [' + tpl.language + ']:', err.message);
+      if (modeUnsupported) continue;
     }
+
+    if (sawNon132001Error) break;
   }
 
   return { ok: false, reason: lastReason };
@@ -10882,6 +11275,7 @@ CONFIG.dispatchColdJoyCannonTemplate = async (cfg, targetPhone, opts = {}) => {
 
   for (const tpl of candidates) {
     const attempt = await postDirectApprovedWabaTemplate(activeCfg, cleanRecipient, tpl, {
+      owningWabaId: activeCfg?.meta?.wabaId,
       targetSite: opts.targetSite || null,
       heroImageUrl,
       courtName: opts.courtName || 'Bounce Padel Court',
@@ -10898,7 +11292,7 @@ CONFIG.dispatchColdJoyCannonTemplate = async (cfg, targetPhone, opts = {}) => {
 
   return {
     ok: false,
-    reason: failureReasons.join(' | ').slice(0, 360) || 'All live approved templates rejected by Meta'
+    reason: failureReasons.join(' | ').slice(0, 380) || 'All live approved templates rejected by Meta'
   };
 };
 
@@ -10935,6 +11329,7 @@ CONFIG.dispatchColdOpsAlertTemplate = async (cfg, targetPhone, opts = {}) => {
   for (const tpl of candidates) {
     const isOps3p = tpl.name === 'titan_ops_alert' && tpl.bodyParamCount === 3;
     const attempt = await postDirectApprovedWabaTemplate(activeCfg, cleanRecipient, tpl, {
+      owningWabaId: activeCfg?.meta?.wabaId,
       explicitBodyParams: isOps3p ? [alertTitle, detailsText, requestedBy] : null,
       courtName: alertTitle,
       phaseLabel: 'Operations Alert',
@@ -10948,6 +11343,7 @@ CONFIG.dispatchColdOpsAlertTemplate = async (cfg, targetPhone, opts = {}) => {
         templateName: attempt.templateName,
         templateUsed: attempt.templateName,
         language: attempt.language,
+        transportMode: attempt.transportMode,
         wamid: attempt.wamid
       };
     }
@@ -10960,11 +11356,6 @@ CONFIG.dispatchColdOpsAlertTemplate = async (cfg, targetPhone, opts = {}) => {
   };
 };
 
-/**
- * Monkey-patches whatsapp.js's cold-window template helpers in RAM at boot so
- * live field Joy Cannons (`fanOutToSubscribers`) and `131047` auto-replays
- * also use our direct `en` + Meta `media_id` engine instead of probing `en_GB`.
- */
 function installDirectWabaTemplateBridgeOnWhatsappModule() {
   if (!whatsapp || whatsapp.__directTemplateBridgeInstalled) return;
 
@@ -10999,7 +11390,7 @@ function installDirectWabaTemplateBridgeOnWhatsappModule() {
   };
 
   whatsapp.__directTemplateBridgeInstalled = true;
-  console.log('[WABA Template Guard] Bridged whatsapp.js cold-window cascades to direct exact-locale Meta media_id engine.');
+  console.log('[WABA Template Guard] Bridged whatsapp.js cold-window cascades to direct exact-locale Meta media_id + MAID engine.');
 }
 
 async function handleMetaTemplateDiagnosticOrTest(config, rawCommand, boundSite, dispatchTarget) {
@@ -11007,27 +11398,58 @@ async function handleMetaTemplateDiagnosticOrTest(config, rawCommand, boundSite,
   const isJoyTest = /^\/?joy-test\b/i.test(cmd);
 
   if (!isJoyTest) {
-    const [approved, alignment] = await Promise.all([
-      fetchLiveApprovedWabaTemplates(config, true),
-      verifyWabaPhoneAlignmentDirect(config)
-    ]);
+    const alignment = await verifyWabaPhoneAlignmentDirect(config);
+
+    if (alignment.owningWabaId && alignment.owningWabaId !== config.meta.wabaId) {
+      console.warn('[WABA Auto-Heal] Phone ' + alignment.configuredPhoneId + ' is owned by WABA ' + alignment.owningWabaId + ' (was ' + config.meta.wabaId + '). Updating active WABA in RAM.');
+      config.meta.wabaId = alignment.owningWabaId;
+      cachedApprovedWabaTemplates = null;
+    }
+
+    const approved = await fetchLiveApprovedWabaTemplates(config, true);
 
     const tplLines = approved.length > 0
       ? approved.map(t => {
           const hdrBadge = t.hasImageHeader ? 'IMAGE hdr' : (t.hasTextHeader ? ('TEXT hdr(' + t.textHeaderParamCount + ')') : 'no hdr');
-          return ('• *' + t.name + '* (`' + t.language + '` — ' + t.status + ' | ' + t.bodyParamCount + 'p, ' + hdrBadge + ')');
+          const fmtBadge = t.parameterFormat === 'NAMED' ? ', NAMED' : '';
+          return ('• *' + t.name + '* (`' + t.language + '` — ' + t.status + ' | ' + t.bodyParamCount + 'p, ' + hdrBadge + fmtBadge + ')');
         }).join('\n')
-      : '• _No live APPROVED/ACTIVE templates returned for WABA `' + (alignment.configuredWabaId || 'unset') + '`._';
+      : '• _No live APPROVED/ACTIVE templates returned for WABA `' + (alignment.owningWabaId || alignment.configuredWabaId || 'unset') + '`._';
+
+    const portfolioLines = Object.entries(alignment.templatesByWaba || {}).map(([wId, info]) => {
+      const ownTag = info.ownsPhone ? '🟢 OWNS PHONE' : '⚪ Sibling WABA';
+      const wName = info.wabaName ? (' ' + info.wabaName) : '';
+      return ('• `' + wId + '`' + wName + ' (' + ownTag + '): ' + (info.templates.length > 0 ? info.templates.join(', ') : '_0 templates_'));
+    }).join('\n');
+
+    const phoneMetaParts = [
+      alignment.phonePlatformType || null,
+      alignment.phoneAccountMode || null,
+      alignment.phoneStatus || null
+    ].filter(Boolean).join(' / ');
 
     const card =
-      '🧩 *TITAN OS | WABA TEMPLATE REGISTRY*\n' +
+      '🧩 *TITAN OS | WABA PORTFOLIO & TEMPLATE AUDIT*\n' +
       '──────────────────────────────\n' +
-      '• *WABA ID:* `' + (alignment.configuredWabaId || 'unset') + '`\n' +
-      '• *Phone ID:* `' + (alignment.configuredPhoneId || 'unset') + '` (' + (alignment.phoneFoundInWaba ? '🟢 Bound' : '🟡 Check') + ')\n' +
+      '• *Configured WABA:* `' + (alignment.configuredWabaId || 'unset') + '`\n' +
+      '• *Phone-Owning WABA:* `' + (alignment.owningWabaId || 'unknown') + '`\n' +
+      '• *Phone ID:* `' + (alignment.configuredPhoneId || 'unset') + '` ' +
+      (alignment.phoneDisplayNumber ? ('(' + alignment.phoneDisplayNumber + ' — ') : '(') +
+      (alignment.phoneFoundInWaba ? '🟢 Bound' : '🔴 MISMATCH') + ')\n' +
+      (phoneMetaParts ? ('• *Phone Node:* `' + phoneMetaParts + '`\n') : '') +
+      '• *App Subscribed:* ' + (alignment.appSubscribed ? ('🟢 Yes (' + (alignment.subscribedApps.join(', ') || 'Active') + ')') : '🔴 Not Subscribed') + '\n' +
+      (alignment.templateNamespace ? ('• *Namespace:* `' + alignment.templateNamespace + '`\n') : '') +
+      (portfolioLines ? ('──────────────────────────────\n*Token Portfolio WABAs:*\n' + portfolioLines + '\n') : '') +
       '──────────────────────────────\n' +
       tplLines;
 
-    return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, card);
+    return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, card.slice(0, 4000));
+  }
+
+  const alignment = await verifyWabaPhoneAlignmentDirect(config);
+  if (alignment.owningWabaId && alignment.owningWabaId !== config.meta.wabaId) {
+    config.meta.wabaId = alignment.owningWabaId;
+    await fetchLiveApprovedWabaTemplates(config, true);
   }
 
   const argText = cmd.replace(/^\/?joy-test\s*/i, '').trim();
@@ -11053,17 +11475,11 @@ async function handleMetaTemplateDiagnosticOrTest(config, rawCommand, boundSite,
     config,
     dispatchTarget,
     res?.ok
-      ? ('✅ *Joy Cannon Template Test Sent* to +' + targetPhone + ' via `' + res.templateName + '` (`' + res.language + '`).')
+      ? ('✅ *Joy Cannon Template Test Sent* to +' + targetPhone + ' via `' + res.templateName + '` (`' + res.language + '` | `' + (res.transportMode || 'DIRECT') + '`).')
       : ('⚠️ *Joy Cannon Template Test Failed:* ' + (res?.reason || 'Unknown error'))
   );
 }
 
-/**
- * Global QBO Outgoing Invoice Guard ("Be the Water"):
- * Intercepts every new non-rent POST /invoice request (including direct invoices
- * originating inside finance.js) so stale RNT-.../MORR codes never bleed into
- * customer invoices and sequential numeric DocNumbers are preserved automatically.
- */
 function installGlobalQboInvoiceSanitizerHook() {
   if (!finance || typeof finance.qboApiRequest !== 'function' || finance.__invoiceSanitizerWrapped) {
     return;
@@ -11131,14 +11547,14 @@ function installGlobalQboInvoiceSanitizerHook() {
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'online',
-    version: '6.4.4',
+    version: '6.4.5',
     uptimeSec: Math.round(process.uptime()),
     oracleDocsCount: getActiveOracleURIs().length
   });
 });
 
 async function bootTitanSystem() {
-  console.log('[Boot] Starting Titan OS V6.4.4 (Single-Threaded Atomic Orchestrator, WEB_CONCURRENCY=1)...');
+  console.log('[Boot] Starting Titan OS V6.4.5 (Single-Threaded Atomic Orchestrator, WEB_CONCURRENCY=1)...');
 
   installGlobalQboInvoiceSanitizerHook();
   installDirectWabaTemplateBridgeOnWhatsappModule();
@@ -11146,6 +11562,12 @@ async function bootTitanSystem() {
   await discoverAirtableBaseSchema(true).catch(err => {
     console.warn('[Boot Schema Discovery Warning]:', err.message);
   });
+
+  const bootAlignment = await verifyWabaPhoneAlignmentDirect(CONFIG).catch(() => null);
+  if (bootAlignment?.owningWabaId && bootAlignment.owningWabaId !== CONFIG.meta.wabaId) {
+    console.warn('[Boot WABA Auto-Heal] Switching active WABA in RAM from ' + CONFIG.meta.wabaId + ' to phone-owning WABA ' + bootAlignment.owningWabaId);
+    CONFIG.meta.wabaId = bootAlignment.owningWabaId;
+  }
 
   await Promise.all([
     getCachedSites(true).catch(() => []),
@@ -11196,3 +11618,4 @@ process.on('uncaughtException', (err) => {
 bootTitanSystem().catch(err => {
   console.error('[Fatal Boot Error]:', err);
 });
+// === END OF CHUNK 12 OF 12 ===
