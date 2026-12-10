@@ -8272,14 +8272,6 @@ async function dispatchLogisticsSwarmBroadcast({
   }
 }
 
-/**
- * Detects natural plain-text / voice ticket lifecycle commands ("Be the Water"):
- * - Claiming ("I got that run", "I'll take the Collingwood ticket", "claiming the bolts run")
- * - Unclaiming / Releasing ("unclaim ticket", "give back that run", "can't make the run, release it")
- * - Handoff to teammate ("hand off to Ranjeet", "pass the ticket to Ranjit", "Morris is taking that run")
- * - Completing / Delivering ("dropped off the bolts at Trounce", "delivered the silicone", "mark ticket complete")
- * Runs BEFORE `handleDynamicSiteUpdate` so venue names never hijack ticket mutations into `Sites` edits.
- */
 function detectConversationalTicketLifecycleIntent(rawText = '') {
   const s = String(rawText || '').trim();
   if (!s || s.startsWith('/') || s.endsWith('?')) return null;
@@ -8287,7 +8279,6 @@ function detectConversationalTicketLifecycleIntent(rawText = '') {
     return null;
   }
 
-  // Handoff to a named teammate (e.g. "hand off to Ranjeet", "pass the Collingwood run to Ranjit", "assign ticket to Morris")
   const handoffMatch =
     s.match(/\b(?:hand\s*off|handoff|pass|transfer|reassign|give)\s+(?:the\s+|this\s+|that\s+|my\s+)?(?:ticket|run|delivery|dispatch|pickup|order)?\s*(?:for\s+[a-z0-9\s'-]+?\s+)?(?:over\s+)?to\s+([A-Za-z][A-Za-z'-]{2,24})\b/i) ||
     s.match(/\b([A-Za-z][A-Za-z'-]{2,24})\s+(?:is\s+taking\s+over|took\s+over|will\s+take\s+over|has\s+the\s+run\s+now)\b/i);
@@ -8298,14 +8289,12 @@ function detectConversationalTicketLifecycleIntent(rawText = '') {
     }
   }
 
-  // Unclaim / Give Back
   if (
     /\b(?:unclaim|give\s+back|release|put\s+back|drop\s+my\s+claim|can'?t\s+(?:make|do|take)\s+(?:the|that|this)\s+(?:run|ticket|delivery|pickup))\b/i.test(s)
   ) {
     return { action: 'UNCLAIM', rawText: s };
   }
 
-  // Claim / Accept
   if (
     /^(?:claim|claimed|claiming|i'?ll\s+take\s+it|i\s+got\s+it|on\s+it|i'?m\s+on\s+it|taking\s+this\s+run)\b/i.test(s) ||
     /\b(?:i'?ll\s+(?:claim|take|grab|handle)|i\s+(?:claimed|got|am\s+taking)|claim(?:ing)?\s+(?:the|that|this))\s+(?:the\s+|that\s+|this\s+)?(?:[a-z0-9\s'-]{0,30}?\s+)?(?:ticket|run|dispatch|delivery|pickup)\b/i.test(s)
@@ -8313,7 +8302,6 @@ function detectConversationalTicketLifecycleIntent(rawText = '') {
     return { action: 'CLAIM', rawText: s };
   }
 
-  // Complete / Delivered
   if (
     /\b(?:mark\s+(?:the\s+|that\s+|this\s+)?(?:ticket|run|dispatch|delivery)\s+(?:as\s+)?(?:complete|done)|(?:ticket|dispatch|delivery|run)\s+(?:is\s+)?(?:complete|completed|done)|(?:dropped\s+off|delivered)\s+(?:the\s+)?[a-z0-9\s,'-]+?(?:\s+(?:at|to|for)\s+[a-z0-9\s'-]+)?)\b/i.test(s) &&
     !/\b(jfab|paint\s*shop)\b/i.test(s)
@@ -8332,7 +8320,6 @@ async function resolveTargetOpenLogisticsOrServiceTicket(rawText, speakerPhone, 
   const matchedSiteNameLower = matchedSite ? getSiteDisplayName(matchedSite).toLowerCase() : '';
   const textLower = String(rawText || '').toLowerCase();
 
-  // 1. Check active RAM logistics swarms first (most recent first)
   const swarmEntries = Array.from(activeLogisticsSwarms.values()).sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
   for (const entry of swarmEntries) {
     const siteMatch =
@@ -8346,7 +8333,6 @@ async function resolveTargetOpenLogisticsOrServiceTicket(rawText, speakerPhone, 
     }
   }
 
-  // Fallback to ticket currently claimed by speaker or latest open swarm sent to speaker
   const claimedBySpeaker = swarmEntries.find(e => e.claimedByPhone === speakerPhone);
   if (claimedBySpeaker) {
     return { kind: 'LOGISTICS', id: claimedBySpeaker.ticketId, swarm: claimedBySpeaker };
@@ -8356,7 +8342,6 @@ async function resolveTargetOpenLogisticsOrServiceTicket(rawText, speakerPhone, 
     return { kind: 'LOGISTICS', id: targetedToSpeaker.ticketId, swarm: targetedToSpeaker };
   }
 
-  // 2. Check active broadcast tickets (Supervisor / Sales)
   const bcastEntries = Array.from(activeAssignmentBroadcasts.values()).sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
   for (const b of bcastEntries) {
     if (
@@ -8371,7 +8356,6 @@ async function resolveTargetOpenLogisticsOrServiceTicket(rawText, speakerPhone, 
     return { kind: 'ASSIGNMENT', id: bcastEntries[0].assignmentId, broadcast: bcastEntries[0] };
   }
 
-  // 3. Fallback to Airtable open Daily Assignments
   const openAssignments = await getCachedOpenAssignments(true);
   if (matchedSite) {
     const bySite = openAssignments.find(a => {
@@ -8853,7 +8837,7 @@ CONFIG.routeSupplierMediaIfApplicable = async ({
 };
 
 // ====================================================================
-// 4A. RESTORED PAYROLL-PILL ENGINE & SUBCONTRACTOR SELF-BILLING VOUCHER
+// 4A. RESTORED PAYROLL-PILL ENGINE, REBOOT RECOVERY & NATIVE PDF VOUCHER
 // ====================================================================
 
 function pruneExpiredPayrollSubmissions() {
@@ -8874,9 +8858,6 @@ function parseCurrencyNumber(rawVal) {
   return Number.isFinite(num) && num > 0 ? num : null;
 }
 
-/**
- * Extracts Weekly Hours from natural worker text/voice (e.g., "56 hours this week", "75 hrs").
- */
 function extractDeterministicWeeklyHours(rawText = '') {
   const s = String(rawText || '').trim();
   if (!s || s.startsWith('/')) return null;
@@ -8893,17 +8874,10 @@ function extractDeterministicWeeklyHours(rawText = '') {
   return hrs;
 }
 
-/**
- * Detects worker Court Installation Payout / Half-Share / Full-Court Draw requests
- * (e.g., Edison: "I'd like a half payment for Trounce Court 3", "half installation draw on Trounce Court 3",
- *  "one installation this week", "2 installations this week").
- * NEVER triggers customer QBO AR `Access Denied` for registered Workers!
- */
 function extractEarlyCourtPayoutRequest(rawText = '') {
   const s = String(rawText || '').trim();
   if (!s || s.startsWith('/')) return null;
-  // Exclude customer-facing QuickBooks AR Estimate/Invoice commands
-  if (/\b(create\s+estimate|convert\s+estimate|email\s+invoice|send\s+invoice\s+to\s+client|who\s+owes\s+us|ar\s+aging)\b/i.test(s)) {
+  if (/\b(create\s+estimate|convert\s+estimate|email\s+invoice|send\s+invoice\s+to\s+client|who\s+owes\s+us|ar\s+aging|\brent\b)\b/i.test(s)) {
     return null;
   }
 
@@ -8938,14 +8912,248 @@ function extractEarlyCourtPayoutRequest(rawText = '') {
   return null;
 }
 
+async function archivePayrollPdfToSupabase(config, pdfBuffer, fileName) {
+  const supaUrl = String(config?.supabase?.url || process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const supaKey = String(config?.supabase?.serviceRoleKey || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
+  if (!supaUrl || !supaKey || !Buffer.isBuffer(pdfBuffer) || pdfBuffer.length === 0) return null;
+
+  try {
+    const now = new Date();
+    const yyyy = now.getUTCFullYear();
+    const mm = String(now.getUTCMonth() + 1).padStart(2, '0');
+    const safeName = String(fileName || 'Payroll_Voucher.pdf').replace(/[^A-Za-z0-9._-]/g, '_');
+    const objectPath = yyyy + '/' + mm + '/vouchers_' + crypto.randomUUID().slice(0, 8) + '_' + safeName;
+    const bucket = String(config?.supabase?.bucket || 'titan-private-media').trim();
+
+    let upRes = await fetchWithExponentialBackoff(
+      supaUrl + '/storage/v1/object/' + bucket + '/' + objectPath,
+      {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + supaKey,
+          'apikey': supaKey,
+          'Content-Type': 'application/pdf',
+          'x-upsert': 'true'
+        },
+        body: pdfBuffer
+      },
+      1,
+      20000
+    );
+
+    if (!upRes || !upRes.ok) {
+      upRes = await fetchWithExponentialBackoff(
+        supaUrl + '/storage/v1/object/' + bucket + '/' + objectPath,
+        {
+          method: 'POST',
+          headers: {
+            'Authorization': 'Bearer ' + supaKey,
+            'apikey': supaKey,
+            'Content-Type': 'application/octet-stream',
+            'x-upsert': 'true'
+          },
+          body: pdfBuffer
+        },
+        1,
+        20000
+      );
+    }
+
+    if (!upRes || !upRes.ok) return null;
+
+    const signRes = await fetchWithExponentialBackoff(
+      supaUrl + '/storage/v1/object/sign/' + bucket + '/' + objectPath,
+      {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + supaKey,
+          'apikey': supaKey,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ expiresIn: 604800 })
+      },
+      1,
+      15000
+    );
+
+    if (!signRes || !signRes.ok) return null;
+    const signData = await signRes.json().catch(() => ({}));
+    const rawSigned = signData?.signedURL || signData?.signedUrl || '';
+    if (!rawSigned) return null;
+    return rawSigned.startsWith('http')
+      ? rawSigned
+      : (supaUrl + '/storage/v1' + (rawSigned.startsWith('/') ? '' : '/') + rawSigned);
+  } catch (err) {
+    console.warn('[Payroll PDF Supabase Archive Warning]:', err.message);
+    return null;
+  }
+}
+
+async function sendPdfDocumentToWhatsAppDirect(config, toPhone, pdfBuffer, fileName, captionText, signedBackupUrl = null) {
+  const cfg = config || CONFIG;
+  const cleanDigits = String(toPhone || '').replace(/\D/g, '');
+  const cleanDest = cleanDigits.length === 10 ? ('1' + cleanDigits) : cleanDigits;
+  if (!cleanDest || !cfg?.meta?.accessToken || !cfg?.meta?.phoneNumberId || !Buffer.isBuffer(pdfBuffer)) {
+    return { ok: false, reason: 'Missing Meta credentials or PDF buffer' };
+  }
+
+  const safeName = String(fileName || 'Invoice_Voucher.pdf').replace(/[^A-Za-z0-9._-]/g, '_');
+  const graphBase = String(cfg.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
+  let mediaId = null;
+
+  try {
+    if (typeof FormData !== 'undefined' && typeof Blob !== 'undefined') {
+      const form = new FormData();
+      form.append('messaging_product', 'whatsapp');
+      form.append('type', 'application/pdf');
+      form.append('file', new Blob([pdfBuffer], { type: 'application/pdf' }), safeName);
+
+      const upRes = await fetchWithExponentialBackoff(
+        graphBase + '/' + cfg.meta.phoneNumberId + '/media',
+        {
+          method: 'POST',
+          headers: { 'Authorization': 'Bearer ' + cfg.meta.accessToken },
+          body: form
+        },
+        1,
+        20000
+      );
+      if (upRes && upRes.ok) {
+        const upData = await upRes.json().catch(() => ({}));
+        mediaId = upData?.id || null;
+      }
+    }
+  } catch (upErr) {
+    console.warn('[Payroll PDF Media Upload Warning]:', upErr.message);
+  }
+
+  const docObj = mediaId
+    ? { id: mediaId, filename: safeName, caption: String(captionText || '').slice(0, 1020) }
+    : (signedBackupUrl ? { link: signedBackupUrl, filename: safeName, caption: String(captionText || '').slice(0, 1020) } : null);
+
+  if (!docObj) {
+    return { ok: false, reason: 'No Meta mediaId or signed backup URL available' };
+  }
+
+  try {
+    const sendRes = await fetchWithExponentialBackoff(
+      graphBase + '/' + cfg.meta.phoneNumberId + '/messages',
+      {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + cfg.meta.accessToken,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to: cleanDest,
+          type: 'document',
+          document: docObj
+        })
+      },
+      1,
+      20000
+    );
+
+    if (sendRes && sendRes.ok) {
+      const resJson = await sendRes.json().catch(() => ({}));
+      const outWamid = resJson?.messages?.[0]?.id || null;
+      if (outWamid) {
+        rememberOutboundMessageFor131047Replay(outWamid, cleanDest, {
+          alertTitle: 'Payroll Voucher PDF (' + safeName + ')',
+          alertDetails: captionText,
+          requestedBy: 'Bounce Padel Payroll'
+        });
+      }
+      return { ok: true, mode: 'pdf_document', mediaId, wamid: outWamid };
+    }
+    const errTxt = sendRes ? await sendRes.text().catch(() => '') : 'Network failure';
+    return { ok: false, reason: 'HTTP ' + (sendRes ? sendRes.status : 'NET') + ': ' + errTxt.slice(0, 140) };
+  } catch (err) {
+    return { ok: false, reason: err.message };
+  }
+}
+
 /**
- * Builds the official Bounce Padel Courts Ltd. Subcontractor Self-Billing Invoice &
- * Tax Remittance Voucher (`WK-MMDD-XX`) matching Titan's compliance ledger voucher.
+ * Reboot-proof Airtable recovery for Payroll submissions (`PAYXXXX`).
+ * If Render restarts while a Payroll approval card is waiting in WhatsApp,
+ * this hydrates the submission directly from `Daily Assignments` so tapping
+ * Approve Voucher / Hold never fails with "not found in active RAM".
  */
+async function recoverPayrollSubmissionFromAirtable(cleanSubId) {
+  try {
+    const openAssignments = await getCachedOpenAssignments(true);
+    const marker = '[PAYROLL PILL STAGED #' + cleanSubId + ']';
+    const match = (Array.isArray(openAssignments) ? openAssignments : []).find(
+      a => String(a.fields?.['Notes'] || '').includes(marker)
+    );
+    if (!match) return null;
+
+    const f = match.fields || {};
+    const notes = String(f['Notes'] || '');
+    const [allWorkers, allSites] = await Promise.all([
+      getCachedWorkers(true),
+      getCachedSites(false)
+    ]);
+
+    const workerIds = Array.isArray(f['Worker']) ? f['Worker'] : [];
+    const siteIds = Array.isArray(f['Sites']) ? f['Sites'] : (Array.isArray(f['Site']) ? f['Site'] : []);
+    const workerRec = workerIds[0] ? allWorkers.find(w => w.id === workerIds[0]) : null;
+    const siteRec = siteIds[0] ? allSites.find(s => s.id === siteIds[0]) : null;
+
+    const firstLine = notes.split('\n')[0] || '';
+    const segments = firstLine.replace(marker, '').trim().split('|').map(s => s.trim());
+    const workerName = String(workerRec?.fields?.['Full Name'] || segments[0] || 'Field Operative').trim();
+    const descriptionText = segments[1] || ('Court Installation — ' + (siteRec ? getSiteDisplayName(siteRec) : 'Field Operations'));
+    const basisSeg = segments.find(s => /^Basis:/i.test(s)) || '';
+    const rateBasisText = basisSeg.replace(/^Basis:\s*/i, '').trim() || 'Approved Contract Basis';
+    const subtotalMatch = notes.match(/Subtotal:\s*\$?\s*([\d,]+(?:\.\d{1,2})?)/i) || notes.match(/Est\.\s*Total:\s*\$?\s*([\d,]+(?:\.\d{1,2})?)/i);
+    const parsedSubtotal = subtotalMatch ? parseFloat(subtotalMatch[1].replace(/,/g, '')) : 0;
+
+    let workerPhone = String(
+      workerRec?.fields?.['WhatsApp Number'] ||
+      workerRec?.fields?.['Phone E164'] ||
+      workerRec?.fields?.['Phone'] ||
+      ''
+    ).replace(/\D/g, '');
+    if (workerPhone.length === 10) workerPhone = '1' + workerPhone;
+
+    const recovered = {
+      subId: cleanSubId,
+      assignmentRecordId: match.id,
+      workerId: workerRec?.id || null,
+      workerRecord: workerRec || null,
+      workerName,
+      vendorName: String(workerRec?.fields?.['QBO Vendor Name'] || workerName).trim(),
+      workerPhone,
+      workerLanguage: String(workerRec?.fields?.['Language'] || 'English').trim(),
+      siteId: siteRec?.id || null,
+      siteLabel: siteRec ? getSiteDisplayName(siteRec) : 'Field Operations',
+      submissionKind: /Weekly Hours/i.test(descriptionText) ? 'HOURS' : 'COURT_INSTALL',
+      subtotalCad: Number.isFinite(parsedSubtotal) && parsedSubtotal > 0 ? Number(parsedSubtotal.toFixed(2)) : 0,
+      rateBasisText,
+      descriptionText,
+      rawTranscript: notes.slice(0, 300),
+      status: 'PENDING',
+      recoveredFromAirtable: true,
+      createdAtMs: Date.now()
+    };
+
+    pendingPayrollSubmissions.set(cleanSubId, recovered);
+    console.log('[Payroll Reboot Recovery] Hydrated submission ' + cleanSubId + ' (' + workerName + ', $' + recovered.subtotalCad.toFixed(2) + ') from Daily Assignments.');
+    return recovered;
+  } catch (err) {
+    console.warn('[Payroll Reboot Recovery Warning]:', err.message);
+    return null;
+  }
+}
+
 function buildSubcontractorSelfBillingVoucher({
   submissionId = '',
   workerRecord = null,
   workerName = 'Independent Contractor',
+  vendorName = '',
   workerPhone = '',
   operativeCode = '',
   periodEndIso = '',
@@ -8953,34 +9161,40 @@ function buildSubcontractorSelfBillingVoucher({
   rateBasisText = '',
   subtotalCad = 0,
   hstCad = 0,
+  reimbursementCad = 0,
   gstHstRegistration = '',
   qboBillId = null,
-  qboTaxId = null,
+  qboDocNumber = null,
   siteLabel = 'Field Operations'
 }) {
   const f = workerRecord?.fields || {};
-  const resolvedName = String(workerName || f['Full Name'] || f['QBO Vendor Name'] || 'Independent Contractor').trim();
+  const resolvedName = String(workerName || f['Full Name'] || 'Independent Contractor').trim();
+  const resolvedVendor = String(vendorName || f['QBO Vendor Name'] || resolvedName).trim();
   const rawPhone = String(workerPhone || f['WhatsApp Number'] || f['Phone E164'] || f['Phone'] || '').replace(/\D/g, '');
   const formattedPhone = rawPhone ? ('+' + (rawPhone.length === 10 ? ('1' + rawPhone) : rawPhone)) : 'On File';
-  const issueDate = periodEndIso || new Date().toISOString().split('T')[0];
+  const issueDate = periodEndIso || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
   const mmdd = issueDate.slice(5).replace('-', '');
 
   const cleanCode = String(
     operativeCode ||
     f['Operative Code'] ||
-    resolvedName.split(/\s+/)[0].slice(0, 3)
+    resolvedName.split(/\s+/)[0].slice(0, 4)
   ).toUpperCase().replace(/[^A-Z0-9]/g, '') || 'OP';
 
-  const voucherNumber = 'WK-' + mmdd + '-' + cleanCode;
+  const voucherNumber = qboDocNumber || ('WK-' + mmdd + '-' + cleanCode);
 
-  const gstNum = String(gstHstRegistration || f['GST/HST Number'] || f['HST Number'] || '').trim();
-  const hasRegisteredHst = Boolean(gstNum && !/exempt|small\s*supplier|none|no/i.test(gstNum));
+  const rawGst = gstHstRegistration || f['HST Number'] || f['GST/HST Number'] || '';
+  const cleanHst = finance && typeof finance.normalizeHstNumber === 'function'
+    ? finance.normalizeHstNumber(rawGst)
+    : (String(rawGst).trim() && !/^(N\/A|NONE|EXEMPT|NO|NULL|-)$/i.test(String(rawGst).trim()) ? String(rawGst).trim().toUpperCase() : null);
+
   const safeSubtotal = Number((Number(subtotalCad) || 0).toFixed(2));
+  const safeReimb = Number((Number(reimbursementCad) || 0).toFixed(2));
   const computedHst = Number.isFinite(Number(hstCad)) && Number(hstCad) > 0
     ? Number(Number(hstCad).toFixed(2))
-    : (hasRegisteredHst ? Number((safeSubtotal * 0.13).toFixed(2)) : 0);
-  const totalApproved = Number((safeSubtotal + computedHst).toFixed(2));
-  const taxBadge = hasRegisteredHst ? ('13% HST — ' + gstNum) : 'Small Supplier (Exempt)';
+    : (cleanHst ? Number((safeSubtotal * 0.13).toFixed(2)) : 0);
+  const totalApproved = Number((safeSubtotal + computedHst + safeReimb).toFixed(2));
+  const taxBadge = cleanHst ? ('13% HST — ' + cleanHst) : 'Small Supplier (Exempt)';
 
   const voucherCard = [
     '📄 *BOUNCE PADEL COURTS LTD.*',
@@ -8990,57 +9204,57 @@ function buildSubcontractorSelfBillingVoucher({
     '• *Issue Date:* ' + issueDate,
     '──────────────────────────────',
     '👤 *ISSUED BY (INDEPENDENT CONTRACTOR):*',
-    '• *Name:* ' + resolvedName,
+    '• *Contractor:* ' + resolvedVendor + (resolvedVendor.toLowerCase() !== resolvedName.toLowerCase() ? (' (' + resolvedName + ')') : ''),
     '• *WhatsApp / Tel:* ' + formattedPhone,
     '• *GST/HST #:* ' + taxBadge,
     '',
     '🏢 *BILLED TO (PAYOR):* Bounce Padel Courts Ltd.',
-    '• *Project / Period:* Week Ending ' + issueDate + (siteLabel ? (' — ' + siteLabel) : ''),
-    ...(qboBillId ? ['• *QBO Ledger Bill ID:* #' + qboBillId + (qboTaxId ? (' _(Txn ID: ' + qboTaxId + ')_') : '')] : []),
+    '• *Project / Period:* ' + (siteLabel || ('Week Ending ' + issueDate)),
+    ...(qboBillId ? ['• *QBO Ledger Bill ID:* #' + qboBillId] : []),
     '• *Settlement:* Interac e-Transfer / Direct',
     '──────────────────────────────',
     '📋 *SERVICES & RATE BASIS:*',
     '• ' + (descriptionText || ('Field Services — ' + siteLabel)),
     '• *Rate Basis:* ' + (rateBasisText || 'Approved Contract Basis'),
     '• *Services Subtotal:* $' + safeSubtotal.toFixed(2) + ' CAD',
-    '• *Contractor HST:* $' + computedHst.toFixed(2) + (hasRegisteredHst ? '' : ' (Exempt)'),
+    '• *Ontario HST (13%):* $' + computedHst.toFixed(2) + (cleanHst ? '' : ' (Exempt)'),
+    ...(safeReimb > 0 ? ['• *Out-of-Pocket Receipts (100% Incl. HST):* $' + safeReimb.toFixed(2) + ' CAD'] : []),
     '💵 *TOTAL APPROVED:* *$' + totalApproved.toFixed(2) + ' CAD*',
     '──────────────────────────────',
-    '_INDEPENDENT CONTRACTOR TAX & RECORDKEEPING NOTICE:_',
-    '_1. Retain this voucher for your annual income tax filing (CRA Form T2125 / Corporate return)._',
-    '_2. Out-of-pocket approved expense reimbursements are paid at 100% gross receipt total (incl. merchant HST)._',
-    '_3. Independent subcontractors are responsible for applicable income tax, CPP, and GST/HST obligations._'
+    '_Retain this voucher & attached PDF for your annual CRA tax filing (Form T2125 / Corporate return)._'
   ].join('\n');
 
   return {
     voucherNumber,
     issueDate,
     contractorName: resolvedName,
+    vendorName: resolvedVendor,
     contractorPhone: formattedPhone,
     siteLabel,
     descriptionText,
     rateBasisText,
     subtotalCad: safeSubtotal,
     hstCad: computedHst,
+    reimbursementCad: safeReimb,
     totalApprovedCad: totalApproved,
+    hstNumber: cleanHst,
     taxBadge,
     qboBillId,
-    qboTaxId,
     voucherCard
   };
 }
 
 /**
- * Stages a Worker's Weekly Hours OR Court Install / Half-Court Draw submission,
- * writes an open Payroll audit row to `Daily Assignments`, and routes an interactive
- * approval card (`Approve & Issue Voucher` / `Hold / Skip`) ONLY to holders of the `Payroll` pill.
+ * Stages a Worker's Court Install / Half-Court Draw (or fallback Weekly Hours) submission,
+ * refreshes live Airtable HST & staged receipts via `finance.js`, logs a reboot-proof
+ * `Daily Assignments` row, and sends the `Approve Voucher / Hold` card to the Payroll pill.
  */
 async function stagePayrollPillApprovalSubmission(config, {
   worker = null,
   callerIdentity = null,
   speakerPhone = '',
   dispatchTarget = '',
-  submissionKind = 'HOURS', // 'HOURS' | 'COURT_INSTALL'
+  submissionKind = 'COURT_INSTALL',
   hoursClaimed = null,
   installUnits = null,
   matchedSite = null,
@@ -9049,8 +9263,21 @@ async function stagePayrollPillApprovalSubmission(config, {
   const cfg = config || CONFIG;
   pruneExpiredPayrollSubmissions();
 
-  const wf = worker?.fields || {};
+  // Pull fresh Workers from Airtable so HST Number & rates are never stale
+  const liveWorkers = (finance && typeof finance.fetchLiveWorkersPool === 'function')
+    ? await finance.fetchLiveWorkersPool(cfg, memoryCache.workers || [])
+    : await getCachedWorkers(true);
+
+  const freshWorker = (finance && typeof finance.resolveFreshWorkerRecord === 'function')
+    ? (finance.resolveFreshWorkerRecord(liveWorkers, worker, worker?.id, callerIdentity?.name || '', '', speakerPhone) || worker)
+    : worker;
+
+  const wf = freshWorker?.fields || {};
   const workerName = String(wf['Full Name'] || callerIdentity?.name || 'Field Operative').trim();
+  const vendorName = String(wf['QBO Vendor Name'] || workerName).trim();
+  const workerLanguage = String(wf['Language'] || 'English').trim();
+  const rawHst = wf['HST Number'] || null;
+
   const cleanWorkerPhone = String(
     speakerPhone ||
     wf['WhatsApp Number'] ||
@@ -9066,7 +9293,7 @@ async function stagePayrollPillApprovalSubmission(config, {
   const turfRate = parseCurrencyNumber(wf['Turf Rate']);
   const payTier = String(wf['Pay Tier'] || '').trim();
   const siteLabel = matchedSite ? getSiteDisplayName(matchedSite) : 'Week Field Operations';
-  const todayIso = new Date().toISOString().split('T')[0];
+  const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
 
   let computedSubtotal = 0;
   let rateBasisText = '';
@@ -9093,7 +9320,6 @@ async function stagePayrollPillApprovalSubmission(config, {
       computedSubtotal = Number((turfRate * units).toFixed(2));
       rateBasisText = (units + ' turf install @ $' + turfRate.toFixed(2));
     } else {
-      // Fallback: 5-day court baseline = 40 hrs full court / 20 hrs half court @ worker hourly rate
       const eqHours = Number((units * 40).toFixed(1));
       computedSubtotal = Number((eqHours * hourlyRate).toFixed(2));
       rateBasisText = (unitLabel + ' (Est. ' + eqHours + 'h eq @ $' + hourlyRate.toFixed(2) + '/hr' + (payTier ? (' | Tier: ' + payTier) : '') + ')');
@@ -9101,6 +9327,19 @@ async function stagePayrollPillApprovalSubmission(config, {
     }
     descriptionText = (unitLabel + ' — ' + siteLabel);
   }
+
+  // Bundle any staged out-of-pocket receipts from `finance.js` and compute 13% HST consistently
+  const stagedReceipts = (finance && typeof finance.getStagedReimbursableReceiptsForWorker === 'function')
+    ? finance.getStagedReimbursableReceiptsForWorker(freshWorker, workerName, normWorkerPhone)
+    : [];
+  const reimbTotal = Number(stagedReceipts.reduce((s, r) => s + (Number(r.totalAmount) || 0), 0).toFixed(2));
+  const reimbDesc = stagedReceipts.length > 0
+    ? ('Receipts (' + stagedReceipts.map(r => (r.vendorName + ' $' + Number(r.totalAmount || 0).toFixed(2))).join(', ') + ')')
+    : '';
+
+  const tax = (finance && typeof finance.computeSubcontractorTaxBreakdown === 'function')
+    ? finance.computeSubcontractorTaxBreakdown(computedSubtotal, rawHst, reimbTotal)
+    : { subtotal: computedSubtotal, reimbursement: reimbTotal, hstNumber: null, hasHst: false, hstAmount: 0, totalAmount: Number((computedSubtotal + reimbTotal).toFixed(2)) };
 
   const subId = 'PAY' + crypto.randomBytes(2).toString('hex').toUpperCase();
 
@@ -9114,12 +9353,15 @@ async function stagePayrollPillApprovalSubmission(config, {
       '[PAYROLL PILL STAGED #' + subId + '] ' + workerName +
       ' | ' + descriptionText +
       ' | Basis: ' + rateBasisText +
-      ' | Est. Total: $' + computedSubtotal.toFixed(2) + ' CAD' +
+      ' | Subtotal: $' + tax.subtotal.toFixed(2) +
+      (tax.hasHst ? (' | HST (' + tax.hstNumber + '): $' + tax.hstAmount.toFixed(2)) : '') +
+      (tax.reimbursement > 0 ? (' | Receipts: $' + tax.reimbursement.toFixed(2)) : '') +
+      ' | Est. Total: $' + tax.totalAmount.toFixed(2) + ' CAD' +
       '\nRaw Message: "' + String(rawTranscript || '').slice(0, 220) + '"'
     )
   };
   if (matchedSite?.id) daPayload['Sites'] = [matchedSite.id];
-  if (worker?.id) daPayload['Worker'] = [worker.id];
+  if (freshWorker?.id) daPayload['Worker'] = [freshWorker.id];
 
   const createdDa = await airtableWriteWithAutoDrop('Daily Assignments', daPayload);
   const assignmentRecordId = createdDa?.record?.id || null;
@@ -9127,10 +9369,12 @@ async function stagePayrollPillApprovalSubmission(config, {
   pendingPayrollSubmissions.set(subId, {
     subId,
     assignmentRecordId,
-    workerId: worker?.id || null,
-    workerRecord: worker || null,
+    workerId: freshWorker?.id || null,
+    workerRecord: freshWorker || null,
     workerName,
+    vendorName,
     workerPhone: normWorkerPhone,
+    workerLanguage,
     siteId: matchedSite?.id || null,
     siteLabel,
     submissionKind,
@@ -9138,7 +9382,14 @@ async function stagePayrollPillApprovalSubmission(config, {
     installUnits,
     hourlyRate,
     flatCourtRate,
-    subtotalCad: computedSubtotal,
+    payTier,
+    subtotalCad: tax.subtotal,
+    hstNumber: tax.hstNumber,
+    hstAmount: tax.hstAmount,
+    reimbursementCad: tax.reimbursement,
+    reimbursementDescription: reimbDesc,
+    bundledReceipts: stagedReceipts,
+    totalAmountCad: tax.totalAmount,
     rateBasisText,
     descriptionText,
     rawTranscript: String(rawTranscript || '').slice(0, 300),
@@ -9147,6 +9398,8 @@ async function stagePayrollPillApprovalSubmission(config, {
   });
 
   // Confirm staging immediately to the field worker
+  const workerTaxLine = tax.hasHst ? ('\n• *Ontario HST (13%):* $' + tax.hstAmount.toFixed(2) + ' CAD') : '';
+  const workerReimbLine = tax.reimbursement > 0 ? ('\n• *Staged Receipts:* $' + tax.reimbursement.toFixed(2) + ' CAD') : '';
   await whatsapp.sendWhatsAppMessage(
     cfg,
     dispatchTarget,
@@ -9154,27 +9407,33 @@ async function stagePayrollPillApprovalSubmission(config, {
     '──────────────────────────────\n' +
     ('• *Operative:* ' + workerName + '\n') +
     ('• *Item:* ' + descriptionText + '\n') +
-    ('• *Basis:* ' + rateBasisText + '\n') +
-    ('• *Staged Amount:* *$' + computedSubtotal.toFixed(2) + ' CAD*\n') +
+    ('• *Basis:* ' + rateBasisText + workerTaxLine + workerReimbLine + '\n') +
+    ('• *Staged Total:* *$' + tax.totalAmount.toFixed(2) + ' CAD*\n') +
     '──────────────────────────────\n' +
-    '✅ Routed to *Payroll* for approval. Once approved, your Self-Billing Voucher receipt will arrive here and your Interac e-Transfer will be sent.'
+    '✅ Routed to *Payroll* for approval. Once approved, your PDF Self-Billing Tax Voucher will arrive right here and your Interac e-Transfer will be queued.'
   );
 
   // Route interactive approval card strictly to holders of the `Payroll` role pill
-  const allWorkers = await getCachedWorkers(false);
+  const hstCardLine = tax.hasHst
+    ? ('\n🍁 *13% HST (' + tax.hstNumber + '):* $' + tax.hstAmount.toFixed(2) + ' CAD')
+    : '\n🧾 *HST #:* Not Registered ($0.00 Tax)';
+  const reimbCardLine = tax.reimbursement > 0
+    ? ('\n🧾 *Bundled Receipts (100% Incl. HST):* $' + tax.reimbursement.toFixed(2) + ' CAD')
+    : '';
+
   const payrollCard =
     '💳 *TITAN OS | PAYROLL PILL APPROVAL (`' + subId + '`)*\n' +
     '━━━━━━━━━━━━━━━━━━━━\n' +
-    ('👤 *Operative:* *' + workerName + '*' + (payTier ? (' _(' + payTier + ')_') : '') + '\n') +
+    ('👤 *Operative:* *' + workerName + '* (_' + vendorName + '_)' + (payTier ? (' [' + payTier + ']') : '') + '\n') +
     ('🏟️ *Court / Scope:* ' + siteLabel + '\n') +
     ('📋 *Submission:* ' + descriptionText + '\n') +
-    ('🧮 *Rate Basis:* ' + rateBasisText + '\n') +
-    ('💵 *Calculated Payout:* *$' + computedSubtotal.toFixed(2) + ' CAD*\n') +
+    ('🧮 *Rate Basis:* ' + rateBasisText + hstCardLine + reimbCardLine + '\n') +
+    ('💵 *Total QBO Bill & Payout:* *$' + tax.totalAmount.toFixed(2) + ' CAD*\n') +
     ('🗣️ *Message:* "' + String(rawTranscript || '').slice(0, 200) + '"\n') +
     '━━━━━━━━━━━━━━━━━━━━\n' +
     (amountNeedsManualQuote
-      ? ('_Tap Approve for $' + computedSubtotal.toFixed(2) + ' CAD, or reply `"Approve ' + subId + ' $AMOUNT"` to override the CAD payout:_')
-      : ('_Tap Approve to issue Self-Billing Voucher & worker receipt (or reply `"Approve ' + subId + ' $AMOUNT"` to adjust):_'));
+      ? ('_Tap Approve for $' + tax.totalAmount.toFixed(2) + ' CAD, or reply `"Approve ' + subId + ' $AMOUNT"` to override the subtotal:_')
+      : ('_Tap Approve to post QBO Bill, attach 1-page PDF voucher & send receipt (or reply `"Approve ' + subId + ' $AMOUNT"` to adjust):_'));
 
   const buttons = [
     { id: ('PAY_APPROVE_' + subId), title: 'Approve Voucher' },
@@ -9183,37 +9442,35 @@ async function stagePayrollPillApprovalSubmission(config, {
 
   const notifiedPayroll = await notifyRolePillAdditive(
     cfg,
-    allWorkers,
+    liveWorkers,
     ['payroll'],
     payrollCard,
     [],
     {
       buttons,
       alertTitle: ('Payroll Approval (' + subId + ') — ' + workerName),
-      alertDetails: (descriptionText + ' | $' + computedSubtotal.toFixed(2) + ' CAD'),
+      alertDetails: (descriptionText + ' | $' + tax.totalAmount.toFixed(2) + ' CAD'),
       requestedBy: workerName
     }
   );
 
-  // Fallback safeguard: if no worker record currently carries the 'Payroll' text string, route to verified HQ phone
   if (notifiedPayroll.length === 0 && cfg?.meta?.targetVerifiedPhone) {
     await sendInternalOpsMessageWindowAware(cfg, cfg.meta.targetVerifiedPhone, {
       text: payrollCard,
       buttons,
       alertTitle: ('Payroll Approval (' + subId + ') — ' + workerName),
-      alertDetails: (descriptionText + ' | $' + computedSubtotal.toFixed(2) + ' CAD'),
+      alertDetails: (descriptionText + ' | $' + tax.totalAmount.toFixed(2) + ' CAD'),
       requestedBy: workerName
     });
   }
 
-  return { subId, subtotalCad: computedSubtotal };
+  return { subId, subtotalCad: tax.subtotal, totalAmountCad: tax.totalAmount };
 }
 
 /**
- * Executes Payroll-pill approval (via interactive button `PAY_APPROVE_<subId>` / `PAY_SKIP_<subId>`
- * OR conversational command `"Approve PAY1A2B $950"`), posts QBO Supplier Bill when wired,
- * delivers the Self-Billing Voucher + PDF (if supported in `finance.js`) to the worker AND
- * returns the exact Interac e-Transfer payout total to the Payroll-pill holder.
+ * Executes Payroll-pill approval with Reboot-Proof Airtable Recovery, Live HST Refresh,
+ * `finance.createQboVendorBill`, 1-Page Native PDF Tax Voucher (`finance.buildSubcontractorVoucherPdfBuffer`),
+ * QBO PDF Attachment (`finance.attachFileToQboEntity`), and WhatsApp PDF Delivery to both Worker & Payroll.
  */
 async function executePayrollPillDecision(config, {
   subId,
@@ -9226,13 +9483,17 @@ async function executePayrollPillDecision(config, {
   pruneExpiredPayrollSubmissions();
 
   const cleanSubId = String(subId || '').trim().toUpperCase();
-  const entry = pendingPayrollSubmissions.get(cleanSubId);
+  let entry = pendingPayrollSubmissions.get(cleanSubId);
+
+  if (!entry) {
+    entry = await recoverPayrollSubmissionFromAirtable(cleanSubId);
+  }
 
   if (!entry) {
     await whatsapp.sendWhatsAppMessage(
       cfg,
       approverDispatchTarget,
-      ('⚠️ Payroll submission `' + cleanSubId + '` was not found in active RAM (it may already be approved or expired).')
+      ('⚠️ Payroll submission `' + cleanSubId + '` was not found in active RAM or open `Daily Assignments` (it may already be completed or cancelled).')
     );
     return true;
   }
@@ -9247,6 +9508,7 @@ async function executePayrollPillDecision(config, {
   }
 
   const nowIso = new Date().toISOString();
+  const issueDate = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
 
   if (!approved) {
     entry.status = 'HELD';
@@ -9256,80 +9518,164 @@ async function executePayrollPillDecision(config, {
         'Status': 'Cancelled',
         'Notes': ('[' + nowIso + '] Held / Skipped by Payroll (' + (approverIdentity?.name || 'Payroll') + ').\n' + (entry.descriptionText || ''))
       }, entry.assignmentRecordId).catch(() => {});
+      getCachedOpenAssignments(true).catch(() => {});
     }
     await whatsapp.sendWhatsAppMessage(
       cfg,
       approverDispatchTarget,
-      ('⏸️ *Payroll Submission Held (`' + cleanSubId + '`)*\nMarked *' + entry.workerName + '*\'s request (*' + entry.descriptionText + '*) as Held/Skipped — no QBO Bill or voucher was issued.')
+      ('⏸️ *Payroll Submission Held (`' + cleanSubId + '`)*\nMarked *' + entry.workerName + '*\'s request (*' + entry.descriptionText + '*) as Held/Skipped — no QBO Bill or PDF voucher was issued.')
     );
     return true;
   }
 
-  const finalSubtotal = (overrideAmountCad !== null && Number.isFinite(Number(overrideAmountCad)) && Number(overrideAmountCad) > 0)
+  await whatsapp.sendWhatsAppMessage(
+    cfg,
+    approverDispatchTarget,
+    ('⏳ Posting QBO Supplier Bill & generating 1-page PDF Tax Voucher for *' + entry.workerName + '* (`' + cleanSubId + '`)...')
+  );
+
+  // 1. Live Airtable Worker Refresh (Zero stale HST misses)
+  const liveWorkers = (finance && typeof finance.fetchLiveWorkersPool === 'function')
+    ? await finance.fetchLiveWorkersPool(cfg, memoryCache.workers || [])
+    : await getCachedWorkers(true);
+
+  const freshWorker = (finance && typeof finance.resolveFreshWorkerRecord === 'function')
+    ? (finance.resolveFreshWorkerRecord(liveWorkers, entry.workerRecord, entry.workerId, entry.workerName, entry.vendorName, entry.workerPhone) || entry.workerRecord)
+    : entry.workerRecord;
+
+  const wf = freshWorker?.fields || {};
+  const resolvedVendorName = String(wf['QBO Vendor Name'] || entry.vendorName || entry.workerName).trim();
+  const resolvedWorkerPhone = String(wf['WhatsApp Number'] || entry.workerPhone || '').replace(/\D/g, '');
+  const normWorkerPhone = resolvedWorkerPhone.length === 10 ? ('1' + resolvedWorkerPhone) : resolvedWorkerPhone;
+  const rawHst = wf['HST Number'] || entry.hstNumber || null;
+
+  const baseSubtotal = (overrideAmountCad !== null && Number.isFinite(Number(overrideAmountCad)) && Number(overrideAmountCad) > 0)
     ? Number(Number(overrideAmountCad).toFixed(2))
-    : entry.subtotalCad;
+    : Number(entry.subtotalCad || 0);
 
   const finalBasisText = (overrideAmountCad !== null && Number.isFinite(Number(overrideAmountCad)))
-    ? (entry.rateBasisText + ' -> Payroll Approved Override: $' + finalSubtotal.toFixed(2) + ' CAD')
+    ? (entry.rateBasisText + ' -> Payroll Override: $' + baseSubtotal.toFixed(2))
     : entry.rateBasisText;
 
-  let qboBillId = null;
-  let qboTaxId = null;
+  const activeReceipts = (finance && typeof finance.getStagedReimbursableReceiptsForWorker === 'function')
+    ? finance.getStagedReimbursableReceiptsForWorker(freshWorker, entry.workerName, normWorkerPhone)
+    : (Array.isArray(entry.bundledReceipts) ? entry.bundledReceipts : []);
 
-  // Attempt QBO AP Bill sync via finance module if helper exists, never blocking voucher creation on QBO hiccups
+  const finalReimb = Number(activeReceipts.reduce((s, r) => s + (Number(r.totalAmount) || 0), 0).toFixed(2));
+  const finalReimbDesc = activeReceipts.length > 0
+    ? ('Receipts (' + activeReceipts.map(r => (r.vendorName + ' $' + Number(r.totalAmount || 0).toFixed(2))).join(', ') + ')')
+    : (entry.reimbursementDescription || '');
+
+  const tax = (finance && typeof finance.computeSubcontractorTaxBreakdown === 'function')
+    ? finance.computeSubcontractorTaxBreakdown(baseSubtotal, rawHst, finalReimb)
+    : { subtotal: baseSubtotal, reimbursement: finalReimb, hstNumber: null, hasHst: false, hstAmount: 0, totalAmount: Number((baseSubtotal + finalReimb).toFixed(2)) };
+
+  const mmdd = issueDate.slice(5).replace('-', '');
+  const siteSlug = String(entry.siteLabel || 'COURT').replace(/[^A-Za-z0-9]/g, '').slice(0, 8).toUpperCase() || 'COURT';
+  const nameSlug = String(entry.workerName || 'OP').replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase() || 'OP';
+  const targetDocNumber = (siteSlug + '-' + nameSlug + '-' + mmdd).slice(0, 21);
+
+  // 2. Post Supplier Bill to QuickBooks Online AP via `finance.createQboVendorBill`
+  let qboBillId = null;
+  let qboDocNumber = targetDocNumber;
+  let qboAccountName = '';
+  let qboPostedTotal = tax.totalAmount;
+
   try {
-    if (finance && typeof finance.createSubcontractorQboBill === 'function') {
-      const qboBillRes = await finance.createSubcontractorQboBill(cfg, {
-        worker: entry.workerRecord,
-        workerName: entry.workerName,
-        amountCad: finalSubtotal,
-        description: entry.descriptionText + ' (' + finalBasisText + ')',
-        siteName: entry.siteLabel
+    if (finance && typeof finance.createQboVendorBill === 'function') {
+      const billRes = await finance.createQboVendorBill(cfg, {
+        vendorName: resolvedVendorName,
+        workerPhone: normWorkerPhone,
+        amount: tax.totalAmount,
+        subtotal: tax.subtotal,
+        reimbursement: tax.reimbursement,
+        reimbursementDescription: finalReimbDesc,
+        hstNumber: tax.hstNumber,
+        hstAmount: tax.hstAmount,
+        description: entry.descriptionText,
+        memo: ('Titan OS Approved Payroll (' + cleanSubId + ' — ' + entry.siteLabel + ') — ' + entry.workerName),
+        txnDate: issueDate,
+        docNumber: targetDocNumber
       });
-      qboBillId = qboBillRes?.DocNumber || qboBillRes?.Id || null;
-      qboTaxId = qboBillRes?.Id || null;
-    } else if (finance && typeof finance.findOrCreateQboVendor === 'function' && typeof finance.qboApiRequest === 'function') {
-      const vendorName = String(entry.workerRecord?.fields?.['QBO Vendor Name'] || entry.workerName).trim();
-      const vendorRef = await finance.findOrCreateQboVendor(cfg, vendorName);
-      if (vendorRef?.value) {
-        const expAcctRef = (typeof finance.resolveSubcontractorExpenseAccount === 'function')
-          ? await finance.resolveSubcontractorExpenseAccount(cfg)
-          : null;
-        if (expAcctRef?.value) {
-          const billRes = await finance.qboApiRequest(cfg, '/bill', 'POST', {
-            VendorRef: { value: String(vendorRef.value), name: vendorRef.name || vendorName },
-            PrivateNote: ('Titan OS Payroll Voucher Ref ' + cleanSubId + ' — ' + entry.descriptionText),
-            Line: [{
-              DetailType: 'AccountBasedExpenseLineDetail',
-              Amount: finalSubtotal,
-              Description: (entry.descriptionText + ' | ' + finalBasisText),
-              AccountBasedExpenseLineDetail: {
-                AccountRef: { value: String(expAcctRef.value) }
-              }
-            }]
-          });
-          if (billRes?.Bill?.Id) {
-            qboTaxId = String(billRes.Bill.Id);
-            qboBillId = String(billRes.Bill.DocNumber || billRes.Bill.Id);
-          }
-        }
+      if (billRes && billRes.ok) {
+        qboBillId = String(billRes.billId || '');
+        qboDocNumber = String(billRes.docNumber || targetDocNumber);
+        qboAccountName = String(billRes.accountName || '');
+        qboPostedTotal = Number(billRes.amount || tax.totalAmount);
+      } else {
+        console.warn('[Payroll QBO Bill Warning]:', billRes?.error || 'Unknown QBO error');
       }
     }
   } catch (qboErr) {
-    console.warn('[Payroll Voucher QBO Bill Sync Fallback]:', qboErr.message);
+    console.warn('[Payroll QBO Bill Sync Fallback]:', qboErr.message);
+  }
+
+  // 3. Build 1-Page Native PDF Tax Voucher via `finance.buildSubcontractorVoucherPdfBuffer`
+  let pdfBuffer = null;
+  let signedPdfUrl = null;
+  let qboPdfAttached = false;
+  let workerPdfDelivered = false;
+  let approverPdfDelivered = false;
+
+  const safeVendorSlug = resolvedVendorName.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 24) || 'Contractor';
+  const safeDocSlug = String(qboDocNumber).replace(/[^A-Za-z0-9_-]+/g, '');
+  const pdfFileName = 'Invoice_' + safeVendorSlug + '_' + safeDocSlug + '.pdf';
+
+  try {
+    if (finance && typeof finance.buildSubcontractorVoucherPdfBuffer === 'function') {
+      pdfBuffer = finance.buildSubcontractorVoucherPdfBuffer({
+        docNumber: qboDocNumber,
+        billId: qboBillId || cleanSubId,
+        issueDate,
+        vendorName: resolvedVendorName,
+        workerName: entry.workerName,
+        workerPhone: normWorkerPhone,
+        hstNumber: tax.hstNumber,
+        siteOrContext: entry.siteLabel,
+        description: entry.descriptionText,
+        rateBasis: finalBasisText,
+        subtotalCad: tax.subtotal,
+        hstAmountCad: tax.hstAmount,
+        reimbursementCad: tax.reimbursement,
+        reimbursementSummary: finalReimbDesc,
+        isAmended: false,
+        amountCad: qboPostedTotal
+      });
+    }
+
+    if (pdfBuffer) {
+      signedPdfUrl = await archivePayrollPdfToSupabase(cfg, pdfBuffer, pdfFileName);
+      if (qboBillId && finance && typeof finance.attachFileToQboEntity === 'function') {
+        qboPdfAttached = await finance.attachFileToQboEntity(
+          cfg,
+          'Bill',
+          qboBillId,
+          pdfBuffer,
+          pdfFileName,
+          'application/pdf',
+          signedPdfUrl
+        );
+      }
+    }
+  } catch (pdfErr) {
+    console.warn('[Payroll PDF Voucher Pipeline Warning]:', pdfErr.message);
   }
 
   const voucher = buildSubcontractorSelfBillingVoucher({
     submissionId: cleanSubId,
-    workerRecord: entry.workerRecord,
+    workerRecord: freshWorker,
     workerName: entry.workerName,
-    workerPhone: entry.workerPhone,
-    periodEndIso: nowIso.split('T')[0],
+    vendorName: resolvedVendorName,
+    workerPhone: normWorkerPhone,
+    periodEndIso: issueDate,
     descriptionText: entry.descriptionText,
     rateBasisText: finalBasisText,
-    subtotalCad: finalSubtotal,
+    subtotalCad: tax.subtotal,
+    hstCad: tax.hstAmount,
+    reimbursementCad: tax.reimbursement,
+    gstHstRegistration: tax.hstNumber || '',
     qboBillId,
-    qboTaxId,
+    qboDocNumber,
     siteLabel: entry.siteLabel
   });
 
@@ -9342,47 +9688,91 @@ async function executePayrollPillDecision(config, {
       'End Time': nowIso,
       'Notes': (
         '[PAYROLL APPROVED — VOUCHER ' + voucher.voucherNumber + '] Approved by ' + (approverIdentity?.name || 'Payroll') +
-        ' | Total Approved: $' + voucher.totalApprovedCad.toFixed(2) + ' CAD' +
-        (qboBillId ? (' | QBO Bill #' + qboBillId) : '') +
+        ' | Total Approved: $' + qboPostedTotal.toFixed(2) + ' CAD' +
+        (qboBillId ? (' | QBO Bill #' + qboDocNumber + ' (ID ' + qboBillId + ')') : '') +
+        (qboPdfAttached ? ' | PDF Attached to QBO' : '') +
+        (signedPdfUrl ? ('\nPDF: ' + signedPdfUrl) : '') +
         '\n' + entry.descriptionText + ' (' + finalBasisText + ')'
       )
     }, entry.assignmentRecordId).catch(() => {});
     getCachedOpenAssignments(true).catch(() => {});
   }
 
-  // Optional PDF voucher dispatch if finance module exposes a PDF voucher builder
-  if (finance && typeof finance.sendSubcontractorSelfBillingPdf === 'function') {
-    await finance.sendSubcontractorSelfBillingPdf(cfg, {
-      voucher,
-      workerTarget: entry.workerPhone,
-      payrollTarget: approverDispatchTarget
-    }).catch(pdfErr => {
-      console.warn('[Self-Billing PDF Hook Fallback]:', pdfErr.message);
-    });
+  // 4. Send 1-Page PDF Voucher directly to the Contractor (or fallback to cold template + text)
+  if (normWorkerPhone) {
+    const workerCaption =
+      '🧾 *SUBCONTRACTOR INVOICE / TAX VOUCHER (PDF)*\n' +
+      '──────────────────────────────\n' +
+      '📄 *Voucher #:* ' + voucher.voucherNumber + '\n' +
+      '👤 *Contractor:* ' + resolvedVendorName + '\n' +
+      '🛠️ *Scope:* ' + entry.descriptionText + '\n' +
+      (tax.hasHst ? ('🍁 *Ontario HST (13%):* $' + tax.hstAmount.toFixed(2) + ' CAD\n') : '') +
+      (tax.reimbursement > 0 ? ('🧾 *Receipts (100% Incl. HST):* $' + tax.reimbursement.toFixed(2) + ' CAD\n') : '') +
+      '💰 *Total Approved:* *$' + qboPostedTotal.toFixed(2) + ' CAD*\n' +
+      '──────────────────────────────\n' +
+      '_Download and save this PDF for your independent contractor tax records. Your Interac e-Transfer is queued._';
+
+    if (pdfBuffer) {
+      const wPdfRes = await sendPdfDocumentToWhatsAppDirect(
+        cfg,
+        normWorkerPhone,
+        pdfBuffer,
+        pdfFileName,
+        workerCaption,
+        signedPdfUrl
+      );
+      workerPdfDelivered = Boolean(wPdfRes && wPdfRes.ok);
+    }
+
+    if (!workerPdfDelivered) {
+      await sendInternalOpsMessageWindowAware(cfg, normWorkerPhone, {
+        text: (
+          '✅ *PAYROLL APPROVED — SELF-BILLING VOUCHER*\n' +
+          '━━━━━━━━━━━━━━━━━━━━\n' +
+          voucher.voucherCard +
+          (signedPdfUrl ? ('\n\n📥 *Download PDF Voucher:*\n' + signedPdfUrl) : '')
+        ),
+        alertTitle: ('Payroll Approved — ' + voucher.voucherNumber),
+        alertDetails: ('Approved Total: $' + qboPostedTotal.toFixed(2) + ' CAD (' + finalBasisText + ') — Interac e-Transfer queued.'),
+        requestedBy: 'Bounce Padel Payroll'
+      });
+    }
   }
 
-  // 1. Send full Subcontractor Self-Billing Voucher + Bank Interac e-Transfer prompt to Payroll-pill holder (you)
-  await whatsapp.sendWhatsAppMessage(
-    cfg,
-    approverDispatchTarget,
-    voucher.voucherCard +
-    '\n\n🏦 *READY FOR BANK INTERAC E-TRANSFER:*\nSend *$' + voucher.totalApprovedCad.toFixed(2) + ' CAD* to *' + voucher.contractorName + '* (' + voucher.contractorPhone + ').'
-  );
+  // 5. Send 1-Page PDF Copy + Bank Interac e-Transfer Summary to Payroll Approver (You)
+  const approverSummary =
+    '✅ *TITAN OS | PAYROLL APPROVED & QBO SYNCED*\n' +
+    '──────────────────────────────\n' +
+    '👤 *Contractor:* ' + resolvedVendorName + ' (' + entry.workerName + ')\n' +
+    '📄 *Voucher / QBO Bill:* #' + voucher.voucherNumber + (qboBillId ? (' (ID #' + qboBillId + (qboAccountName ? (' → _' + qboAccountName + '_') : '') + ')') : ' _(QBO sync skipped)_') + '\n' +
+    '🛠️ *Scope:* ' + entry.descriptionText + '\n' +
+    '💵 *Services Subtotal:* $' + tax.subtotal.toFixed(2) + ' CAD\n' +
+    (tax.hasHst ? ('🍁 *Ontario HST (13% | ' + tax.hstNumber + '):* $' + tax.hstAmount.toFixed(2) + ' CAD\n') : '🧾 *Contractor HST:* $0.00 (Exempt)\n') +
+    (tax.reimbursement > 0 ? ('🧾 *Receipts (100% Incl. HST):* $' + tax.reimbursement.toFixed(2) + ' CAD\n') : '') +
+    '💰 *TOTAL APPROVED:* *$' + qboPostedTotal.toFixed(2) + ' CAD*\n' +
+    '──────────────────────────────\n' +
+    '📎 *PDF Attached to QBO:* ' + (qboPdfAttached ? 'Yes' : 'No') + '\n' +
+    '📲 *Crew PDF Delivered:* ' + (workerPdfDelivered ? 'Yes (WhatsApp PDF)' : 'Fallback Sent / Forward Copy Here') + '\n\n' +
+    '🏦 *READY FOR BANK INTERAC E-TRANSFER:*\nSend *$' + qboPostedTotal.toFixed(2) + ' CAD* to *' + entry.workerName + '* (' + voucher.contractorPhone + ').';
 
-  // 2. Send approved Subcontractor Self-Billing Voucher receipt directly to the worker
-  if (entry.workerPhone) {
-    await sendInternalOpsMessageWindowAware(cfg, entry.workerPhone, {
-      text: (
-        '✅ *PAYROLL APPROVED — RECEIPT & SELF-BILLING VOUCHER*\n' +
-        '━━━━━━━━━━━━━━━━━━━━\n' +
-        voucher.voucherCard +
-        '\n━━━━━━━━━━━━━━━━━━━━\n' +
-        '💸 _Your Interac e-Transfer for *$' + voucher.totalApprovedCad.toFixed(2) + ' CAD* has been approved for release._'
-      ),
-      alertTitle: ('Payroll Approved — ' + voucher.voucherNumber),
-      alertDetails: ('Approved Total: $' + voucher.totalApprovedCad.toFixed(2) + ' CAD (' + finalBasisText + ') — Interac e-Transfer queued.'),
-      requestedBy: 'Bounce Padel Payroll'
-    });
+  if (pdfBuffer) {
+    const aPdfRes = await sendPdfDocumentToWhatsAppDirect(
+      cfg,
+      approverDispatchTarget,
+      pdfBuffer,
+      pdfFileName,
+      approverSummary,
+      signedPdfUrl
+    );
+    approverPdfDelivered = Boolean(aPdfRes && aPdfRes.ok);
+  }
+
+  if (!approverPdfDelivered) {
+    await whatsapp.sendWhatsAppMessage(
+      cfg,
+      approverDispatchTarget,
+      approverSummary + (signedPdfUrl ? ('\n\n📥 *PDF Voucher:* ' + signedPdfUrl) : '')
+    );
   }
 
   return true;
@@ -9403,7 +9793,6 @@ function detectPayrollApprovalCommand(rawText = '') {
     };
   }
 
-  // Also support "Approve Edison $750" or "Approve Edison" when a single pending submission matches that worker's first name
   const byNameMatch = s.match(/^(?:approve|pay)\s+([A-Za-z][A-Za-z'-]{2,20})(?:'s\s+(?:draw|hours|payroll))?(?:\s+(?:for\s+|at\s+)?\$?\s*(\d{2,5}(?:\.\d{1,2})?))?$/i);
   if (byNameMatch) {
     const firstHint = byNameMatch[1].toLowerCase();
