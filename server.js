@@ -3403,67 +3403,247 @@ async function handleContactCardSubscriberFlow({
 // === END OF CHUNK 4 OF 14 ===
 // === START OF CHUNK 5 OF 14 ===
 // ====================================================================
-// 2D. LEDGER SELF-HEALER, V1 FIELD REPORTS, 5-DAY SCHEDULER & iNOC BRIEF
+// 2D. LEDGER SELF-HEALER, PROCESS FRICTION TELEMETRY, 5-DAY SCHEDULER & iNOC BRIEF
 // ====================================================================
 
-const CUSTOM_RENAME_RX = new RegExp('^/rename-site\\s+(.+?)\\s*=>\\s*(.+)' + RX_END, 'i');
+const CUSTOM_RENAME_RX = new RegExp('^/(?:rename-site|heal-site)\\s+(.+?)\\s*(?:=>|->|\\s+to\\s+)\\s*(.+)' + RX_END, 'i');
+const HEAL_TARGET_ONLY_RX = new RegExp('^/heal-site\\s+(?!.+?(?:=>|->|\\s+to\\s+))(.+)' + RX_END, 'i');
+
+function isCorruptedConcatenatedSiteTitle(siteRecord) {
+  if (!siteRecord || !siteRecord.fields) return false;
+  const disp = getSiteDisplayName(siteRecord).toLowerCase();
+  const lastNote = String(siteRecord.fields['Last Note'] || '').toLowerCase();
+  return (
+    disp.includes('court 1 court 2 court 3') ||
+    /\bcourt\s*1\b.*\bcourt\s*2\b.*\bcourt\s*3\b/i.test(disp) ||
+    (disp.includes('fairgrounds court 1') && lastNote.includes('assign luis to fairgrounds'))
+  );
+}
 
 async function healOverwrittenSiteName(rawCommand, allSites, dispatchTarget) {
   try {
     const primaryField = airtableSchemaCache.sitesPrimaryField || 'Site Name';
     const freshSites = await getCachedSites(true);
-    const pool = Array.isArray(freshSites) && freshSites.length > 0 ? freshSites : allSites;
+    const pool = Array.isArray(freshSites) && freshSites.length > 0 ? freshSites : (Array.isArray(allSites) ? allSites : []);
 
-    const customRename = String(rawCommand || '').match(CUSTOM_RENAME_RX);
+    const cleanCmd = String(rawCommand || '').trim();
+    const customRename = cleanCmd.match(CUSTOM_RENAME_RX);
+    const healTargetOnly = !customRename ? cleanCmd.match(HEAL_TARGET_ONLY_RX) : null;
+
     let targetRecord = null;
     let restoredName = 'Avalon 1';
 
     if (customRename) {
-      const fromName = customRename[1].trim().toLowerCase();
-      restoredName = customRename[2].trim();
-      targetRecord = pool.find(s => getSiteDisplayName(s).toLowerCase() === fromName);
+      const fromName = customRename[1].trim().replace(/^["']+|["']+$/g, '').toLowerCase();
+      restoredName = customRename[2].trim().replace(/^["']+|["']+$/g, '');
+      targetRecord =
+        pool.find(s => getSiteDisplayName(s).toLowerCase() === fromName) ||
+        pool.find(s => fromName.length >= 6 && getSiteDisplayName(s).toLowerCase().includes(fromName));
     } else {
-      targetRecord = pool.find(s => {
-        const disp = getSiteDisplayName(s).toLowerCase();
-        const lastNote = String(s.fields?.['Last Note'] || '').toLowerCase();
-        return disp.includes('court 1 court 2 court 3') ||
-               (disp.includes('fairgrounds court 1') && lastNote.includes('assign luis to fairgrounds'));
-      });
+      if (healTargetOnly && healTargetOnly[1].trim()) {
+        restoredName = healTargetOnly[1].trim().replace(/^["']+|["']+$/g, '');
+      }
+      targetRecord = pool.find(s => isCorruptedConcatenatedSiteTitle(s));
     }
 
     if (!targetRecord) {
-      return await whatsapp.sendWhatsAppMessage(
-        CONFIG,
-        dispatchTarget,
-        ('ℹ️ Could not find a corrupted site title matching that pattern (it may already be restored to *' + (restoredName) + '*).')
-      );
+      if (dispatchTarget) {
+        return await whatsapp.sendWhatsAppMessage(
+          CONFIG,
+          dispatchTarget,
+          ('ℹ️ Could not find a corrupted site title matching that pattern (it may already be restored to *' + (restoredName) + '*).')
+        );
+      }
+      return { healed: false, reason: 'not_found' };
     }
 
     const oldCorruptedName = getSiteDisplayName(targetRecord);
+    const prevNote = String(targetRecord.fields?.['Last Note'] || '');
+    const healStamp = ('[LEDGER SELF-HEALED ' + (new Date().toISOString().split('T')[0]) + '] Restored primary Site Name from "' + oldCorruptedName + '" to "' + restoredName + '".');
+
     const writeRes = await airtableWriteWithAutoDrop('Sites', {
-      [primaryField]: restoredName
+      [primaryField]: restoredName,
+      'Last Note': prevNote ? (healStamp + '\n' + prevNote.slice(0, 800)) : healStamp
     }, targetRecord.id);
 
     await getCachedSites(true);
 
     if (writeRes?.success) {
-      return await whatsapp.sendWhatsAppMessage(
-        CONFIG,
-        dispatchTarget,
-        '🛠️ *TITAN OS | LEDGER SELF-HEALED*\n' +
-        '──────────────────────────────\n' +
-        ('• *Record ID:* `' + (targetRecord.id) + '`\n') +
-        ('• *Reverted From:* ' + (oldCorruptedName) + '\n') +
-        ('• *Restored To:* *' + (restoredName) + '*\n') +
-        '──────────────────────────────\n' +
-        '🔒 Primary `Site Name` column is now permanently write-protected against conversational updates.'
-      );
+      console.log('[Ledger Self-Healer] Restored corrupted Site Name "' + oldCorruptedName + '" (' + targetRecord.id + ') -> "' + restoredName + '".');
+      if (dispatchTarget) {
+        return await whatsapp.sendWhatsAppMessage(
+          CONFIG,
+          dispatchTarget,
+          '🛠️ *TITAN OS | LEDGER SELF-HEALED*\n' +
+          '──────────────────────────────\n' +
+          ('• *Record ID:* `' + (targetRecord.id) + '`\n') +
+          ('• *Reverted From:* ' + (oldCorruptedName) + '\n') +
+          ('• *Restored To:* *' + (restoredName) + '*\n') +
+          '──────────────────────────────\n' +
+          '🔒 Primary `Site Name` column is now permanently write-protected against conversational updates.'
+        );
+      }
+      return { healed: true, recordId: targetRecord.id, from: oldCorruptedName, to: restoredName };
     }
-    return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('⚠️ Airtable rejected restoring *' + (restoredName) + '*.'));
+
+    if (dispatchTarget) {
+      return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('⚠️ Airtable rejected restoring *' + (restoredName) + '*.'));
+    }
+    return { healed: false, reason: 'airtable_rejected' };
   } catch (err) {
-    return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('⚠️ Self-heal error: ' + (err.message)));
+    console.warn('[Ledger Self-Healer Warning]:', err.message);
+    if (dispatchTarget) {
+      return await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('⚠️ Self-heal error: ' + (err.message)));
+    }
+    return { healed: false, reason: err.message };
   }
 }
+
+// One-time autonomous post-boot scan to heal any corrupted concatenated "Court 1 Court 2 Court 3..." Site Name
+let bootCorruptedSiteSweepDone = false;
+setTimeout(async () => {
+  if (bootCorruptedSiteSweepDone) return;
+  bootCorruptedSiteSweepDone = true;
+  try {
+    const sites = Array.isArray(memoryCache.sites) && memoryCache.sites.length > 0
+      ? memoryCache.sites
+      : await getCachedSites(false);
+    if (!Array.isArray(sites) || sites.length === 0) return;
+
+    const corrupted = sites.find(s => isCorruptedConcatenatedSiteTitle(s));
+    if (!corrupted) return;
+
+    const avalonExists = sites.some(s => s.id !== corrupted.id && getSiteDisplayName(s).toLowerCase() === 'avalon 1');
+    const safeRestoredTitle = avalonExists ? 'Avalon Court 1 (Restored)' : 'Avalon 1';
+    await healOverwrittenSiteName('/heal-site ' + safeRestoredTitle, sites, null);
+  } catch (err) {
+    console.warn('[Boot Site Title Self-Heal Skipped]:', err.message);
+  }
+}, 18000);
+
+/**
+ * Passively estimates directional Process Friction Costs ("Cost of Poor Quality") & Upstream Shop Saves
+ * from organic operational signals already recorded on `Daily Assignments` and `Sites` — zero extra UI.
+ */
+function computePassiveProcessFrictionTelemetry(allSites = [], assignments = []) {
+  const RUBRIC_CAD = {
+    UPSTREAM_SHOP_SAVE: 25,       // Caught at KIT-01 packing or JFab Crate Gate before truck leaves
+    STORE_RECEIPT_RUN_BURN: 125,  // Emergency retail hardware run labor/fuel burn (+ receipt total)
+    NON_BLOCKING_DISPATCH: 225,   // Forgotten item hotshot while crew kept working
+    BLOCKING_DISPATCH: 550,       // Forgotten item stalled 3-person crew on site
+    ONSITE_FAB_DEFECT: 600,       // Misaligned tabs/welds discovered during erection
+    UNREADY_SUBSTRATE_HOLD: 950   // Crew mobilized to unready/out-of-level slab
+  };
+
+  const siteById = new Map();
+  const activeBlockerSiteIds = new Set();
+  for (const s of (Array.isArray(allSites) ? allSites : [])) {
+    if (!s?.id) continue;
+    siteById.set(s.id, s);
+    if (Boolean(s.fields?.['Blocker Active'])) {
+      activeBlockerSiteIds.add(s.id);
+    }
+  }
+
+  let upstreamCatches = 0;
+  let upstreamCostCad = 0;
+  let upstreamAvoidedCad = 0;
+  let fieldFrictionEvents = 0;
+  let fieldFrictionCad = 0;
+  const bySite = new Map();
+
+  const bumpSite = (siteName, addCad, tag) => {
+    if (!siteName || siteName === 'General / Unbound') return;
+    const prev = bySite.get(siteName) || { siteName, estCad: 0, count: 0, tags: new Set() };
+    prev.estCad += addCad;
+    prev.count += 1;
+    if (tag) prev.tags.add(tag);
+    bySite.set(siteName, prev);
+  };
+
+  for (const a of (Array.isArray(assignments) ? assignments : [])) {
+    const f = a?.fields || {};
+    const notes = String(f['Notes'] || '');
+    if (!notes) continue;
+
+    const linkedIds = Array.isArray(f['Sites']) ? f['Sites'] : (Array.isArray(f['Site']) ? f['Site'] : []);
+    const linkedSite = linkedIds[0] ? siteById.get(linkedIds[0]) : null;
+    const siteName = linkedSite ? getSiteDisplayName(linkedSite) : 'General / Unbound';
+    const isBlockingSite = linkedSite ? activeBlockerSiteIds.has(linkedSite.id) : false;
+
+    // 1. Upstream catches at JFab Paint Gate or Unbound Shop KIT-XX Packing (Save vs. $550+ field stall)
+    const isJfabHold = /\[JFAB CRATE GATE\]/i.test(notes) && /Ready=false|HOLD/i.test(notes);
+    const isShopKitCatch = /\[MISSING_KIT_ITEM\]\s*\[KIT-\d+\]/i.test(notes) && !linkedSite;
+    if (isJfabHold || isShopKitCatch) {
+      upstreamCatches += 1;
+      upstreamCostCad += RUBRIC_CAD.UPSTREAM_SHOP_SAVE;
+      upstreamAvoidedCad += (RUBRIC_CAD.BLOCKING_DISPATCH - RUBRIC_CAD.UPSTREAM_SHOP_SAVE);
+      continue;
+    }
+
+    // 2. On-Site Fabrication / Steel Defect Escape
+    if (/\[FAB DEFECT\s*\/\s*FIELD REQUEST\]/i.test(notes)) {
+      fieldFrictionEvents += 1;
+      fieldFrictionCad += RUBRIC_CAD.ONSITE_FAB_DEFECT;
+      bumpSite(siteName, RUBRIC_CAD.ONSITE_FAB_DEFECT, 'Fab Defect');
+      continue;
+    }
+
+    // 3. Missing Kit Item or Emergency Field Logistics Dispatch
+    if (/\[MISSING_KIT_ITEM\]|\[FIELD REQUEST\]/i.test(notes)) {
+      const est = isBlockingSite ? RUBRIC_CAD.BLOCKING_DISPATCH : RUBRIC_CAD.NON_BLOCKING_DISPATCH;
+      fieldFrictionEvents += 1;
+      fieldFrictionCad += est;
+      bumpSite(siteName, est, /\[MISSING_KIT_ITEM\]/i.test(notes) ? 'Missing Kit Item' : 'Field Run');
+      continue;
+    }
+
+    // 4. Substrate / Pre-Con Mobilization Hold
+    if (/Field Substrate\s*\/\s*Blocker Hold|\[SUBSTRATE\s*\/\s*SCOPE HOLD\]/i.test(notes)) {
+      fieldFrictionEvents += 1;
+      fieldFrictionCad += RUBRIC_CAD.UNREADY_SUBSTRATE_HOLD;
+      bumpSite(siteName, RUBRIC_CAD.UNREADY_SUBSTRATE_HOLD, 'Substrate Hold');
+      continue;
+    }
+
+    // 5. Mid-Install Hardware Store Bailout Receipt (linked to active INSTALLATION court)
+    if (
+      /\[(?:EXPENSE RECEIPT|RECEIPT REIMBURSED)/i.test(notes) &&
+      linkedSite &&
+      String(linkedSite.fields?.['Workflow Mode'] || '').toUpperCase() === 'INSTALLATION' &&
+      /\b(home\s*depot|rona|lowe'?s|brafasco|fastenal|canadian\s*tire|hardware|bolts?|silicone|anchors?|shims?)\b/i.test(notes)
+    ) {
+      const amtMatch = notes.match(/\$\s*(\d{1,4}(?:\.\d{1,2})?)/);
+      const rcptAmt = amtMatch ? (parseFloat(amtMatch[1]) || 0) : 0;
+      const est = Math.round(RUBRIC_CAD.STORE_RECEIPT_RUN_BURN + rcptAmt);
+      fieldFrictionEvents += 1;
+      fieldFrictionCad += est;
+      bumpSite(siteName, est, 'Store Run');
+    }
+  }
+
+  const topSites = Array.from(bySite.values())
+    .sort((a, b) => b.estCad - a.estCad)
+    .slice(0, 4)
+    .map(x => ({
+      siteName: x.siteName,
+      estCad: Math.round(x.estCad),
+      count: x.count,
+      tags: Array.from(x.tags)
+    }));
+
+  return {
+    upstreamCatches,
+    upstreamCostCad: Math.round(upstreamCostCad),
+    upstreamAvoidedCad: Math.round(upstreamAvoidedCad),
+    fieldFrictionEvents,
+    fieldFrictionCad: Math.round(fieldFrictionCad),
+    topSites
+  };
+}
+
+CONFIG.healOverwrittenSiteName = healOverwrittenSiteName;
+CONFIG.computePassiveProcessFrictionTelemetry = computePassiveProcessFrictionTelemetry;
 
 // ====================================================================
 // 2E. FUNNEL HYGIENE (ARCHIVE / LOST) & 5-DAY / 3-PERSON CREW SCHEDULER
@@ -3642,7 +3822,7 @@ function buildInstallationScheduleAndCrewForecastModel(allSites = []) {
   const currentCrews = CONFIG.scheduleModel?.activeCrewCount || 2;
 
   const activeCustomerSites = (Array.isArray(allSites) ? allSites : []).filter(
-    s => !isExecutiveOrOperationalSite(s) && !isArchivedOrLostSite(s) && Boolean(String(s.fields?.['Site Name'] || '').trim())
+    s => !isExecutiveOrOperationalSite(s) && !isArchivedOrLostSite(s) && !isCorruptedConcatenatedSiteTitle(s) && Boolean(String(s.fields?.['Site Name'] || '').trim())
   );
   const archivedCount = (Array.isArray(allSites) ? allSites : []).filter(s => isArchivedOrLostSite(s)).length;
 
@@ -3867,12 +4047,19 @@ function buildFridayExecutiveScheduleBlock(allSites = []) {
       return (x.name + ' (' + tag + ')');
     });
 
+    const friction = computePassiveProcessFrictionTelemetry(allSites, memoryCache.assignments || []);
+    const frictionLine = (friction.fieldFrictionEvents > 0 || friction.upstreamCatches > 0)
+      ? ('• *Open Process Friction Guide:* ~$' + friction.fieldFrictionCad + ' CAD across ' + friction.fieldFrictionEvents + ' open field event(s)' +
+         (friction.upstreamCatches > 0 ? (' | 🛡️ ' + friction.upstreamCatches + ' upstream shop catch(es) (~$' + friction.upstreamAvoidedCad + ' saved)') : '') + '\n')
+      : '';
+
     return (
       '━━━━━━━━━━━━━━━━━━━━\n' +
       '🗓️ *5-DAY SCHEDULE & CREW FORECAST (' + m.crewSize + '/Crew)*\n' +
       ('• *Active + 50% Deposit Locked:* ' + (m.counts.underwayUnits + m.counts.tier1Units) + ' cts (' + m.days.confirmedQueueDays + 'd -> *' + m.days.confirmedWeeks2Crews + ' wks* @ 2 crews)\n') +
       ('• *Tennis-Court Fast-Track / Circled:* ' + m.counts.tier2Units + ' fast-track | ' + m.counts.tier3Units + ' circled (' + (m.days.tier2Days + m.days.tier3Days) + 'd unconfirmed)\n') +
       (lagNames.length > 0 ? ('• *Pace / Weather Watch:* ' + lagNames.join(', ') + '\n') : '• *Pace / Weather Watch:* All active builds tracking 5-day baseline\n') +
+      frictionLine +
       ('• *2027 Outlook (' + f27.targetCourts + ' cts = ' + f27.pureBuildDays + 'd base / ~' + f27.bufferedBuildDays + 'd buffered):* 2 Crews ~' + f27.crewWeeksBuffered2Crews + ' wks | 3 Crews ~' + f27.crewWeeksBuffered3Crews + ' wks' + (f27.thirdCrewRecommendedTrigger ? ' _(3rd crew watch active for May–Sept outdoor surge)_' : '') + '\n')
     );
   } catch (err) {
@@ -3903,7 +4090,7 @@ async function buildV1FieldOperationsReport(config) {
     ]);
 
     const customerSites = sites.filter(
-      s => !isExecutiveOrOperationalSite(s) && !isArchivedOrLostSite(s) && Boolean(String(s.fields?.['Site Name'] || '').trim())
+      s => !isExecutiveOrOperationalSite(s) && !isArchivedOrLostSite(s) && !isCorruptedConcatenatedSiteTitle(s) && Boolean(String(s.fields?.['Site Name'] || '').trim())
     );
 
     const activeInstalls = customerSites.filter(s => {
@@ -3954,6 +4141,17 @@ async function buildV1FieldOperationsReport(config) {
     const logisticsTickets = openAssignments.filter(a => String(a.fields?.['Task Category'] || '').toLowerCase() === 'logistics');
     const payrollTickets = openAssignments.filter(a => String(a.fields?.['Task Category'] || '').toLowerCase() === 'payroll');
 
+    const friction = computePassiveProcessFrictionTelemetry(sites, openAssignments);
+    const topFrictionLine = friction.topSites.length > 0
+      ? ('\n• Top Site Exposure: ' + friction.topSites.map(t => ('*' + t.siteName + '* (~$' + t.estCad + ')')).join(', '))
+      : '';
+    const frictionBlock = (friction.fieldFrictionEvents > 0 || friction.upstreamCatches > 0)
+      ? ('\n💸 *PROCESS FRICTION GUIDE (OPEN QUEUE):*\n' +
+         '• Active Field Friction: *~$' + friction.fieldFrictionCad + ' CAD* (' + friction.fieldFrictionEvents + ' event' + (friction.fieldFrictionEvents === 1 ? '' : 's') + ')' +
+         (friction.upstreamCatches > 0 ? ('\n• Upstream Shop/JFab Catches: *' + friction.upstreamCatches + '* (~$' + friction.upstreamAvoidedCad + ' CAD avoided)') : '') +
+         topFrictionLine + '\n')
+      : '';
+
     let leverageBlock = '';
     if (metrics && typeof metrics.getTelemetryReport === 'function') {
       const rawTel = String(metrics.getTelemetryReport() || '').trim();
@@ -3973,6 +4171,7 @@ async function buildV1FieldOperationsReport(config) {
       ('• Logistics / Team Dispatch Runs: *' + (logisticsTickets.length) + '*\n') +
       ('• Pending Payroll Approvals: *' + (payrollTickets.length) + '*\n') +
       ('• Sites w/ Unretrieved A-Frames/Crates: *' + (unretrievedReturnables.length) + '*\n') +
+      frictionBlock +
       leverageBlock +
       '──────────────────────────────'
     ).slice(0, 4000);
@@ -3993,7 +4192,7 @@ async function buildINocManagerBrief(config) {
     ]);
 
     const customerSites = sites.filter(
-      s => !isExecutiveOrOperationalSite(s) && !isArchivedOrLostSite(s) && Boolean(String(s.fields?.['Site Name'] || '').trim())
+      s => !isExecutiveOrOperationalSite(s) && !isArchivedOrLostSite(s) && !isCorruptedConcatenatedSiteTitle(s) && Boolean(String(s.fields?.['Site Name'] || '').trim())
     );
     const siteNameById = new Map();
     sites.forEach(s => siteNameById.set(s.id, getSiteDisplayName(s)));
