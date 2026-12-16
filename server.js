@@ -12296,7 +12296,6 @@ async function stagePayrollPillApprovalSubmission(config, {
     const siteLabel = matchedSite ? getSiteDisplayName(matchedSite) : 'Week Field Operations';
     const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
 
-    // Re-parse transcript for compound / turf / court / hours components so Turf Rate is ALWAYS checked before Flat Court Rate
     const compoundParsed = parseCompoundSubcontractorClaim(rawTranscript, freshWorker);
     if (hourlyOnlyWorker && submissionKind !== 'HOURS' && (!Number.isFinite(hoursClaimed) || hoursClaimed <= 0)) {
       if (!compoundParsed || compoundParsed.isHourlyOnlyMismatch || !(compoundParsed.hoursUnits > 0)) {
@@ -12327,7 +12326,6 @@ async function stagePayrollPillApprovalSubmission(config, {
 
     if (resolvedCourtUnits === 0 && resolvedTurfUnits === 0 && resolvedHours === 0 && Number.isFinite(installUnits) && installUnits > 0) {
       if (/\bturfs?\b/i.test(String(rawTranscript || ''))) {
-        // Explicit turf mention -> credit Turf Rate first, NEVER Flat Court Rate!
         return await stagePayrollPillApprovalSubmission(cfg, {
           worker: freshWorker,
           callerIdentity,
@@ -12348,7 +12346,6 @@ async function stagePayrollPillApprovalSubmission(config, {
     const basisParts = [];
     const descParts = [];
 
-    // Component A: Turf Install (Evaluated BEFORE Flat Court Rate so "1 turf" -> $800, never $2,000!)
     if (resolvedTurfUnits > 0 && !hourlyOnlyWorker) {
       const effectiveTurfRate = (turfRate && turfRate > 0) ? turfRate : 800;
       const turfSub = Number((resolvedTurfUnits * effectiveTurfRate).toFixed(2));
@@ -12357,7 +12354,6 @@ async function stagePayrollPillApprovalSubmission(config, {
       descParts.push((resolvedTurfUnits === 0.5 ? 'Half Turf Install (0.5x)' : (resolvedTurfUnits + ' Turf Install' + (resolvedTurfUnits === 1 ? '' : 's'))));
     }
 
-    // Component B: Full / Half Court Installation
     if (resolvedCourtUnits > 0 && !hourlyOnlyWorker) {
       const unitLabel = resolvedCourtUnits === 0.5
         ? 'Half Court Install Draw (0.5x)'
@@ -12385,7 +12381,6 @@ async function stagePayrollPillApprovalSubmission(config, {
       descParts.push(unitLabel);
     }
 
-    // Component C: Hourly Labor (Standalone Weekly Hours or Extra Compound Hours)
     if (resolvedHours > 0) {
       const hrsSub = Number((resolvedHours * hourlyRate).toFixed(2));
       computedSubtotal += hrsSub;
@@ -12412,7 +12407,6 @@ async function stagePayrollPillApprovalSubmission(config, {
       ? ('Weekly Hours (' + todayIso + '): ' + rateBasisText)
       : (descParts.join(' + ') + ' — ' + siteLabel);
 
-    // 4. 15-Minute Duplicate Subtotal Merger (Item #2 — prevents double cards when a worker re-sends the exact same claim)
     const DEDUP_WINDOW_MS = 15 * 60 * 1000;
     const duplicateExisting = Array.from(pendingPayrollSubmissions.values()).find(p =>
       p.status === 'PENDING' &&
@@ -12435,7 +12429,6 @@ async function stagePayrollPillApprovalSubmission(config, {
       };
     }
 
-    // 5. Hydrate & bundle staged out-of-pocket Friday receipts + pull Week-to-Date already-approved payout tally (Item #26)
     const [stagedReceiptsRaw, wtdApproved] = await Promise.all([
       (finance && typeof finance.getStagedReimbursableReceiptsForWorker === 'function')
         ? finance.getStagedReimbursableReceiptsForWorker(cfg, freshWorker, workerName, normWorkerPhone).catch(() => [])
@@ -12518,7 +12511,6 @@ async function stagePayrollPillApprovalSubmission(config, {
       createdAtMs: Date.now()
     });
 
-    // 6. Confirm staging to the field worker in their spoken/typed language (5-language mirror)
     const workerTaxLine = tax.hasHst ? ('\n• *Ontario HST (13%):* $' + tax.hstAmount.toFixed(2) + ' CAD') : '';
     const workerReimbLine = tax.reimbursement > 0 ? ('\n• *Staged Receipts:* $' + tax.reimbursement.toFixed(2) + ' CAD') : '';
     let workerReceiptMsg =
@@ -12536,7 +12528,6 @@ async function stagePayrollPillApprovalSubmission(config, {
     }
     await whatsapp.sendWhatsAppMessage(cfg, dispatchTarget, workerReceiptMsg);
 
-    // 7. Route interactive approval card strictly in English to holders of the `Payroll` role pill
     const hstCardLine = tax.hasHst
       ? ('\n🍁 *13% HST (' + tax.hstNumber + '):* $' + tax.hstAmount.toFixed(2) + ' CAD')
       : '\n🧾 *HST #:* Not Registered ($0.00 Tax)';
@@ -12608,10 +12599,9 @@ async function stagePayrollPillApprovalSubmission(config, {
 
 /**
  * Executes Payroll-pill approval with Reboot-Proof Airtable Recovery, Live HST Refresh,
- * Multi-Draw `-2` / `-3` QBO DocNumber Suffixing (so 2nd/3rd bills in the same week never collide),
- * Reboot-Proof Receipt Bundling & Daily Assignments Closeout, `finance.createQboVendorBill`,
- * 1-Page Native PDF Tax Voucher (`finance.buildSubcontractorVoucherPdfBuffer`),
- * QBO PDF & Receipt Photo Attachment (`finance.attachFileToQboEntity`), and WhatsApp PDF Delivery.
+ * Multi-Draw `-2` / `-3` QBO DocNumber Suffixing, Reboot-Proof Receipt Bundling & Daily
+ * Assignments Closeout, `finance.createQboVendorBill`, 1-Page Native PDF Tax Voucher,
+ * QBO PDF & Receipt Photo Attachment, and WhatsApp PDF Delivery.
  */
 async function executePayrollPillDecision(config, {
   subId,
@@ -12722,7 +12712,6 @@ async function executePayrollPillDecision(config, {
       ? finance.computeSubcontractorTaxBreakdown(baseSubtotal, rawHst, finalReimb)
       : { subtotal: baseSubtotal, reimbursement: finalReimb, hstNumber: null, hasHst: false, hstAmount: 0, totalAmount: Number((baseSubtotal + finalReimb).toFixed(2)) };
 
-    // Multi-Draw QBO DocNumber Suffixing (`-2`, `-3`, etc. when worker already had approved bills this week)
     const wtdSnap = await getWorkerWeekToDateApprovedPayoutSummary(freshWorker, entry.workerName);
     const drawSeq = (wtdSnap.approvedCount || 0) + 1;
     const seqSuffix = drawSeq > 1 ? ('-' + drawSeq) : '';
@@ -12998,18 +12987,11 @@ async function executePayrollPillDecision(config, {
 
 /**
  * 3rd-Button `⚡ Reimburse Now` Immediate Out-of-Pocket Reimbursement Engine (`REIMB_NOW_<REF>`):
- * When an installer purchases a large item (like a replacement rotary hammer drill or emergency
- * hardware) on their personal card and shouldn't wait until Friday:
- * 1. Hydrates the receipt from `finance.js` (or open Airtable `Daily Assignments`).
- * 2. Posts an immediate standalone 100% pass-through QBO Supplier Bill (`RMB-MMDD-<REF>`, `$0.00`
- *    double-tax on top of gross receipt total).
- * 3. Attaches BOTH the Supabase Vault receipt photo AND a 1-page CRA PDF Reimbursement Voucher
- *    inside QuickBooks Online.
- * 4. Marks the Airtable `Daily Assignments` row `Complete` (`[REIMBURSED_IMMEDIATELY]`) and
- *    deletes it from the Friday staging queue so Friday payroll CANNOT double-pay it.
- * 5. Registers durable tools (`>= $150` drill/grinder/laser) into Airtable `Equipment`.
- * 6. Sends the PDF voucher to Executive/Payroll for instant Interac e-Transfer and notifies the
- *    worker in their spoken language!
+ * Posts an immediate 100% pass-through QBO Supplier Bill (`RMB-MMDD-<REF>`), attaches both the
+ * receipt photo and 1-page CRA PDF Reimbursement Voucher in QBO, marks the Airtable
+ * `Daily Assignments` row `Complete` (`[REIMBURSED_IMMEDIATELY]`) so Friday payroll cannot
+ * double-pay it, registers `>= $150` durable tools to Airtable `Equipment`, and sends the PDF
+ * voucher to Payroll & the worker.
  */
 async function executeImmediateReceiptReimbursement(config, {
   expenseRef,
@@ -13021,13 +13003,11 @@ async function executeImmediateReceiptReimbursement(config, {
     const cleanRef = String(expenseRef || '').replace(/^#/, '').trim().toUpperCase();
     if (!cleanRef) return false;
 
-    // Delegate to finance.js native handler if finance.js V6.5.3 exposes `handleImmediateReceiptReimbursement`
     if (finance && typeof finance.handleImmediateReceiptReimbursement === 'function') {
       const delegated = await finance.handleImmediateReceiptReimbursement(cfg, cleanRef, approverIdentity, approverDispatchTarget);
       if (delegated) return true;
     }
 
-    // Self-contained server.js execution (works seamlessly even before finance.js is updated!)
     let receiptEntry = null;
     if (finance && finance.pendingReceiptTriages instanceof Map) {
       receiptEntry = finance.pendingReceiptTriages.get(cleanRef) || finance.pendingReceiptTriages.get('#' + cleanRef) || null;
@@ -13081,9 +13061,10 @@ async function executeImmediateReceiptReimbursement(config, {
       'Field Supplier'
     ).trim();
 
+    const amtMatch = daNotes.match(/\$\s*([\d,]+(?:\.\d{1,2})?)/);
     const rawAmt = receiptEntry?.totalAmount ??
       receiptEntry?.grossTotal ??
-      (daNotes.match(/\$\s*([\d,]+(?:\.\d{1,2})?)/)?.[1] ? parseFloat(daNotes.match(/\$\s*([\d,]+(?:\.\d{1,2})?/)[1].replace(/,/g, '')) : 0);
+      (amtMatch?.[1] ? parseFloat(amtMatch[1].replace(/,/g, '')) : 0);
 
     const currencyCode = String(receiptEntry?.currencyCode || (/\bUSD\b|US\$/i.test(daNotes) ? 'USD' : 'CAD')).toUpperCase();
     const fxRate = currencyCode === 'USD' ? (cfg.companyCards?.usdToCadFallbackRate || 1.39) : 1;
@@ -13131,7 +13112,6 @@ async function executeImmediateReceiptReimbursement(config, {
       }
     }
 
-    // Attach receipt photo binary to QBO Bill
     if (qboBillId && finance && typeof finance.attachFileToQboEntity === 'function') {
       try {
         let imgBuf = receiptEntry?.mediaBuffers?.[0]?.buffer || receiptEntry?.imageBuffer || null;
@@ -13152,7 +13132,6 @@ async function executeImmediateReceiptReimbursement(config, {
       }
     }
 
-    // Generate & attach 1-page CRA PDF Reimbursement Voucher
     let pdfBuffer = null;
     let signedPdfUrl = null;
     let qboPdfAttached = false;
@@ -13190,7 +13169,6 @@ async function executeImmediateReceiptReimbursement(config, {
       }
     }
 
-    // Auto-register durable power tools (>= $150 rotary hammer drill, grinder, laser, etc.) to Airtable `Equipment`
     const sIds = Array.isArray(matchingDa?.fields?.['Sites']) ? matchingDa.fields['Sites'] : [];
     const siteRec = sIds[0] ? allSites.find(s => s.id === sIds[0]) : null;
     const toolReg = await upsertDurableToolPurchaseToEquipmentTable(cfg, {
@@ -13204,7 +13182,6 @@ async function executeImmediateReceiptReimbursement(config, {
       siteRecord: siteRec
     });
 
-    // Mark settled in RAM & Airtable so Friday payroll NEVER double-pays this receipt
     if (receiptEntry) {
       receiptEntry.status = 'SETTLED';
       receiptEntry.settledInBillId = qboBillId || qboDocNumber;
@@ -13230,7 +13207,6 @@ async function executeImmediateReceiptReimbursement(config, {
       getCachedOpenAssignments(true).catch(() => {});
     }
 
-    // Notify worker in their spoken language
     if (workerPhone) {
       const workerLang = resolveCallerReplyLanguage(workerPhone, workerRec, null);
       let workerNotice =
@@ -13299,8 +13275,7 @@ CONFIG.executeImmediateReceiptReimbursement = executeImmediateReceiptReimburseme
  * `/pending` Scrollback Orphan Sweeper:
  * Re-surfaces all untapped Payroll Pill Approval cards (`PAYXXXX`) and untapped Receipt Triage
  * cards (`#XXXX`) from RAM + open Airtable `Daily Assignments` over the last 7 days with fresh
- * 1-tap interactive buttons so buried scrollback items (like Comfort Inn `#GJ4M` or A&W `#JSSQ`)
- * are never missed before Friday payroll.
+ * 1-tap interactive buttons so buried scrollback items are never missed before Friday payroll.
  */
 async function buildAndSendPendingPayrollOrphansCard(config, dispatchTarget) {
   const cfg = config || CONFIG;
@@ -13308,7 +13283,6 @@ async function buildAndSendPendingPayrollOrphansCard(config, dispatchTarget) {
     pruneExpiredPayrollSubmissions();
     const openAssignments = await getCachedOpenAssignments(true);
 
-    // 1. Hydrate any open `[PAYROLL PILL STAGED #PAYXXXX]` rows not yet in RAM
     for (const a of (Array.isArray(openAssignments) ? openAssignments : [])) {
       const notes = String(a.fields?.['Notes'] || '');
       const payMatch = notes.match(/\[PAYROLL PILL STAGED #(PAY[A-F0-9]{4})\]/i);
@@ -13319,7 +13293,6 @@ async function buildAndSendPendingPayrollOrphansCard(config, dispatchTarget) {
 
     const pendingBills = Array.from(pendingPayrollSubmissions.values()).filter(p => p.status === 'PENDING');
 
-    // 2. Collect open untapped expense receipts from `finance.pendingReceiptTriages` or open `Daily Assignments`
     const openReceipts = [];
     const seenRefs = new Set();
 
