@@ -1,24 +1,19 @@
-// === START OF CHUNK 1 OF 14 ===
+// === START OF CHUNK 1 OF 18 ===
 const RX_END = String.fromCharCode(36);
 /**
  * // ====================================================================
  * // BOUNCE PADEL COURTS — "SERVE. LOVE."
- * // TITAN OS V6.5.2 | Headless WhatsApp ERP, Payroll Engine & Oracle RAG
+ * // TITAN OS V6.5.3 | Headless WhatsApp ERP, Payroll Engine & Oracle RAG
  * // ====================================================================
- * Module: server.js (CHUNK 1 OF 14)
+ * Module: server.js (CHUNK 1 OF 18)
  * Purpose: Single-Threaded Atomic Boot (WEB_CONCURRENCY=1), Loud Module Boot Diagnostics,
  *          Express Singleton Initialization, Global Outgoing QBO Invoice Sanitizer &
  *          Sequential Numeric DocNumber Resolver (Zero Stale Rent/MORR Bleed), Valid 600x315
- *          zlib PNG Banner Generator (Error 131053 Self-Healer), Native Meta Webhooks
- *          (v21.0 / v25.0 MAID) with Error 131047 Cold-Window Utility Template Fallback,
- *          Interactive WhatsApp List Drawer for 4–10 Nearby Courts, Conditional 3-Mode
- *          Lighting Engine ('No' | 'Yes' | 'Perimeter Lighting' + Gate 6 BOM Trigger),
- *          Durable 18h Site-Binding Expiry + Supabase /checkout, Multi-Court Voice & Text
- *          Site Creation, 3-Button Logistics Swarm (Claim / Unclaim-Give-Back / Complete +
- *          Voice/Text Handoffs), KIT-01 Bulk Install Kit Custody & Cold Voice Kit Sign-Off,
- *          Restored Worker Hours / Half-Court / Full-Court Payroll Pill Approval & Self-Billing
- *          Voucher Engine, 5-Day / 3-Person Crew Scheduling & 2027 Capacity Forecaster,
- *          Sales Funnel Archive Hygiene, and Screenshot-Only Sales Lead Fan-Out (Gmail Poller Off).
+ *          zlib PNG Banner Generator (Error 131053 Self-Healer), Hard-Pinned *9840 BPC Visa
+ *          Anchor + 3-Button Reimburse-Now & Travel-Float Config, 5-Language Audio/Text-First
+ *          1:1 Mirroring (['en', 'es', 'fr', 'sw', 'hi']) + Geospatial Quebec (fr-CA) Joy
+ *          Cannon Locale Resolver, Conditional 3-Mode Lighting Engine ('No' | 'Yes' |
+ *          'Perimeter Lighting' + Gate 6 BOM Trigger), and Container /health Fingerprinting.
  */
 
 // ====================================================================
@@ -270,15 +265,44 @@ function sanitizeOutgoingInvoicePayload(rawPayload = {}, opts = {}) {
 }
 
 // ====================================================================
-// 1. GLOBAL CONFIGURATION & SECRETS
+// 1. GLOBAL CONFIGURATION, RUNTIME TELEMETRY & SECRETS
 // ====================================================================
 const PORT = Number(process.env.PORT) || 3000;
 const RAW_GRAPH_VER = cleanEnv(process.env.GRAPH_API_VERSION, 'v21.0');
 const NORMALIZED_GRAPH_VER = RAW_GRAPH_VER.startsWith('v') ? RAW_GRAPH_VER : ('v' + RAW_GRAPH_VER);
 
+// Verified Bounce Padel company card last-4 list (hard-pinned to *9840; never auto-learns personal advance cards)
+const RAW_COMPANY_CARDS = cleanEnv(process.env.COMPANY_CARD_LAST4 || process.env.BPC_COMPANY_CARDS, '9840');
+const VERIFIED_COMPANY_CARD_LAST4_SET = new Set(
+  RAW_COMPANY_CARDS.split(/[,;\s]+/)
+    .map(s => s.replace(/\D/g, '').slice(-4))
+    .filter(s => s.length === 4)
+);
+if (VERIFIED_COMPANY_CARD_LAST4_SET.size === 0) {
+  VERIFIED_COMPANY_CARD_LAST4_SET.add('9840');
+}
+
+const SUPPORTED_WORKER_LANGUAGES = ['en', 'es', 'fr', 'sw', 'hi'];
+
 const CONFIG = {
   port: PORT,
-  version: 'V6.5.2',
+  version: 'V6.5.3',
+  bootedAtIso: new Date().toISOString(),
+  bootedAtMs: Date.now(),
+  runtimeHost: {
+    externalUrl: cleanEnv(process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_BASE_URL, 'local/unset'),
+    serviceName: cleanEnv(process.env.RENDER_SERVICE_NAME, 'titan-os'),
+    serviceId: cleanEnv(process.env.RENDER_SERVICE_ID, 'unset'),
+    instanceId: cleanEnv(process.env.RENDER_INSTANCE_ID, 'single-thread'),
+    gitCommit: cleanEnv(process.env.RENDER_GIT_COMMIT, 'HEAD').slice(0, 7)
+  },
+  supportedWorkerLanguages: SUPPORTED_WORKER_LANGUAGES,
+  companyCards: {
+    verifiedLast4: Array.from(VERIFIED_COMPANY_CARD_LAST4_SET),
+    thermalFuzzyHints: { '0640': '9840', '9640': '9840', '0840': '9840' }, // Thermal fade hint only; never auto-posts without tap
+    toolAssetThresholdCad: Number(process.env.TOOL_ASSET_THRESHOLD_CAD) || 150,
+    usdToCadFallbackRate: Number(process.env.USD_TO_CAD_FALLBACK_RATE) || 1.39
+  },
   meta: {
     verifyToken: cleanEnv(process.env.META_VERIFY_TOKEN || process.env.WHATSAPP_VERIFY_TOKEN),
     accessToken: cleanEnv(process.env.META_ACCESS_TOKEN || process.env.WHATSAPP_ACCESS_TOKEN || process.env.WHATSAPP_TOKEN),
@@ -286,6 +310,7 @@ const CONFIG = {
     phoneNumberId: cleanEnv(process.env.META_PHONE_NUMBER_ID || process.env.WHATSAPP_PHONE_NUMBER_ID || process.env.PHONE_NUMBER_ID),
     wabaId: cleanEnv(process.env.META_WABA_ID || process.env.WHATSAPP_WABA_ID || process.env.WABA_ID),
     clientTemplateName: ACTIVE_CLIENT_TEMPLATE_NAME,
+    clientTemplateNameFr: cleanEnv(process.env.WA_CLIENT_TEMPLATE_NAME_FR, ACTIVE_CLIENT_TEMPLATE_NAME),
     opsAlertTemplateName: cleanEnv(process.env.WA_OPS_ALERT_TEMPLATE_NAME, 'titan_ops_alert'),
     maintenanceReminderTemplateName: cleanEnv(process.env.WA_MAINT_REMINDER_TEMPLATE_NAME, 'maintenance_reminder'),
     defaultHeroImageUrl: cleanEnv(process.env.JOY_CANNON_DEFAULT_IMAGE_URL),
@@ -306,7 +331,8 @@ const CONFIG = {
   gemini: {
     apiKey: cleanEnv(process.env.GEMINI_API_KEY),
     model: 'gemini-2.5-pro',
-    endpoint: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent'
+    endpoint: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent',
+    oracleUriRefreshTtlMs: 24 * 60 * 60 * 1000 // Force File API re-upload every 24h (well inside Google's 48h URI expiry)
   },
   airtable: {
     apiKey: SANITIZED_AIRTABLE_KEY,
@@ -348,63 +374,197 @@ const CONFIG = {
 };
 
 // ====================================================================
+// 1A. 5-LANGUAGE AUDIO/TEXT-FIRST LOCALIZATION & QUEBEC (fr-CA) RESOLVER
+// ====================================================================
+function normalizeWorkerLanguageIso(rawLang, fallback = 'en') {
+  if (!rawLang) return fallback;
+  const s = String(rawLang).trim().toLowerCase();
+  if (s === 'es' || s.startsWith('span') || s.startsWith('espa')) return 'es';
+  if (s === 'fr' || s === 'fr-ca' || s === 'fr_ca' || s.startsWith('fren') || s.startsWith('fran')) return 'fr';
+  if (s === 'sw' || s.startsWith('swah') || s.startsWith('kisw')) return 'sw';
+  if (s === 'hi' || s.startsWith('hind')) return 'hi';
+  if (s === 'en' || s.startsWith('eng')) return 'en';
+  return SUPPORTED_WORKER_LANGUAGES.includes(s) ? s : fallback;
+}
+
+/**
+ * Deterministically detects clearly typed non-English worker messages across Bounce Padel's
+ * 5 supported crew languages (['en', 'es', 'fr', 'sw', 'hi']). Never infers language from
+ * worker surnames or crew assignments; defaults safely to 'en' on ambiguous/numeric text.
+ */
+function detectTypedMessageLanguageIso(rawText = '') {
+  const s = String(rawText || '').trim();
+  if (!s) return null;
+  // Devanagari script -> Hindi
+  if (/[\u0900-\u097F]/.test(s)) return 'hi';
+  // Romanized Hindi markers
+  if (/\b(namaste|dhanyavad|kaam|ghante|paisa|zaroorat|khatam|theek\s+hai|bhai|aaj|kal\s+kaam)\b/i.test(s)) return 'hi';
+  // Swahili lexical markers
+  if (/\b(habari|asante|sawa|kazi|uwanja|vioo|chuma|tayari|tafadhali|leo|kesho|nimemaliza|tumemaliza|hakuna)\b/i.test(s)) return 'sw';
+  // Canadian French lexical markers
+  if (/\b(bonjour|merci|terrain|vitre|vitres|lumière|lumières|gazon|travail|terminé|installé|facture|reçu|équipe|aujourd'hui|demain)\b/i.test(s)) return 'fr';
+  // Spanish lexical markers
+  if (/[¿¡ñÑ]/.test(s) || /\b(hola|gracias|cancha|pista|jaula|vidrio|vidrios|luces|césped|cesped|instalación|instalacion|completado|terminado|horas|recibo|trabajo|falta|listo)\b/i.test(s)) return 'es';
+  // Clear English lexical markers (ensures English messages from Spanish/Swahili/Hindi workers get English back)
+  if (/\b(the|and|for|with|hours|worked|court|completed|installed|ready|missing|need|receipt|invoice|check|broke|broken|tomorrow|today|signing|kit)\b/i.test(s)) return 'en';
+  return null;
+}
+
+/**
+ * Geospatial & Address check for Quebec courts so Client Joy Cannon broadcasts
+ * automatically fire in Québécois French (fr-CA) while all other North American
+ * courts broadcast in English (en).
+ */
+function isQuebecSite(siteRecord, cachedCoords = null) {
+  try {
+    if (!siteRecord || !siteRecord.fields) return false;
+    const f = siteRecord.fields;
+    const locBlob = [
+      f['Site location'],
+      f['Site Location'],
+      f['Address'],
+      f['City'],
+      f['Province'],
+      f['Site Name']
+    ].filter(Boolean).join(' ');
+
+    if (/\b(QC|Québec|Quebec|Sherbrooke|Montréal|Montreal|Laval|Gatineau|Longueuil|Trois-Rivières|Trois-Rivieres|Brossard|Terrebonne|Lévis|Levis|Magog|Bromont|Tremblant|Mont-Tremblant|Saint-Sauveur|Dorval|Pointe-Claire|Westmount|Outremont|Verdun|Boucherville|Blainville|Boisbriand|Repentigny|Drummondville|Granby|Saint-Hyacinthe|Shawinigan|Rimouski|Saguenay|Chicoutimi)\b/i.test(locBlob)) {
+      return true;
+    }
+    // Canadian Quebec Forward Sortation Area postal prefixes (G, H, J)
+    if (/\b[GHJ]\d[A-Z]\s*\d[A-Z]\d\b/i.test(locBlob)) {
+      return true;
+    }
+    const coords = cachedCoords || (CONFIG.memoryCache?.coordinates?.get?.(siteRecord.id)) || null;
+    if (coords && Number.isFinite(coords.lat) && Number.isFinite(coords.lon)) {
+      const { lat, lon } = coords;
+      // Bounding polygon approximation for settled Southern/Eastern Quebec (excludes Ottawa/Cornwall ON south-west of Ottawa River)
+      if (lat >= 45.0 && lat <= 49.5 && lon >= -74.35 && lon <= -64.0) {
+        return true;
+      }
+      if (lat >= 45.45 && lat <= 48.5 && lon >= -76.0 && lon < -74.35 && /\b(gatineau|hull|aylmer|chelsea|wakefield)\b/i.test(locBlob)) {
+        return true;
+      }
+    }
+    return false;
+  } catch (e) {
+    return false;
+  }
+}
+
+function getClientBroadcastLanguageForSite(siteRecord, cachedCoords = null) {
+  return isQuebecSite(siteRecord, cachedCoords) ? 'fr' : 'en';
+}
+
+// ====================================================================
 // 1B. CANONICAL 9-GATE MILESTONE ENGINE ('NO' | 'YES' | 'PERIMETER LIGHTING')
 // ====================================================================
 const GATE_CATALOG = {
   1: {
     en: 'Foundation and site readiness',
     es: 'Preparación de base y sitio',
+    fr: 'Préparation de la dalle et du chantier',
+    sw: 'Maandalizi ya msingi na eneo',
+    hi: 'फाउंडेशन और साइट की तैयारी',
     passive: false,
     requiresLights: false
   },
   2: {
     en: 'Steel frame up',
     es: 'Estructura de acero levantada',
+    fr: 'Structure en acier assemblée',
+    sw: 'Fremu ya chuma imesimamishwa',
+    hi: 'स्टील फ्रेम खड़ा हो गया',
     passive: false,
     requiresLights: false
   },
   3: {
     en: 'Side mesh and upper mesh up',
     es: 'Malla lateral y malla superior instaladas',
+    fr: 'Grillages latéraux et supérieurs installés',
+    sw: 'Wavu wa pembeni na wa juu umewekwa',
+    hi: 'साइड मेश और ऊपरी जाली लग गई',
     passive: false,
     requiresLights: false
   },
   4: {
     en: 'Glass installed',
     es: 'Vidrio instalado',
+    fr: 'Panneaux de verre trempé installés',
+    sw: 'Vioo vimewekwa',
+    hi: 'ग्लास इंस्टॉल हो गया',
     passive: false,
     requiresLights: false
   },
   5: {
     en: 'Silicone applied',
     es: 'Silicona aplicada',
+    fr: 'Joints de silicone appliqués',
+    sw: 'Silikoni imewekwa',
+    hi: 'सिलिकॉन लगाया गया',
     passive: true,
     requiresLights: false
   },
   6: {
     en: 'Lighting up',
     es: 'Iluminación instalada',
+    fr: 'Système d’éclairage installé',
+    sw: 'Taa zimewekwa',
+    hi: 'लाइटिंग लग गई',
     passive: false,
     requiresLights: true
   },
   7: {
     en: 'Turf installed and sand is in',
     es: 'Césped instalado y arena colocada',
+    fr: 'Surface de gazon et sable de silice installés',
+    sw: 'Nyasi bandia na mchanga vimewekwa',
+    hi: 'टर्फ और सिलिका सैंड लग गई',
     passive: false,
     requiresLights: false
   },
   8: {
     en: 'Net posts and net are up',
     es: 'Postes de red y red instalados',
+    fr: 'Poteaux et filet installés',
+    sw: 'Nguzo za wavu na wavu vimewekwa',
+    hi: 'नेट पोस्ट और नेट लग गए',
     passive: false,
     requiresLights: false
   },
   9: {
     en: 'Site is clean and ready for play!',
     es: '¡Sitio limpio y listo para jugar!',
+    fr: 'Terrain propre et prêt à jouer !',
+    sw: 'Uwanja ni safi na uko tayari kwa mchezo!',
+    hi: 'कोर्ट साफ है और खेलने के लिए तैयार है!',
     passive: false,
     requiresLights: false
   }
+};
+
+const PERIMETER_GATE6_LABELS = {
+  en: 'Perimeter LED lighting installed',
+  es: 'Iluminación perimetral LED instalada',
+  fr: 'Éclairage DEL périmétrique installé',
+  sw: 'Taa za LED za pembezoni zimewekwa',
+  hi: 'पेरिमीटर LED लाइटिंग लग गई'
+};
+
+const VERIFIED_WORD_BY_LANG = {
+  en: 'Verified',
+  es: 'Verificado',
+  fr: 'Vérifié',
+  sw: 'Imethibitishwa',
+  hi: 'सत्यापित'
+};
+
+const PASSIVE_WORD_BY_LANG = {
+  en: 'acknowledged',
+  es: 'reconocido',
+  fr: 'confirmé',
+  sw: 'imepokelewa',
+  hi: 'पुष्टि की गई'
 };
 
 const CANONICAL_LIGHTS_OPTIONS = {
@@ -458,12 +618,19 @@ function getActiveGateNumbersForSite(siteRecord) {
 
 function getGateName(gateNumber, lang = 'en', siteRecord = null) {
   const num = parseInt(gateNumber, 10);
+  const normLang = normalizeWorkerLanguageIso(lang, 'en');
   const entry = GATE_CATALOG[num];
-  if (!entry) return lang === 'es' ? ('Etapa ' + (num)) : ('Milestone ' + (num));
-  if (num === 6 && getSiteLightingMode(siteRecord) === 'perimeter') {
-    return lang === 'es' ? 'Iluminación perimetral LED instalada' : 'Perimeter LED lighting installed';
+  if (!entry) {
+    if (normLang === 'es') return ('Etapa ' + num);
+    if (normLang === 'fr') return ('Étape ' + num);
+    if (normLang === 'sw') return ('Hatua ' + num);
+    if (normLang === 'hi') return ('चरण ' + num);
+    return ('Milestone ' + num);
   }
-  return lang === 'es' ? entry.es : entry.en;
+  if (num === 6 && getSiteLightingMode(siteRecord) === 'perimeter') {
+    return PERIMETER_GATE6_LABELS[normLang] || PERIMETER_GATE6_LABELS.en;
+  }
+  return entry[normLang] || entry.en;
 }
 
 function computeSiteGateProgress(siteRecord, highestOrClearedGates) {
@@ -499,6 +666,7 @@ function computeSiteGateProgress(siteRecord, highestOrClearedGates) {
     : 0;
   const percentInt = Math.round(ratio * 100);
   const milestoneTitleEn = getGateName(latestMilestoneNum, 'en', siteRecord);
+  const milestoneTitleFr = getGateName(latestMilestoneNum, 'fr', siteRecord);
   const currentGateLabel = ('' + (milestoneTitleEn) + ' (' + (verifiedActiveCount) + '/' + (totalActiveGates) + ' Verified)');
 
   return {
@@ -508,6 +676,7 @@ function computeSiteGateProgress(siteRecord, highestOrClearedGates) {
     passiveSiliconeApplied,
     latestMilestoneNum,
     milestoneTitleEn,
+    milestoneTitleFr,
     currentGateLabel,
     ratio,
     percentInt
@@ -516,17 +685,18 @@ function computeSiteGateProgress(siteRecord, highestOrClearedGates) {
 
 function replaceGateNumbersWithNames(text, lang = 'en', siteRecord = null) {
   if (!text || typeof text !== 'string') return text;
-  const verifiedWord = lang === 'es' ? 'Verificado' : 'Verified';
-  const passiveWord = lang === 'es' ? 'reconocido' : 'acknowledged';
+  const normLang = normalizeWorkerLanguageIso(lang, 'en');
+  const verifiedWord = VERIFIED_WORD_BY_LANG[normLang] || 'Verified';
+  const passiveWord = PASSIVE_WORD_BY_LANG[normLang] || 'acknowledged';
   const activeTotal = siteRecord ? getActiveGateNumbersForSite(siteRecord).length : null;
 
   let out = text;
 
   out = out.replace(
-    /\b(?:Gate|Puerta|Fase)\s*#?\s*(\d{1,2})\s*\((\d+)\s*\/\s*(\d+)\s*(?:Verified|Verificado)?\)/gi,
+    /\b(?:Gate|Puerta|Fase|Étape|Etape|Hatua)\s*#?\s*(\d{1,2})\s*\((\d+)\s*\/\s*(\d+)\s*(?:Verified|Verificado|Vérifié|Imethibitishwa)?\)/gi,
     (_, gNumStr, doneStr, totalStr) => {
       const gNum = parseInt(gNumStr, 10);
-      const name = getGateName(gNum, lang, siteRecord);
+      const name = getGateName(gNum, normLang, siteRecord);
       if (GATE_CATALOG[gNum]?.passive) {
         return ('' + (name) + ' (' + (passiveWord) + ')');
       }
@@ -540,21 +710,21 @@ function replaceGateNumbersWithNames(text, lang = 'en', siteRecord = null) {
   );
 
   out = out.replace(
-    /\b(?:Gates|Puertas|Fases)\s+((?:#?\d{1,2}(?:\s*,\s*|\s+(?:and|y)\s+)?)+)/gi,
+    /\b(?:Gates|Puertas|Fases|Étapes|Hatua)\s+((?:#?\d{1,2}(?:\s*,\s*|\s+(?:and|y|et|na)\s+)?)+)/gi,
     (_, listChunk) => {
       return listChunk.replace(/#?(\d{1,2})/g, (__, nStr) => {
         const n = parseInt(nStr, 10);
-        const name = getGateName(n, lang, siteRecord);
+        const name = getGateName(n, normLang, siteRecord);
         return GATE_CATALOG[n]?.passive ? ('' + (name) + ' (' + (passiveWord) + ')') : name;
       });
     }
   );
 
   out = out.replace(
-    /\b(?:Gate|Puerta|Fase)\s*#?\s*(\d{1,2})\b/gi,
+    /\b(?:Gate|Puerta|Fase|Étape|Etape|Hatua)\s*#?\s*(\d{1,2})\b/gi,
     (_, gNumStr) => {
       const gNum = parseInt(gNumStr, 10);
-      const name = getGateName(gNum, lang, siteRecord);
+      const name = getGateName(gNum, normLang, siteRecord);
       return GATE_CATALOG[gNum]?.passive ? ('' + (name) + ' (' + (passiveWord) + ')') : name;
     }
   );
@@ -564,15 +734,19 @@ function replaceGateNumbersWithNames(text, lang = 'en', siteRecord = null) {
 
 function extractMilestoneTitleFromText(text, siteRecord = null) {
   const s = String(text || '');
-  const gateNumMatch = s.match(/\b(?:Gate|Puerta|Fase)\s*#?\s*(\d{1,2})\b/i);
+  const gateNumMatch = s.match(/\b(?:Gate|Puerta|Fase|Étape|Etape|Hatua)\s*#?\s*(\d{1,2})\b/i);
   if (gateNumMatch) {
     return getGateName(gateNumMatch[1], 'en', siteRecord);
   }
-  if (s.toLowerCase().includes('perimeter led lighting')) {
+  if (s.toLowerCase().includes('perimeter led lighting') || s.toLowerCase().includes('éclairage del périmétrique')) {
     return 'Perimeter LED lighting installed';
   }
   for (const entry of Object.values(GATE_CATALOG)) {
-    if (s.toLowerCase().includes(entry.en.toLowerCase())) {
+    if (
+      s.toLowerCase().includes(entry.en.toLowerCase()) ||
+      (entry.fr && s.toLowerCase().includes(entry.fr.toLowerCase())) ||
+      (entry.es && s.toLowerCase().includes(entry.es.toLowerCase()))
+    ) {
       return entry.en;
     }
   }
@@ -581,6 +755,10 @@ function extractMilestoneTitleFromText(text, siteRecord = null) {
 
 CONFIG.GATE_CATALOG = GATE_CATALOG;
 CONFIG.CANONICAL_LIGHTS_OPTIONS = CANONICAL_LIGHTS_OPTIONS;
+CONFIG.normalizeWorkerLanguageIso = normalizeWorkerLanguageIso;
+CONFIG.detectTypedMessageLanguageIso = detectTypedMessageLanguageIso;
+CONFIG.isQuebecSite = isQuebecSite;
+CONFIG.getClientBroadcastLanguageForSite = getClientBroadcastLanguageForSite;
 CONFIG.normalizeLightsSelectValue = normalizeLightsSelectValue;
 CONFIG.getSiteLightingMode = getSiteLightingMode;
 CONFIG.siteHasLights = siteHasLights;
@@ -590,19 +768,23 @@ CONFIG.computeSiteGateProgress = computeSiteGateProgress;
 CONFIG.sanitizeOutgoingInvoicePayload = sanitizeOutgoingInvoicePayload;
 CONFIG.getNextSequentialQboInvoiceNumber = getNextSequentialQboInvoiceNumber;
 CONFIG.generateValidBouncePadelBannerPngBuffer = generateValidBouncePadelBannerPngBuffer;
-// === END OF CHUNK 1 OF 14 ===
-// === START OF CHUNK 2 OF 14 ===
+// === END OF CHUNK 1 OF 18 ===
+// === START OF CHUNK 2 OF 18 ===
 // ====================================================================
-// 2. STATE MACHINES, DELIVERY RING BUFFER, CIRCUIT BREAKER & AIRTABLE PACER
+// 2. STATE MACHINES, LANGUAGE/MEDIA MEMORY, CRON LOCK, CIRCUIT BREAKER & AIRTABLE PACER
 // ====================================================================
 let oracleFileURIs = [];
+let lastOracleSyncAtMs = 0;
 let schemaDriftEventCount = 0;
 let nextInstallKitSequence = 1;
+let lastWebhookReceivedAtIso = null;
+let lastWebhookSummary = 'None since boot';
+let totalWebhooksSinceBoot = 0;
 
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const ASSIGNMENTS_CACHE_TTL_MS = 3 * 60 * 1000;
 const UNBOUND_MEDIA_TTL_MS = 10 * 60 * 1000;
-const MULTI_COURT_SELECT_TTL_MS = 10 * 60 * 1000;
+const MULTI_COURT_SELECT_TTL_MS = 15 * 60 * 1000;
 const CONTACT_CARD_BUFFER_TTL_MS = 10 * 60 * 1000;
 const RECENT_SUBSCRIBER_MEMORY_TTL_MS = 60 * 60 * 1000;
 const DRAFT_LOCK_TTL_MS = 10 * 60 * 1000;
@@ -613,6 +795,14 @@ const INSTALL_KIT_BATCH_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 const PAYROLL_SUBMISSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const OUTBOUND_WAMID_CACHE_TTL_MS = 30 * 60 * 1000;
 const PRO_CIRCUIT_COOLDOWN_MS = 10 * 60 * 1000;
+const SPOKEN_LANG_MEMORY_TTL_MS = 12 * 60 * 60 * 1000;
+const POST_MEDIA_CONTEXT_TTL_MS = 90 * 1000;
+const PROSPECT_COALESCE_WINDOW_MS = 8 * 1000;
+const PROSPECT_OPEN_LEAD_MERGE_TTL_MS = 10 * 60 * 1000;
+const RECENT_SWEEP_SWITCH_TTL_MS = 2 * 60 * 60 * 1000;
+const STRAY_TICKET_CORRECTION_TTL_MS = 20 * 60 * 1000;
+const RECEIPT_FINGERPRINT_TTL_MS = 24 * 60 * 60 * 1000;
+const DAILY_WEATHER_CHECK_CACHE_TTL_MS = 3 * 60 * 60 * 1000;
 const MAX_DELIVERY_RING_SIZE = 30;
 let serverProCircuitOpenUntil = 0;
 
@@ -635,6 +825,157 @@ const clientReplySessions = new Map();
 const activeAssignmentBroadcasts = new Map();
 const recentMetaDeliveries = [];
 const latestSiteBatchHeroUrls = new Map();
+
+// V6.5.3 Zero-UI Field Ergonomics & Accounting Guard State Maps
+const lastSpokenLanguageByPhone = new Map();        // phoneDigits -> { lang: 'en'|'es'|'fr'|'sw'|'hi', updatedAtMs }
+const lastMediaEventByPhone = new Map();            // phoneDigits -> { kind: 'receipt'|'sweep'|'tool', refId, siteId, siteName, assignmentId, reportId, amount, merchant, updatedAtMs }
+const pendingProspectCoalescer = new Map();         // phoneDigits -> { timer, lines: [], photoUrls: [], firstMsg, allSites, allContacts, allWorkers, dispatchTarget }
+const recentUnclaimedProspectLeads = new Map();     // phoneDigits -> { assignmentId, summaryLines: [], updatedAtMs }
+const recentLoggedSweepsByPhone = new Map();        // sweepKey / phoneDigits -> { sweepKey, reportRecordId, siteId, siteName, workerId, workerName, verifiedGates, englishSummary, signedMediaUrls, heroUrl, updatedAtMs }
+const recentWorkerMaintenanceTickets = new Map();   // phoneDigits -> { assignmentId, siteName, rawText, createdAtMs }
+const recentReceiptFingerprints = new Map();        // fingerprintKey -> { refCode, workerName, merchant, amount, folio, room, sha256, createdAtMs }
+const activeWorkerTravelFloats = new Map();         // workerId / phoneDigits -> { workerId, workerName, phoneDigits, assignmentId, initialCad, remainingCad, updatedAtMs }
+const dailySiteWeatherCheckedCache = new Map();     // siteId -> { checkedAtMs, safe, warnings }
+const localAtomicCronLocks = new Set();             // In-process fallback for Supabase cron deduplication
+
+function recordInboundWebhookFingerprint(callerLabel, roleLabel, msgType, summarySnippet) {
+  totalWebhooksSinceBoot += 1;
+  lastWebhookReceivedAtIso = new Date().toISOString();
+  const cleanSummary = String(summarySnippet || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+  lastWebhookSummary = (callerLabel + ' (' + roleLabel + ') | ' + msgType + (cleanSummary ? (' | ' + cleanSummary) : ''));
+  console.log('[Titan Ingress] ' + lastWebhookSummary);
+}
+
+function getWebhookTelemetrySnapshot() {
+  return {
+    totalWebhooksSinceBoot,
+    lastWebhookReceivedAtIso,
+    lastWebhookSummary
+  };
+}
+
+/**
+ * Records the actual language spoken or typed by a 1:1 field caller.
+ * Always takes precedence over static Airtable `Workers -> Language` so a Spanish
+ * speaker on a shared phone or site never receives a Swahili reply.
+ */
+function recordCallerSpokenLanguage(phone, rawLangIso) {
+  const cleanDigits = String(phone || '').replace(/\D/g, '');
+  if (!cleanDigits || !rawLangIso) return;
+  const norm = CONFIG.normalizeWorkerLanguageIso(rawLangIso, 'en');
+  const entry = { lang: norm, updatedAtMs: Date.now() };
+  lastSpokenLanguageByPhone.set(cleanDigits, entry);
+  if (cleanDigits.length === 10) lastSpokenLanguageByPhone.set('1' + cleanDigits, entry);
+  else if (cleanDigits.length === 11 && cleanDigits.startsWith('1')) lastSpokenLanguageByPhone.set(cleanDigits.slice(1), entry);
+}
+
+/**
+ * Resolves the 1:1 reply language for a worker:
+ * 1. Explicit language detected in the current voice note / video / typed text (highest priority)
+ * 2. Active 12-hour shift spoken-language memory for that phone
+ * 3. Fallback to verified phone owner's `Workers -> Language` (clamped to ['en','es','fr','sw','hi'])
+ */
+function resolveCallerReplyLanguage(phone, workerRecord = null, currentDetectedLang = null) {
+  if (currentDetectedLang) {
+    const normCurrent = CONFIG.normalizeWorkerLanguageIso(currentDetectedLang, 'en');
+    recordCallerSpokenLanguage(phone, normCurrent);
+    return normCurrent;
+  }
+  const cleanDigits = String(phone || '').replace(/\D/g, '');
+  if (cleanDigits) {
+    const mem = lastSpokenLanguageByPhone.get(cleanDigits);
+    if (mem && (Date.now() - mem.updatedAtMs <= SPOKEN_LANG_MEMORY_TTL_MS)) {
+      return mem.lang;
+    }
+  }
+  const profileLang = workerRecord?.fields?.['Language'];
+  return CONFIG.normalizeWorkerLanguageIso(profileLang, 'en');
+}
+
+function rememberRecentMediaContext(phone, contextObj = {}) {
+  const cleanDigits = String(phone || '').replace(/\D/g, '');
+  if (!cleanDigits) return;
+  const payload = { ...contextObj, updatedAtMs: Date.now() };
+  lastMediaEventByPhone.set(cleanDigits, payload);
+  if (cleanDigits.length === 10) lastMediaEventByPhone.set('1' + cleanDigits, payload);
+  else if (cleanDigits.length === 11 && cleanDigits.startsWith('1')) lastMediaEventByPhone.set(cleanDigits.slice(1), payload);
+}
+
+function getFreshMediaContextForPhone(phone, maxAgeMs = POST_MEDIA_CONTEXT_TTL_MS) {
+  const cleanDigits = String(phone || '').replace(/\D/g, '');
+  if (!cleanDigits) return null;
+  const entry = lastMediaEventByPhone.get(cleanDigits);
+  if (!entry) return null;
+  if (Date.now() - (entry.updatedAtMs || 0) > maxAgeMs) {
+    lastMediaEventByPhone.delete(cleanDigits);
+    return null;
+  }
+  return entry;
+}
+
+/**
+ * Acquires a once-and-only-once atomic cron lock across container instances using
+ * Supabase (`dark_matter_vault` marker check + insert) with local RAM guard fallback,
+ * preventing duplicate 8 AM Radar, Friday 4 PM Briefing, and Month-End digests.
+ */
+async function acquireAtomicCronLock(config, lockKey) {
+  const cleanKey = String(lockKey || '').trim();
+  if (!cleanKey) return false;
+  if (localAtomicCronLocks.has(cleanKey)) return false;
+  localAtomicCronLocks.add(cleanKey);
+
+  const cfg = config || CONFIG;
+  if (!cfg?.supabase?.url || !cfg?.supabase?.serviceRoleKey) {
+    return true;
+  }
+
+  try {
+    const marker = '[CRON_LOCK:' + cleanKey + ']';
+    const checkUrl =
+      cfg.supabase.url +
+      '/rest/v1/' +
+      cfg.supabase.tableDarkMatter +
+      '?site_name=eq.__CRON_LOCK__&raw_text=eq.' +
+      encodeURIComponent(marker) +
+      '&select=id&limit=1';
+
+    const checkRes = await fetch(checkUrl, {
+      method: 'GET',
+      headers: {
+        'apikey': cfg.supabase.serviceRoleKey,
+        'Authorization': 'Bearer ' + cfg.supabase.serviceRoleKey
+      }
+    });
+
+    if (checkRes && checkRes.ok) {
+      const rows = await checkRes.json().catch(() => []);
+      if (Array.isArray(rows) && rows.length > 0) {
+        console.log('[Cron Lock] Skipping duplicate execution across container for ' + marker);
+        return false;
+      }
+    }
+
+    await fetch(cfg.supabase.url + '/rest/v1/' + cfg.supabase.tableDarkMatter, {
+      method: 'POST',
+      headers: {
+        'apikey': cfg.supabase.serviceRoleKey,
+        'Authorization': 'Bearer ' + cfg.supabase.serviceRoleKey,
+        'Content-Type': 'application/json',
+        'Prefer': 'return=minimal'
+      },
+      body: JSON.stringify({
+        site_name: '__CRON_LOCK__',
+        raw_text: marker,
+        distilled_context: 'Atomic cron execution lock acquired by ' + (cfg.runtimeHost?.serviceId || 'primary')
+      })
+    }).catch(() => {});
+
+    return true;
+  } catch (err) {
+    console.warn('[Cron Lock Fallback Warning]:', err.message);
+    return true;
+  }
+}
 
 function allocateNextInstallKitCode() {
   const seq = nextInstallKitSequence++;
@@ -791,7 +1132,9 @@ const airtableSchemaCache = {
   assignmentsTable: 'Daily Assignments',
   reportsTable: 'Reports 2',
   reportsFields: [],
-  reportsFieldTypes: {}
+  reportsFieldTypes: {},
+  equipmentTable: 'Equipment',
+  equipmentFields: []
 };
 
 const memoryCache = {
@@ -846,7 +1189,19 @@ function isArchivedOrLostSite(siteRecord) {
   return false;
 }
 
+/**
+ * Returns active Gemini File API blueprint URIs, triggering a background forced re-upload
+ * whenever cached URIs approach 24 hours of age (preventing Google's 48h File API TTL expiry
+ * on containers running 3+ days continuously).
+ */
 function getActiveOracleURIs() {
+  const ttlMs = CONFIG.gemini?.oracleUriRefreshTtlMs || (24 * 60 * 60 * 1000);
+  if (lastOracleSyncAtMs > 0 && (Date.now() - lastOracleSyncAtMs >= ttlMs)) {
+    lastOracleSyncAtMs = Date.now();
+    syncOracleDocs(true).catch(err => {
+      console.warn('[Oracle TTL Auto-Refresh Warning]:', err.message);
+    });
+  }
   if (Array.isArray(oracleFileURIs) && oracleFileURIs.length > 0) {
     return oracleFileURIs;
   }
@@ -854,6 +1209,7 @@ function getActiveOracleURIs() {
     const live = oracle.getOracleFileURIs();
     if (Array.isArray(live) && live.length > 0) {
       oracleFileURIs = live;
+      if (!lastOracleSyncAtMs) lastOracleSyncAtMs = Date.now();
       return live;
     }
   }
@@ -865,14 +1221,22 @@ async function syncOracleDocs(forceRefresh = false) {
     if (!oracle || typeof oracle.syncOracleDocs !== 'function') {
       return oracleFileURIs;
     }
-    const synced = await oracle.syncOracleDocs(CONFIG, forceRefresh);
+    const ttlMs = CONFIG.gemini?.oracleUriRefreshTtlMs || (24 * 60 * 60 * 1000);
+    const isStaleBeyond24h = lastOracleSyncAtMs === 0 || (Date.now() - lastOracleSyncAtMs >= (ttlMs - 60000));
+    const effectiveForce = Boolean(forceRefresh || isStaleBeyond24h);
+
+    const synced = await oracle.syncOracleDocs(CONFIG, effectiveForce);
     if (Array.isArray(synced) && synced.length > 0) {
       oracleFileURIs = synced;
+      lastOracleSyncAtMs = Date.now();
     } else if (typeof oracle.getOracleFileURIs === 'function') {
       const fallbackUris = oracle.getOracleFileURIs();
-      if (Array.isArray(fallbackUris)) oracleFileURIs = fallbackUris;
+      if (Array.isArray(fallbackUris)) {
+        oracleFileURIs = fallbackUris;
+        if (fallbackUris.length > 0) lastOracleSyncAtMs = Date.now();
+      }
     }
-    console.log('[Oracle RAG Engine] Active blueprint URIs synced in Gemini File API: ' + oracleFileURIs.length);
+    console.log('[Oracle RAG Engine] Active blueprint URIs synced in Gemini File API: ' + oracleFileURIs.length + (effectiveForce ? ' (Fresh 24h File API Upload)' : ''));
     return oracleFileURIs;
   } catch (err) {
     console.warn('[Oracle RAG Engine] syncOracleDocs fallback warning:', err.message);
@@ -984,20 +1348,29 @@ function scheduleAirtableRequest(fn) {
 async function airtablePacedFetch(url, options = {}, retries = 3) {
   return scheduleAirtableRequest(async () => {
     for (let attempt = 0; attempt <= retries; attempt++) {
-      const res = await fetch(url, options);
-      if (res.ok) return res;
-      if (res.status === 429 || res.status >= 500) {
-        if (attempt === retries) return res;
-        const retryAfterHeader = Number(res.headers?.get?.('retry-after') || 0);
-        const backoffMs = retryAfterHeader > 0
-          ? retryAfterHeader * 1000
-          : 1500 * Math.pow(2, attempt);
-        console.warn('[Airtable Pacer] HTTP ' + (res.status) + ' received. Backing off ' + (backoffMs) + 'ms (attempt ' + (attempt + 1) + '/' + (retries) + ')...');
-        await new Promise(r => setTimeout(r, backoffMs));
-        lastAirtableRequestTime = Date.now();
-        continue;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 28000);
+      try {
+        const res = await fetch(url, { ...options, signal: controller.signal });
+        clearTimeout(timer);
+        if (res.ok) return res;
+        if (res.status === 429 || res.status >= 500) {
+          if (attempt === retries) return res;
+          const retryAfterHeader = Number(res.headers?.get?.('retry-after') || 0);
+          const backoffMs = retryAfterHeader > 0
+            ? retryAfterHeader * 1000
+            : 1500 * Math.pow(2, attempt);
+          console.warn('[Airtable Pacer] HTTP ' + (res.status) + ' received. Backing off ' + (backoffMs) + 'ms (attempt ' + (attempt + 1) + '/' + (retries) + ')...');
+          await new Promise(r => setTimeout(r, backoffMs));
+          lastAirtableRequestTime = Date.now();
+          continue;
+        }
+        return res;
+      } catch (err) {
+        clearTimeout(timer);
+        if (attempt === retries) throw err;
+        await new Promise(r => setTimeout(r, 1200 * Math.pow(2, attempt)));
       }
-      return res;
     }
   });
 }
@@ -1059,6 +1432,14 @@ async function discoverAirtableBaseSchema(force = false) {
         tables.find(t => t.name.trim().toLowerCase() === 'daily assignments') ||
         tables.find(t => /\bassignment|ticket|work order\b/i.test(t.name));
       if (assignmentsMeta) airtableSchemaCache.assignmentsTable = assignmentsMeta.name;
+
+      const equipmentMeta =
+        tables.find(t => t.name.trim().toLowerCase() === 'equipment') ||
+        tables.find(t => /\bequipment|asset|tool\b/i.test(t.name));
+      if (equipmentMeta) {
+        airtableSchemaCache.equipmentTable = equipmentMeta.name;
+        airtableSchemaCache.equipmentFields = (equipmentMeta.fields || []).map(f => f.name);
+      }
 
       const reportsMeta =
         tables.find(t => t.name.trim().toLowerCase() === 'reports 2') ||
@@ -1328,6 +1709,7 @@ async function airtableWriteWithAutoDrop(tableName, payload, recordId = null, re
   else if (tableName === 'Workers') resolvedTable = airtableSchemaCache.workersTable;
   else if (tableName === 'Reports 2') resolvedTable = airtableSchemaCache.reportsTable;
   else if (tableName === 'Daily Assignments') resolvedTable = airtableSchemaCache.assignmentsTable;
+  else if (tableName === 'Equipment') resolvedTable = airtableSchemaCache.equipmentTable;
 
   const url = recordId
     ? ('' + (CONFIG.airtable.endpoint) + '/' + (CONFIG.airtable.baseId) + '/' + (encodeURIComponent(resolvedTable)) + '/' + (recordId))
@@ -1452,9 +1834,19 @@ CONFIG.rememberOutboundMessageFor131047Replay = rememberOutboundMessageFor131047
 CONFIG.allocateNextInstallKitCode = allocateNextInstallKitCode;
 CONFIG.activeInstallKitBatches = activeInstallKitBatches;
 CONFIG.pendingPayrollSubmissions = pendingPayrollSubmissions;
+CONFIG.recordInboundWebhookFingerprint = recordInboundWebhookFingerprint;
+CONFIG.getWebhookTelemetrySnapshot = getWebhookTelemetrySnapshot;
+CONFIG.recordCallerSpokenLanguage = recordCallerSpokenLanguage;
+CONFIG.resolveCallerReplyLanguage = resolveCallerReplyLanguage;
+CONFIG.rememberRecentMediaContext = rememberRecentMediaContext;
+CONFIG.getFreshMediaContextForPhone = getFreshMediaContextForPhone;
+CONFIG.acquireAtomicCronLock = acquireAtomicCronLock;
+CONFIG.recentLoggedSweepsByPhone = recentLoggedSweepsByPhone;
+CONFIG.recentReceiptFingerprints = recentReceiptFingerprints;
+CONFIG.activeWorkerTravelFloats = activeWorkerTravelFloats;
 CONFIG.sendWhatsAppButtons = (cfg, target, body, btns) => whatsapp.sendWhatsAppButtons(cfg || CONFIG, target, body, btns);
-// === END OF CHUNK 2 OF 14 ===
-// === START OF CHUNK 3 OF 14 ===
+// === END OF CHUNK 2 OF 18 ===
+// === START OF CHUNK 3 OF 18 ===
 // ====================================================================
 // 2B. MULTILINGUAL FORENSIC PAYLOAD BUILDER, FRESH VIDEO FRAME & BOM HOOK
 // ====================================================================
@@ -1553,15 +1945,23 @@ async function uploadMediaBufferToGeminiFileApi(config, buffer, mimeType, displa
     const uploadUrl = startRes.headers.get('x-goog-upload-url');
     if (!uploadUrl) return null;
 
-    const uploadRes = await fetch(uploadUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Length': String(buffer.length),
-        'X-Goog-Upload-Offset': '0',
-        'X-Goog-Upload-Command': 'upload, finalize'
-      },
-      body: buffer
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45000);
+    let uploadRes = null;
+    try {
+      uploadRes = await fetch(uploadUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Length': String(buffer.length),
+          'X-Goog-Upload-Offset': '0',
+          'X-Goog-Upload-Command': 'upload, finalize'
+        },
+        body: buffer,
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timer);
+    }
 
     if (!uploadRes || !uploadRes.ok) {
       console.warn('[Gemini File API] Finalize upload failed: ' + (uploadRes ? uploadRes.status : 'NET'));
@@ -1578,14 +1978,25 @@ async function uploadMediaBufferToGeminiFileApi(config, buffer, mimeType, displa
     if (fileName && fileObj?.state && fileObj.state !== 'ACTIVE') {
       for (let i = 0; i < 15; i++) {
         await new Promise(r => setTimeout(r, 2000));
-        const pollRes = await fetch('https://generativelanguage.googleapis.com/v1beta/' + (fileName) + '?key=' + (config.gemini.apiKey));
-        if (pollRes && pollRes.ok) {
-          const pollData = await pollRes.json();
-          if (pollData.state === 'ACTIVE') return fileUri;
-          if (pollData.state === 'FAILED') {
-            console.warn('[Gemini File API] Video processing failed for ' + (fileName));
-            return null;
+        const pollCtrl = new AbortController();
+        const pollTimer = setTimeout(() => pollCtrl.abort(), 12000);
+        try {
+          const pollRes = await fetch(
+            'https://generativelanguage.googleapis.com/v1beta/' + (fileName) + '?key=' + (config.gemini.apiKey),
+            { signal: pollCtrl.signal }
+          );
+          if (pollRes && pollRes.ok) {
+            const pollData = await pollRes.json();
+            if (pollData.state === 'ACTIVE') return fileUri;
+            if (pollData.state === 'FAILED') {
+              console.warn('[Gemini File API] Video processing failed for ' + (fileName));
+              return null;
+            }
           }
+        } catch (pollErr) {
+          console.warn('[Gemini File API] Poll warning:', pollErr.message);
+        } finally {
+          clearTimeout(pollTimer);
         }
       }
     }
@@ -1762,6 +2173,13 @@ async function prepareFreshBatchHeroFromLatestVideo(config, batchObj) {
   return null;
 }
 
+/**
+ * Inspects a field video for spoken voice instructions, ACTUAL spoken language ISO
+ * (strictly clamped to ['en', 'es', 'fr', 'sw', 'hi'] — never inferred from crew names),
+ * spoken sibling/new court names (for automatic court binding switch), broken-tool flags,
+ * and visual court-framing presence (clamping `is_pure_command_query = false` whenever
+ * physical padel court framing/glass/mesh/turf is visible in the video).
+ */
 async function extractVideoVisualAndSpokenIntent(config, mediaItem, registeredSiteNames = [], boundSite = null) {
   try {
     if (!config?.gemini?.apiKey || !mediaItem) return null;
@@ -1769,19 +2187,32 @@ async function extractVideoVisualAndSpokenIntent(config, mediaItem, registeredSi
     if (!mediaPart) return null;
 
     const boundSiteName = boundSite ? getSiteDisplayName(boundSite) : 'None';
+    const captionHint = String(mediaItem.caption || '').trim();
+
     const prompt =
-      'Inspect this Bounce Padel video for BOTH spoken voice instructions and visual evidence.\n' +
+      'Inspect this Bounce Padel video for BOTH spoken voice audio and visual evidence.\n' +
       'Bound Site: ' + (boundSiteName) + '\n' +
-      'Registered Sites: ' + (JSON.stringify(registeredSiteNames.slice(0, 120))) + '\n' +
+      (captionHint ? ('Attached Caption: "' + captionHint + '"\n') : '') +
+      'Registered Sites: ' + (JSON.stringify(registeredSiteNames.slice(0, 140))) + '\n' +
       'Return STRICTLY JSON:\n' +
       '{\n' +
       '  "has_spoken_voice": false,\n' +
+      '  "detected_language_iso": "en",\n' +
+      '  "spoken_transcript_native": "",\n' +
       '  "spoken_transcript_en": "",\n' +
       '  "referenced_site_name": null,\n' +
+      '  "shows_physical_court_framing": false,\n' +
+      '  "reports_broken_tool_or_equipment": false,\n' +
+      '  "broken_tool_summary": null,\n' +
       '  "is_pure_command_query": false,\n' +
       '  "command_intent": "NONE | NAVIGATION_QUERY | COURT_SPECS_QUERY | LEDGER_QUERY | QBO_ANALYST_QUERY | READINESS_QUERY | INVENTORY_QUERY | EQUIPMENT_QUERY | LOGISTICS_DISPATCH | INSTALL_KIT_SIGNOFF | PAYROLL_SUBMISSION"\n' +
       '}\n' +
-      'Rule: Set is_pure_command_query=true ONLY if the speaker in the video is explicitly executing a command, signing off on an installation hardware kit (INSTALL_KIT_SIGNOFF), submitting weekly hours/court install pay (PAYROLL_SUBMISSION), asking a direct question (directions, specs, readiness, QuickBooks/Airtable numbers), or requesting a logistics dispatch run rather than showing a court build/maintenance progress sweep.';
+      'Rules:\n' +
+      '1. `detected_language_iso` MUST be detected strictly from the actual spoken words in the audio waveform (or caption if silent) and MUST be one of ["en", "es", "fr", "sw", "hi"]. If silent or background noise only, output "en". NEVER guess language from worker or site names.\n' +
+      '2. Set `shows_physical_court_framing = true` if a padel court slab, steel posts/frames, wire mesh panels, glass panels, lights, or turf are visually shown in the video.\n' +
+      '3. If the speaker names a specific court or sibling court (e.g. "Court 2", "Trounce Court 3", "Carpell", "Sherbrooke"), populate `referenced_site_name` (matching Registered Sites if present, or their spoken court name).\n' +
+      '4. Set `reports_broken_tool_or_equipment = true` if the video/caption shows or reports a broken drill, hammer drill, suction cup lifter, grinder, laser, or trailer issue.\n' +
+      '5. Set `is_pure_command_query = true` ONLY if `shows_physical_court_framing` is FALSE AND the speaker is explicitly executing a command, signing off on a hardware kit (INSTALL_KIT_SIGNOFF), submitting hours/pay (PAYROLL_SUBMISSION), asking a direct question, or requesting a logistics run. If physical court build/maintenance progress is visible, `is_pure_command_query` MUST be `false`.';
 
     const res = await callGeminiResilient(config, {
       contents: [{ role: 'user', parts: [{ text: prompt }, mediaPart] }],
@@ -1791,7 +2222,14 @@ async function extractVideoVisualAndSpokenIntent(config, mediaItem, registeredSi
     if (!res || !res.ok) return null;
     const data = await res.json();
     const rawJson = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
-    return JSON.parse(rawJson.replace(/^```json\s*/i, '').replace(new RegExp('```\\s*' + RX_END, 'i'), '').trim());
+    const parsed = JSON.parse(rawJson.replace(/^```json\s*/i, '').replace(new RegExp('```\\s*' + RX_END, 'i'), '').trim());
+
+    parsed.detected_language_iso = CONFIG.normalizeWorkerLanguageIso(parsed.detected_language_iso, 'en');
+    // Hard deterministic clamp: never hijack a physical court progress video into a pure command query
+    if (parsed.shows_physical_court_framing === true && parsed.command_intent !== 'INSTALL_KIT_SIGNOFF') {
+      parsed.is_pure_command_query = false;
+    }
+    return parsed;
   } catch (err) {
     console.warn('[Video Voice+Visual Parity] Fallback:', err.message);
     return null;
@@ -1804,7 +2242,7 @@ function looksNonEnglish(text) {
   const s = String(text || '').trim();
   if (!s) return false;
   if (/[\u0900-\u097F\u0A00-\u0A7F\u0600-\u06FF\u00C0-\u017F]/.test(s)) return true;
-  if (/\b(el|la|los|las|está|están|pista|jaula|vidrio|luces|progreso|trabajo|instalación|completado|pendiente|cancha|malla|césped|habari|sawa|kazi|uwanja|vioo|chuma)\b/i.test(s)) {
+  if (/\b(el|la|los|las|está|están|pista|jaula|vidrio|luces|progreso|trabajo|instalación|completado|pendiente|cancha|malla|césped|habari|sawa|kazi|uwanja|vioo|chuma|asante|tayari|terrain|vitres|lumières|gazon|terminé|installé|kaam|ghante|theek)\b/i.test(s)) {
     return true;
   }
   return false;
@@ -1831,6 +2269,61 @@ async function translateTextToEnglish(text) {
   }
   return raw;
 }
+
+/**
+ * Translates an operational 1:1 worker reply or Quebec (fr-CA) client Joy Cannon narrative
+ * into one of Bounce Padel's 5 supported languages (['en', 'es', 'fr', 'sw', 'hi']).
+ * Preserves URLs, codes (`KIT-01`, `#RKMD`), court names, and numbers verbatim.
+ */
+async function translateTextToTargetLanguage(text, targetLangIso = 'en', dialectHint = '') {
+  const raw = String(text || '').trim();
+  const normLang = CONFIG.normalizeWorkerLanguageIso(targetLangIso, 'en');
+  if (!raw || normLang === 'en' || !CONFIG.gemini.apiKey) return raw;
+
+  const langLabelMap = {
+    es: 'natural Latin American / Spanish construction field Spanish',
+    fr: dialectHint === 'fr-CA'
+      ? 'professional Québécois / Canadian French (fr-CA) for a padel court client in Quebec'
+      : 'natural Canadian French (fr-CA)',
+    sw: 'natural East African Swahili (Kiswahili)',
+    hi: 'natural, clear Hindi'
+  };
+  const targetLabel = langLabelMap[normLang] || 'English';
+
+  try {
+    const prompt =
+      'Translate the following Bounce Padel court operations message into ' + targetLabel + '.\n' +
+      'Rules:\n' +
+      '1. Preserve all WhatsApp *bold* formatting, emojis, URLs, proper court/client names, dollar amounts, and reference codes (like KIT-01 or #RKMD) exactly.\n' +
+      '2. Output ONLY the translated message with zero preamble or quotes:\n\n' +
+      raw;
+
+    const res = await callGeminiResilient(CONFIG, {
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.1, thinkingConfig: { thinkingBudget: 0 } }
+    }, true);
+
+    if (res && res.ok) {
+      const data = await res.json();
+      const out = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+      if (out) return out;
+    }
+  } catch (err) {
+    console.warn('[Target Language Translator] Fallback (' + normLang + '):', err.message);
+  }
+  return raw;
+}
+
+CONFIG.translateTextToEnglish = translateTextToEnglish;
+CONFIG.translateTextToTargetLanguage = translateTextToTargetLanguage;
+
+function detectBrokenToolOrEquipmentSignal(rawText = '') {
+  const s = String(rawText || '').trim();
+  if (!s) return false;
+  return /\b(?:(?:drill|hammer\s*drill|rotary\s*hammer|sds|impact|grinder|angle\s*grinder|saw|laser|level|suction\s*cup|glass\s*lifter|generator|compressor|vacuum|charger|battery|trailer)\s+(?:is\s+|was\s+|just\s+)?(?:broke|broken|dead|died|burned\s+out|burnt\s+out|fried|snapped|stopped\s+working|not\s+working|damaged)|(?:broke|broken|burned\s+out|burnt\s+out|fried)\s+(?:the\s+|our\s+|my\s+|a\s+)?(?:drill|hammer\s*drill|rotary\s*hammer|sds|impact|grinder|saw|laser|suction\s*cup|glass\s*lifter|generator|compressor|vacuum)|buy\s+(?:a\s+)?new\s+(?:drill|hammer\s*drill|grinder|saw|laser|battery))\b/i.test(s);
+}
+
+CONFIG.detectBrokenToolOrEquipmentSignal = detectBrokenToolOrEquipmentSignal;
 
 function formatAirtableMediaValue(rawMedia, fieldType) {
   const urls = Array.isArray(rawMedia)
@@ -1890,12 +2383,13 @@ async function selectClientHeroMedia(config, items = [], signedMediaUrls = []) {
       text:
         'You are the Quality Gate for Bounce Padel client-facing WhatsApp updates.\n' +
         'Inspect the attached construction site photo(s) in order (0-indexed) and pick the single best, freshest client-facing hero shot.\n' +
-        'Reject photos that are heavily motion-blurred, pointed mostly at the ceiling/roof/floor, dark/unreadable, or extreme close-ups of trash/tools.\n' +
+        'Reject photos that are heavily motion-blurred, pointed mostly at the ceiling/roof/floor, dark/unreadable, or extreme close-ups of trash/broken tools.\n' +
         'Return STRICTLY JSON:\n' +
         '{\n' +
         '  "best_index": 0,\n' +
         '  "score": 8,\n' +
         '  "is_client_worthy": true,\n' +
+        '  "is_broken_tool_closeup": false,\n' +
         '  "reason": "short 5-12 word reason"\n' +
         '}\n' +
         'Rule: Set is_client_worthy to true ONLY if score >= 6 (sharp, clear view of the padel court structure, glass, lights, or turf).'
@@ -1930,7 +2424,7 @@ async function selectClientHeroMedia(config, items = [], signedMediaUrls = []) {
       ? parsed.best_index
       : (recentImages.length - 1);
     const score = Number(parsed.score) || 0;
-    const worthy = parsed.is_client_worthy === true && score >= 6;
+    const worthy = parsed.is_client_worthy === true && score >= 6 && parsed.is_broken_tool_closeup !== true;
     const reason = String(parsed.reason || '').trim();
 
     console.log('[Joy Cannon Hero Gate] Best idx=' + idx + ' | Score=' + score + '/10 | ClientWorthy=' + worthy + ' | ' + reason);
@@ -1939,6 +2433,7 @@ async function selectClientHeroMedia(config, items = [], signedMediaUrls = []) {
       heroUrl: worthy ? recentImages[idx].url : newestSignedUrl,
       heroBuffer: recentImages[idx]?.item?.buffer || generateValidBouncePadelBannerPngBuffer(600, 315),
       isClientWorthy: worthy,
+      isBrokenToolCloseup: parsed.is_broken_tool_closeup === true,
       score,
       reason
     };
@@ -1994,6 +2489,7 @@ function buildForensicLedgerPayloads({
   siteRecord,
   workerRecord,
   workerName,
+  workerReplyLang = null,
   verifiedGates,
   workerNativeSummary,
   englishLedgerSummary,
@@ -2003,8 +2499,10 @@ function buildForensicLedgerPayloads({
 }) {
   const isMaintenance = siteRecord?.fields?.['Workflow Mode'] === 'MAINTENANCE';
   const progress = computeSiteGateProgress(siteRecord, verifiedGates);
+  const resolvedWorkerLang = CONFIG.normalizeWorkerLanguageIso(workerReplyLang || 'en', 'en');
+  const clientLang = CONFIG.getClientBroadcastLanguageForSite(siteRecord);
   const namedEnglishSummary = replaceGateNumbersWithNames(englishLedgerSummary, 'en', siteRecord);
-  const namedWorkerSummary = replaceGateNumbersWithNames(workerNativeSummary || englishLedgerSummary, 'es', siteRecord);
+  const namedWorkerSummary = replaceGateNumbersWithNames(workerNativeSummary || englishLedgerSummary, resolvedWorkerLang, siteRecord);
   const latestMediaUrl = Array.isArray(signedMediaUrls) && signedMediaUrls.length > 0
     ? signedMediaUrls[signedMediaUrls.length - 1]
     : '';
@@ -2015,6 +2513,7 @@ function buildForensicLedgerPayloads({
     fireAutonomousGateBomTriggers(siteRecord, progress.latestMilestoneNum);
   }
 
+  // All Airtable `Sites` and `Reports 2` ledger fields stay strictly in English
   const schemaObj = discoveredSchema || airtableSchemaCache;
   const sitesColumns = schemaObj.sitesFields || schemaObj?.Sites?.columns || [];
   const sitesTypes = schemaObj.sitesFieldTypes || schemaObj?.Sites?.columnTypes || {};
@@ -2088,23 +2587,40 @@ function buildForensicLedgerPayloads({
   }
 
   let joyCannonMessage = '';
+  const isQcFrench = clientLang === 'fr';
   if (!isMaintenance) {
     const filledBlocks = Math.round(progress.ratio * 10);
     const progressBar = ('[' + ('█'.repeat(filledBlocks)) + ('░'.repeat(10 - filledBlocks)) + '] ' + (progress.percentInt) + '%');
 
-    joyCannonMessage = [
-      '🎾 *BOUNCE PADEL | BUILD MILESTONE UPDATE*',
-      '━━━━━━━━━━━━━━━━━━━━',
-      ('🏟️ *Project:* ' + (siteRecord ? getSiteDisplayName(siteRecord) : 'Active Site')),
-      ('🏁 *Phase:* ' + (progress.milestoneTitleEn)),
-      ('📊 *Progress:* ' + (progressBar)),
-      '━━━━━━━━━━━━━━━━━━━━',
-      namedEnglishSummary,
-      resolvedHeroCaptureUrl ? ('\n📸 *Latest Site Capture:*\n' + (resolvedHeroCaptureUrl)) : '',
-      '\n_Serve. Love. — Bounce Padel_'
-    ]
-      .filter(Boolean)
-      .join('\n');
+    if (isQcFrench) {
+      joyCannonMessage = [
+        '🎾 *BOUNCE PADEL | MISE À JOUR DU CHANTIER*',
+        '━━━━━━━━━━━━━━━━━━━━',
+        ('🏟️ *Projet :* ' + (siteRecord ? getSiteDisplayName(siteRecord) : 'Terrain actif')),
+        ('🏁 *Étape :* ' + (progress.milestoneTitleFr || progress.milestoneTitleEn)),
+        ('📊 *Progression :* ' + (progressBar)),
+        '━━━━━━━━━━━━━━━━━━━━',
+        namedEnglishSummary,
+        resolvedHeroCaptureUrl ? ('\n📸 *Dernière photo du chantier :*\n' + (resolvedHeroCaptureUrl)) : '',
+        '\n_Serve. Love. — Bounce Padel_'
+      ]
+        .filter(Boolean)
+        .join('\n');
+    } else {
+      joyCannonMessage = [
+        '🎾 *BOUNCE PADEL | BUILD MILESTONE UPDATE*',
+        '━━━━━━━━━━━━━━━━━━━━',
+        ('🏟️ *Project:* ' + (siteRecord ? getSiteDisplayName(siteRecord) : 'Active Site')),
+        ('🏁 *Phase:* ' + (progress.milestoneTitleEn)),
+        ('📊 *Progress:* ' + (progressBar)),
+        '━━━━━━━━━━━━━━━━━━━━',
+        namedEnglishSummary,
+        resolvedHeroCaptureUrl ? ('\n📸 *Latest Site Capture:*\n' + (resolvedHeroCaptureUrl)) : '',
+        '\n_Serve. Love. — Bounce Padel_'
+      ]
+        .filter(Boolean)
+        .join('\n');
+    }
   }
 
   return {
@@ -2113,10 +2629,18 @@ function buildForensicLedgerPayloads({
     joyCannonMessage,
     workerPunchCardSummary: namedWorkerSummary,
     heroImageUrl: resolvedHeroCaptureUrl,
+    clientLanguage: clientLang,
     templateParams: {
+      locale: isQcFrench ? 'fr' : 'en',
       courtName: siteRecord ? getSiteDisplayName(siteRecord) : 'Bounce Padel Court',
-      phaseLabel: isMaintenance ? 'Maintenance Complete' : progress.milestoneTitleEn,
-      progressLabel: isMaintenance ? '100% — Ready for Play' : (progress.percentInt + '% (' + progress.verifiedActiveCount + '/' + progress.totalActiveGates + ') — On Track'),
+      phaseLabel: isMaintenance
+        ? (isQcFrench ? 'Entretien terminé' : 'Maintenance Complete')
+        : (isQcFrench ? (progress.milestoneTitleFr || progress.milestoneTitleEn) : progress.milestoneTitleEn),
+      progressLabel: isMaintenance
+        ? (isQcFrench ? '100 % — Prêt à jouer' : '100% — Ready for Play')
+        : (isQcFrench
+            ? (progress.percentInt + ' % (' + progress.verifiedActiveCount + '/' + progress.totalActiveGates + ') — En bonne voie')
+            : (progress.percentInt + '% (' + progress.verifiedActiveCount + '/' + progress.totalActiveGates + ') — On Track')),
       latestUpdate: namedEnglishSummary
     }
   };
@@ -2316,7 +2840,53 @@ function createForensicAirtableWriter(baseWriteFn, batchContext) {
       }
     }
 
-    return await baseWriteFn(tableName, enrichedPayload, recordId, retries);
+    const writeResult = await baseWriteFn(tableName, enrichedPayload, recordId, retries);
+
+    // Track logged field sweeps on `Reports 2` & `Sites` so the worker can tap `🔄 Wrong Court? Switch`
+    // and atomically move the sweep + trigger Executive Joy-Cannon preview on unsubscribed new installs.
+    try {
+      if (writeResult?.success && batchContext) {
+        const cleanSpeaker = String(batchContext.speakerPhone || batchContext.dispatchTarget || '').replace(/\D/g, '');
+        if ((tableName === 'Reports 2' || tableName === airtableSchemaCache.reportsTable) && writeResult.record?.id) {
+          batchContext.lastCreatedReportId = writeResult.record.id;
+          batchContext.lastReportPayload = { ...enrichedPayload };
+        }
+        if ((tableName === 'Sites' || tableName === airtableSchemaCache.sitesTable) && targetSite?.id) {
+          batchContext.lastPatchedSiteId = targetSite.id;
+          batchContext.lastPatchedSiteFields = { ...enrichedPayload };
+        }
+        if (cleanSpeaker && (batchContext.lastCreatedReportId || batchContext.lastPatchedSiteId) && targetSite?.id) {
+          const sweepKey = (batchContext.lastCreatedReportId || ('swp_' + Date.now()));
+          const sweepSnapshot = {
+            sweepKey,
+            reportRecordId: batchContext.lastCreatedReportId || null,
+            reportPayload: batchContext.lastReportPayload || null,
+            siteId: targetSite.id,
+            siteName: getSiteDisplayName(targetSite),
+            priorSiteGate: targetSite.fields?.['Current Gate'] || null,
+            priorSiteNote: targetSite.fields?.['Last Note'] || '',
+            patchedSiteFields: batchContext.lastPatchedSiteFields || null,
+            workerId: batchContext.worker?.id || null,
+            workerName: batchContext.callerIdentity?.name || 'Field Installer',
+            heroUrl: batchContext.freshHeroImageUrl || null,
+            updatedAtMs: Date.now()
+          };
+          recentLoggedSweepsByPhone.set(cleanSpeaker, sweepSnapshot);
+          recentLoggedSweepsByPhone.set(sweepKey, sweepSnapshot);
+          rememberRecentMediaContext(cleanSpeaker, {
+            kind: 'sweep',
+            sweepKey,
+            reportId: sweepSnapshot.reportRecordId,
+            siteId: targetSite.id,
+            siteName: sweepSnapshot.siteName
+          });
+        }
+      }
+    } catch (trackErr) {
+      console.warn('[Sweep Mover Tracker Warning]:', trackErr.message);
+    }
+
+    return writeResult;
   };
 }
 
@@ -2332,56 +2902,80 @@ if (whatsapp && typeof whatsapp.sendWhatsAppMessage === 'function' && !whatsapp.
               return rawNum && (rawNum === cleanTarget || cleanTarget.endsWith(rawNum) || rawNum.endsWith(cleanTarget));
             })
           : null;
-        const recipientLang = String(recipientWorker?.fields?.['Language'] || 'English').toLowerCase().startsWith('span') ? 'es' : 'en';
 
-        if (messageText.includes('BUILD MILESTONE UPDATE') || messageText.includes('COURT STATUS UPDATE')) {
-          const projectMatch = messageText.match(/Project:\*?\s*([^\n]+)/i);
+        // Audio/message-first 5-language resolution (never blind static profile override)
+        const recipientLang = resolveCallerReplyLanguage(cleanTarget, recipientWorker, null);
+
+        if (
+          messageText.includes('BUILD MILESTONE UPDATE') ||
+          messageText.includes('COURT STATUS UPDATE') ||
+          messageText.includes('MISE À JOUR DU CHANTIER')
+        ) {
+          const projectMatch = messageText.match(/(?:Project|Projet)\s*:\*?\s*([^\n]+)/i);
           const projectName = projectMatch ? projectMatch[1].trim() : '';
           const matchedSite = (projectName && Array.isArray(memoryCache.sites))
             ? memoryCache.sites.find(s => getSiteDisplayName(s).toLowerCase() === projectName.toLowerCase())
             : null;
 
-          const gateMatch = messageText.match(/\b(?:Gate|Puerta|Fase)\s*#?\s*(\d{1,2})\b/i);
+          const isQcSite = matchedSite ? CONFIG.isQuebecSite(matchedSite) : messageText.includes('MISE À JOUR DU CHANTIER');
+          const clientLang = isQcSite ? 'fr' : 'en';
+
+          const gateMatch = messageText.match(/\b(?:Gate|Puerta|Fase|Étape|Etape|Hatua)\s*#?\s*(\d{1,2})\b/i);
           const milestoneTitle = gateMatch
-            ? getGateName(parseInt(gateMatch[1], 10), 'en', matchedSite)
+            ? getGateName(parseInt(gateMatch[1], 10), clientLang, matchedSite)
             : extractMilestoneTitleFromText(messageText, matchedSite);
 
           const lines = messageText.split('\n');
-          const captureIdx = lines.findIndex(l => l.includes('Latest Site Capture'));
+          const captureIdx = lines.findIndex(l => l.includes('Latest Site Capture') || l.includes('Dernière photo du chantier'));
           const dividerIndices = lines.reduce((acc, l, idx) => (l.startsWith('━━') || l.startsWith('──') ? [...acc, idx] : acc), []);
           const bodyStart = dividerIndices.length >= 2 ? dividerIndices[1] + 1 : 4;
           const bodyEnd = captureIdx > bodyStart ? captureIdx : lines.length;
 
           const headerLines = lines.slice(0, bodyStart).map(line => {
-            if (gateMatch && matchedSite && line.includes('Progress:')) {
+            if (isQcSite) {
+              if (line.includes('BUILD MILESTONE UPDATE') || line.includes('COURT STATUS UPDATE')) {
+                return '🎾 *BOUNCE PADEL | MISE À JOUR DU CHANTIER*';
+              }
+              if (/Project:\*?/i.test(line) && projectName) {
+                return ('🏟️ *Projet :* ' + projectName);
+              }
+            }
+            if (gateMatch && matchedSite && (line.includes('Progress:') || line.includes('Progression :'))) {
               const prog = computeSiteGateProgress(matchedSite, parseInt(gateMatch[1], 10));
               const filled = Math.round(prog.ratio * 10);
               const bar = ('[' + ('█'.repeat(filled)) + ('░'.repeat(10 - filled)) + '] ' + (prog.percentInt) + '%');
-              return ('📊 *Progress:* ' + (bar));
+              return isQcSite ? ('📊 *Progression :* ' + bar) : ('📊 *Progress:* ' + bar);
             }
-            return replaceGateNumbersWithNames(line, 'en', matchedSite);
+            return replaceGateNumbersWithNames(line, clientLang, matchedSite);
           });
 
-          if (milestoneTitle && !headerLines.some(l => l.includes('Milestone:') || l.includes('Phase:'))) {
-            const projIdx = headerLines.findIndex(l => l.includes('Project:'));
+          if (milestoneTitle && !headerLines.some(l => l.includes('Milestone:') || l.includes('Phase:') || l.includes('Étape :'))) {
+            const projIdx = headerLines.findIndex(l => l.includes('Project:') || l.includes('Projet :'));
             const insertAt = projIdx >= 0 ? projIdx + 1 : 2;
-            headerLines.splice(insertAt, 0, ('🏁 *Phase:* ' + (milestoneTitle)));
+            const displayPhase = isQcSite && gateMatch
+              ? getGateName(parseInt(gateMatch[1], 10), 'fr', matchedSite)
+              : milestoneTitle;
+            headerLines.splice(insertAt, 0, isQcSite ? ('🏁 *Étape :* ' + displayPhase) : ('🏁 *Phase:* ' + displayPhase));
           }
 
           const narrativeLines = lines.slice(bodyStart, bodyEnd).filter(l => l.trim().length > 0);
           let processedNarrative = '';
           if (narrativeLines.length > 0) {
             const englishNarrative = await translateTextToEnglish(narrativeLines.join('\n'));
-            processedNarrative = replaceGateNumbersWithNames(englishNarrative, 'en', matchedSite);
+            const namedEnglish = replaceGateNumbersWithNames(englishNarrative, 'en', matchedSite);
+            processedNarrative = isQcSite
+              ? await translateTextToTargetLanguage(namedEnglish, 'fr', 'fr-CA')
+              : namedEnglish;
           }
 
           let captureTail = captureIdx >= 0 ? ['', ...lines.slice(captureIdx)] : [];
           const freshSiteHeroUrl = matchedSite?.id ? latestSiteBatchHeroUrls.get(matchedSite.id)?.imageUrl : null;
-          if (freshSiteHeroUrl && captureIdx >= 0) {
+          const heroOut = freshSiteHeroUrl || (captureIdx >= 0 ? (lines[captureIdx + 1] || '') : '');
+          if (heroOut && heroOut.startsWith('http')) {
             captureTail = [
               '',
-              '📸 *Latest Site Capture:*',
-              freshSiteHeroUrl,
+              isQcSite ? '📸 *Dernière photo du chantier :*' : '📸 *Latest Site Capture:*',
+              heroOut,
               '\n_Serve. Love. — Bounce Padel_'
             ];
           }
@@ -2392,12 +2986,14 @@ if (whatsapp && typeof whatsapp.sendWhatsAppMessage === 'function' && !whatsapp.
             ...captureTail
           ];
           messageText = rebuiltLines.join('\n');
-        } else if (/\b(?:Gate|Puerta|Fase)\s*#?\s*\d{1,2}\b/i.test(messageText)) {
+        } else if (/\b(?:Gate|Puerta|Fase|Étape|Etape|Hatua)\s*#?\s*\d{1,2}\b/i.test(messageText)) {
+          // Only localize 1:1 worker punch cards; back-office/iNOC/ledger cards (`TITAN OS |`) stay strictly English
+          const isBackOfficeCard = /TITAN OS\s*\||WEEKLY EXECUTIVE|FIELD OPERATIONS REPORT|iNOC CENTRAL|PAYROLL PILL|SUPPLIER BILLS|MAINTENANCE RADAR|SALES LEAD|SUPERVISOR TICKET|FIELD & SHOP DISPATCH/i.test(messageText);
           const boundId = whatsapp.getUserBoundSiteId ? whatsapp.getUserBoundSiteId(cleanTarget) : null;
           const boundSite = (boundId && Array.isArray(memoryCache.sites))
             ? memoryCache.sites.find(s => s.id === boundId)
             : null;
-          messageText = replaceGateNumbersWithNames(messageText, recipientLang, boundSite);
+          messageText = replaceGateNumbersWithNames(messageText, isBackOfficeCard ? 'en' : recipientLang, boundSite);
         }
       }
     } catch (e) {
@@ -2432,8 +3028,45 @@ if (whatsapp && typeof whatsapp.sendWhatsAppButtons === 'function' && !whatsapp.
   };
   whatsapp.__buttons131047Wrapped = true;
 }
-// === END OF CHUNK 3 OF 14 ===
-// === START OF CHUNK 4 OF 14 ===
+// === END OF CHUNK 3 OF 18 ===
+// === START OF CHUNK 4 OF 18 ===
+// ====================================================================
+// 2B-LIST & 2C. INTERACTIVE LIST DRAWER, CROSS-CITY PIN DRIFT, 1-TAP COURT MOVER & SUBSCRIBER ENGINE
+// ====================================================================
+
+/**
+ * Tail-preserving 20-character button title formatter so sibling courts with long
+ * shared venue prefixes (e.g. "North Padel Club Court 1/2/3" or "Fairgrounds Leaside Court 4")
+ * preserve their distinguishing trailing court number ("North Padel…Ct 1") instead of
+ * colliding into three identical "North Padel Club Co…" buttons.
+ */
+function formatTailPreservingCourtButtonLabel(rawCourtName, maxLen = 20) {
+  const clean = String(rawCourtName || 'Select Court').replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+
+  const courtTailMatch = clean.match(/^(.*?)\s*(?:[-–—]\s*)?\b(?:court|ct\.?|pista|cancha|terrain)\s*#?\s*(\d{1,2}|[A-Z])\b$/i);
+  if (courtTailMatch && courtTailMatch[1] && courtTailMatch[2]) {
+    const tail = (' Ct ' + courtTailMatch[2]);
+    const headBudget = maxLen - tail.length - 1; // 1 char for '…'
+    if (headBudget >= 4) {
+      return (courtTailMatch[1].trim().slice(0, headBudget).trim() + '…' + tail).slice(0, maxLen);
+    }
+  }
+
+  const trailingNumMatch = clean.match(/^(.*?)\s+(#?\d{1,2}|[A-Z])$/);
+  if (trailingNumMatch && trailingNumMatch[1] && trailingNumMatch[2]) {
+    const tail = (' ' + trailingNumMatch[2]);
+    const headBudget = maxLen - tail.length - 1;
+    if (headBudget >= 4) {
+      return (trailingNumMatch[1].trim().slice(0, headBudget).trim() + '…' + tail).slice(0, maxLen);
+    }
+  }
+
+  return (clean.slice(0, maxLen - 1).trim() + '…').slice(0, maxLen);
+}
+
+CONFIG.formatTailPreservingCourtButtonLabel = formatTailPreservingCourtButtonLabel;
+
 /**
  * Native Meta WhatsApp Interactive List Drawer (4–10 nearby courts within 800m).
  * Keeps multi-court venues (Fairgrounds 6 courts, Court X 10 courts) 100% tappable
@@ -2446,7 +3079,7 @@ async function sendWhatsAppInteractiveList(config, targetPhone, bodyText, button
 
   const safeRows = rows.slice(0, 10).map((r, idx) => {
     const rawTitle = String(r.title || ('Court ' + (idx + 1))).trim();
-    const safeTitle = rawTitle.length > 24 ? (rawTitle.slice(0, 23).trim() + '…') : rawTitle;
+    const safeTitle = formatTailPreservingCourtButtonLabel(rawTitle, 24);
     const rawDesc = String(r.description || '').trim();
     const safeDesc = rawDesc.length > 72 ? (rawDesc.slice(0, 71).trim() + '…') : rawDesc;
     const rowObj = {
@@ -2526,6 +3159,295 @@ async function sendWhatsAppInteractiveList(config, targetPhone, bodyText, button
 
 CONFIG.sendWhatsAppInteractiveList = sendWhatsAppInteractiveList;
 
+/**
+ * Evaluates hyperlocal Open-Meteo wind, rain, temperature, and dew-point tripwires on the
+ * FIRST daily field interaction with any outdoor court (even when the crew checks in via
+ * spoken court name or morning video sweep without dropping a GPS pin). Cached 3h per court.
+ */
+async function ensureFirstTouchDailyWeatherTripwire(siteRecord, callerName = 'Field Crew', dispatchTarget = null, speakerPhone = '') {
+  try {
+    if (!siteRecord?.id || isExecutiveOrOperationalSite(siteRecord)) return null;
+    if (whatsapp && typeof whatsapp.isIndoorSite === 'function' && whatsapp.isIndoorSite(siteRecord)) {
+      return { safe: true, indoorBypass: true };
+    }
+
+    const cached = dailySiteWeatherCheckedCache.get(siteRecord.id);
+    if (cached && (Date.now() - cached.checkedAtMs <= DAILY_WEATHER_CHECK_CACHE_TTL_MS)) {
+      return cached;
+    }
+
+    let lat = null;
+    let lon = null;
+    const pin = speakerPhone ? whatsapp.lastDroppedCoordinates?.get(String(speakerPhone).replace(/\D/g, '')) : null;
+    if (pin && Number.isFinite(pin.lat) && Number.isFinite(pin.lon)) {
+      lat = pin.lat;
+      lon = pin.lon;
+    } else {
+      const coords = await whatsapp.resolveCoordinates(CONFIG, memoryCache, siteRecord, airtableWriteWithAutoDrop).catch(() => null);
+      if (coords && Number.isFinite(coords.lat) && Number.isFinite(coords.lon)) {
+        lat = coords.lat;
+        lon = coords.lon;
+      }
+    }
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || typeof evaluateWeatherTripwires !== 'function') {
+      return null;
+    }
+
+    const weatherCheck = await evaluateWeatherTripwires(lat, lon, siteRecord);
+    dailySiteWeatherCheckedCache.set(siteRecord.id, {
+      checkedAtMs: Date.now(),
+      safe: weatherCheck.safe,
+      warnings: weatherCheck.warnings || []
+    });
+
+    await syncAutonomousWeatherHoldToSite(siteRecord, weatherCheck, callerName);
+
+    if (!weatherCheck.safe && !weatherCheck.indoorBypass && dispatchTarget && Array.isArray(weatherCheck.warnings) && weatherCheck.warnings.length > 0) {
+      const siteName = getSiteDisplayName(siteRecord);
+      const workerLang = resolveCallerReplyLanguage(speakerPhone || dispatchTarget, null, null);
+      let holdAlert =
+        '⚠️ *WEATHER & ADHESIVE SAFETY HOLD — ' + siteName + '*\n' +
+        weatherCheck.warnings.join('\n');
+      if (workerLang !== 'en') {
+        holdAlert = await translateTextToTargetLanguage(holdAlert, workerLang);
+      }
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, holdAlert).catch(() => {});
+    }
+
+    return weatherCheck;
+  } catch (err) {
+    console.warn('[First-Touch Weather Tripwire Warning]:', err.message);
+    return null;
+  }
+}
+
+CONFIG.ensureFirstTouchDailyWeatherTripwire = ensureFirstTouchDailyWeatherTripwire;
+
+/**
+ * Dispatches an Executive / iNOC Joy-Cannon Preview whenever a net-new structural
+ * milestone clears on an active installation whose `Subscribed Phones` column is still
+ * blank (typical on Day-1 / Week-1 new installs before client vCards are dropped),
+ * ensuring Executive HQ never misses a new build going up.
+ */
+async function maybeSendUnsubscribedInstallJoyPreview(siteRecord, preSweepGateStr, updatedSiteRecord, workerName = 'Field Crew', heroUrl = null) {
+  try {
+    if (!siteRecord?.id || !updatedSiteRecord?.fields || !CONFIG.meta?.targetVerifiedPhone) return;
+    if (isExecutiveOrOperationalSite(updatedSiteRecord) || isArchivedOrLostSite(updatedSiteRecord)) return;
+    const f = updatedSiteRecord.fields;
+    if (String(f['Workflow Mode'] || '').toUpperCase() === 'MAINTENANCE') return;
+
+    const rawSubs = [
+      f['Subscribed Phones'],
+      f['Subscriber Phones'],
+      f['Client Phone']
+    ].filter(Boolean).join(',').replace(/\D/g, '');
+
+    if (rawSubs.length >= 10) {
+      return; // Site already has external client subscribers receiving normal Joy Cannon fan-out
+    }
+
+    const newGateStr = String(f['Current Gate'] || '').trim();
+    if (!newGateStr || newGateStr === String(preSweepGateStr || '').trim()) {
+      return; // No net-new milestone progression on this sweep
+    }
+
+    const siteName = getSiteDisplayName(updatedSiteRecord);
+    const compRaw = f['Completion %'];
+    const compPct = typeof compRaw === 'number'
+      ? (compRaw <= 1 && compRaw > 0 ? Math.round(compRaw * 100) : Math.round(compRaw))
+      : (parseInt(String(compRaw || '0').replace('%', ''), 10) || 0);
+    const filled = Math.max(0, Math.min(10, Math.round(compPct / 10)));
+    const bar = ('[' + ('█'.repeat(filled)) + ('░'.repeat(10 - filled)) + '] ' + compPct + '%');
+    const latestNoteLine = String(f['Last Note'] || '')
+      .split('\n')[0]
+      .replace(/^\[FORENSIC SWEEP\]\s*[^:]+:\s*/i, '')
+      .trim()
+      .slice(0, 340);
+
+    const resolvedHero = heroUrl || latestSiteBatchHeroUrls.get(updatedSiteRecord.id)?.imageUrl || '';
+    const qcTag = CONFIG.isQuebecSite(updatedSiteRecord) ? ' _(QC `fr-CA` Ready)_' : '';
+
+    const previewCard = [
+      '🎾 *TITAN OS | INTERNAL JOY CANNON PREVIEW*' + qcTag,
+      '━━━━━━━━━━━━━━━━━━━━',
+      ('🏟️ *New Install:* *' + siteName + '*'),
+      ('👷 *Crew Lead:* ' + workerName),
+      ('🏁 *Milestone Cleared:* ' + replaceGateNumbersWithNames(newGateStr, 'en', updatedSiteRecord)),
+      ('📊 *Progress:* ' + bar),
+      '━━━━━━━━━━━━━━━━━━━━',
+      (latestNoteLine || 'Milestone verified via field media sweep.'),
+      (resolvedHero ? ('\n📸 *Latest Site Capture:*\n' + resolvedHero) : ''),
+      '\nℹ️ _No client `Subscribed Phones` linked to *' + siteName + '* yet — drop a client Contact Card anytime to enable external Joy Cannon broadcasts._'
+    ].filter(Boolean).join('\n');
+
+    if (typeof sendInternalOpsMessageWindowAware === 'function') {
+      await sendInternalOpsMessageWindowAware(CONFIG, CONFIG.meta.targetVerifiedPhone, {
+        text: previewCard,
+        alertTitle: ('New Install Milestone — ' + siteName),
+        alertDetails: (newGateStr + ' by ' + workerName),
+        requestedBy: workerName
+      });
+    } else {
+      await whatsapp.sendWhatsAppMessage(CONFIG, CONFIG.meta.targetVerifiedPhone, previewCard);
+    }
+  } catch (err) {
+    console.warn('[Unsubscribed Joy Preview Warning]:', err.message);
+  }
+}
+
+/**
+ * Appends a Zero-UI 1-tap `🔄 Wrong Court? Switch` quick-reply rescue card after a field
+ * sweep logs to a bound court so if an installer was still bound to last week's court
+ * (e.g. Mary's Padel Court instead of Sherbrooke), 1 tap moves the report & milestone cleanly.
+ */
+async function dispatchPostSweepCourtVerifyPrompt(speakerPhone, dispatchTarget, siteRecord, sweepSnapshot, workerRecord = null) {
+  try {
+    if (!dispatchTarget || !siteRecord?.id || !sweepSnapshot?.sweepKey) return;
+    const siteName = getSiteDisplayName(siteRecord);
+    const workerLang = resolveCallerReplyLanguage(speakerPhone || dispatchTarget, workerRecord, null);
+
+    let promptBody = ('📍 Logged to *' + siteName + '*. Working on a different court? Tap below (or reply *"Switch to [Court Name]"*) to move this update:');
+    let btnTitle = 'Wrong Court? Switch';
+
+    if (workerLang === 'es') {
+      promptBody = ('📍 Registrado en *' + siteName + '*. ¿Estás en otra cancha? Toca abajo (o responde *"Cambiar a [Cancha]"*) para mover este reporte:');
+      btnTitle = '¿Otra cancha?';
+    } else if (workerLang === 'fr') {
+      promptBody = ('📍 Enregistré sur *' + siteName + '*. Vous êtes sur un autre terrain ? Appuyez ci-dessous pour déplacer cette mise à jour :');
+      btnTitle = 'Changer terrain';
+    } else if (workerLang === 'sw') {
+      promptBody = ('📍 Imehifadhiwa kwenye *' + siteName + '*. Uko uwanja mwingine? Gusa hapa chini kuhamisha ripoti hii:');
+      btnTitle = 'Badili Uwanja';
+    } else if (workerLang === 'hi') {
+      promptBody = ('📍 *' + siteName + '* पर लॉग किया गया। किसी दूसरे कोर्ट पर हैं? इस अपडेट को शिफ्ट करने के लिए नीचे टैप करें:');
+      btnTitle = 'कोर्ट बदलें';
+    }
+
+    await whatsapp.sendWhatsAppButtons(
+      CONFIG,
+      dispatchTarget,
+      promptBody,
+      [{ id: ('SWITCH_SWEEP_' + sweepSnapshot.sweepKey), title: btnTitle.slice(0, 20) }]
+    ).catch(() => {});
+  } catch (err) {
+    console.warn('[Post-Sweep Switch Prompt Warning]:', err.message);
+  }
+}
+
+/**
+ * Atomically relocates a mis-bound field media sweep (`Reports 2` record + `Sites` milestone
+ * & `Last Note` + worker durable binding) from `oldSite` to `newSite`, and fires the
+ * Joy Cannon / Executive Preview on `newSite` if a milestone cleared.
+ */
+async function relocateRecentFieldSweepToCourt({
+  config,
+  speakerPhone,
+  dispatchTarget,
+  targetSite,
+  sweepKey = null,
+  worker = null,
+  callerIdentity = null
+}) {
+  const cfg = config || CONFIG;
+  try {
+    const cleanPhone = String(speakerPhone || dispatchTarget || '').replace(/\D/g, '');
+    const snapshot = (sweepKey && recentLoggedSweepsByPhone.get(sweepKey)) || recentLoggedSweepsByPhone.get(cleanPhone) || null;
+    if (!targetSite?.id) return { moved: false, reason: 'missing_target_site' };
+
+    const newSiteName = getSiteDisplayName(targetSite);
+    hydrateUserSiteMap(cleanPhone, targetSite.id);
+    if (whatsapp && typeof whatsapp.persistDurableWorkerBinding === 'function') {
+      whatsapp.persistDurableWorkerBinding(cfg, cleanPhone, targetSite.id, newSiteName).catch(() => {});
+    }
+
+    if (!snapshot || (Date.now() - (snapshot.updatedAtMs || 0) > RECENT_SWEEP_SWITCH_TTL_MS)) {
+      await completeSiteBindingFlow(targetSite, worker, callerIdentity || { name: 'Field Crew' }, dispatchTarget, cleanPhone);
+      return { moved: true, reboundOnly: true, toSiteName: newSiteName };
+    }
+
+    if (snapshot.siteId === targetSite.id) {
+      await whatsapp.sendWhatsAppMessage(cfg, dispatchTarget, ('✅ This update is already logged under *' + newSiteName + '*.'));
+      return { moved: true, alreadyOnTarget: true, toSiteName: newSiteName };
+    }
+
+    const oldSiteName = snapshot.siteName || 'Previous Court';
+    const preTargetGate = targetSite.fields?.['Current Gate'] || '';
+
+    // 1. Re-link `Reports 2` row to the corrected court
+    if (snapshot.reportRecordId) {
+      const rCols = airtableSchemaCache.reportsFields || [];
+      const rTypes = airtableSchemaCache.reportsFieldTypes || {};
+      const reportPatch = {};
+      if (rCols.includes('Sites') && rTypes['Sites'] === 'multipleRecordLinks') {
+        reportPatch['Sites'] = [targetSite.id];
+      }
+      if (Object.keys(reportPatch).length > 0) {
+        await airtableWriteWithAutoDrop('Reports 2', reportPatch, snapshot.reportRecordId).catch(() => {});
+      }
+    }
+
+    // 2. Restore old court's `Current Gate` / `Last Note` so last week's court isn't polluted
+    if (snapshot.siteId) {
+      const revertPayload = {};
+      if (snapshot.priorSiteGate) revertPayload['Current Gate'] = snapshot.priorSiteGate;
+      const cleanOldNote = String(snapshot.priorSiteNote || '').trim();
+      revertPayload['Last Note'] = cleanOldNote || ('[SWEEP MOVED] Relocated mistaken upload to ' + newSiteName + '.');
+      await airtableWriteWithAutoDrop('Sites', revertPayload, snapshot.siteId).catch(() => {});
+    }
+
+    // 3. Apply the sweep fields & milestone onto the true target court
+    const movedFields = { ...(snapshot.patchedSiteFields || {}) };
+    const existingNewNote = String(targetSite.fields?.['Last Note'] || '');
+    const movedNoteHeader = String(movedFields['Last Note'] || ('[FORENSIC SWEEP MOVED -> ' + newSiteName + '] ' + (snapshot.workerName || 'Field Crew')));
+    movedFields['Last Note'] = existingNewNote ? (movedNoteHeader + '\n' + existingNewNote.slice(0, 650)) : movedNoteHeader;
+    movedFields['Last Report Time'] = new Date().toISOString();
+
+    await airtableWriteWithAutoDrop('Sites', movedFields, targetSite.id);
+    const refreshedSites = await getCachedSites(true);
+    const updatedTarget = refreshedSites.find(s => s.id === targetSite.id) || targetSite;
+
+    if (snapshot.heroUrl) {
+      latestSiteBatchHeroUrls.set(targetSite.id, {
+        jpegBuffer: null,
+        imageUrl: snapshot.heroUrl,
+        updatedAtMs: Date.now()
+      });
+    }
+
+    // Update snapshot in RAM in case worker switches again
+    snapshot.siteId = targetSite.id;
+    snapshot.siteName = newSiteName;
+    snapshot.updatedAtMs = Date.now();
+    recentLoggedSweepsByPhone.set(cleanPhone, snapshot);
+
+    // Fire Executive Joy-Cannon Preview (or client Joy Cannon if subscribers exist)
+    await maybeSendUnsubscribedInstallJoyPreview(
+      targetSite,
+      preTargetGate,
+      updatedTarget,
+      snapshot.workerName || callerIdentity?.name || 'Field Crew',
+      snapshot.heroUrl
+    );
+
+    const workerLang = resolveCallerReplyLanguage(cleanPhone, worker, null);
+    let confirmMsg =
+      '🔄 *Court Updated:* Moved your recent media update from *' + oldSiteName + '* -> *' + newSiteName + '* and locked your active session to *' + newSiteName + '*.';
+    if (workerLang !== 'en') {
+      confirmMsg = await translateTextToTargetLanguage(confirmMsg, workerLang);
+    }
+    await whatsapp.sendWhatsAppMessage(cfg, dispatchTarget, confirmMsg);
+
+    return { moved: true, fromSiteName: oldSiteName, toSiteName: newSiteName };
+  } catch (err) {
+    console.error('[relocateRecentFieldSweepToCourt Error]:', err.message);
+    await whatsapp.sendWhatsAppMessage(cfg, dispatchTarget, ('⚠️ Could not relocate sweep: ' + err.message));
+    return { moved: false, reason: err.message };
+  }
+}
+
+CONFIG.relocateRecentFieldSweepToCourt = relocateRecentFieldSweepToCourt;
+
 async function runForensicMediaBatch(batchObj) {
   if (metrics && typeof metrics.incrementMetric === 'function') {
     metrics.incrementMetric('remote_audits');
@@ -2533,10 +3455,108 @@ async function runForensicMediaBatch(batchObj) {
       metrics.incrementMetric('partner_installations_supervised');
     }
   }
+
+  const preSweepSite = batchObj?.site || null;
+  const preSweepGate = preSweepSite?.fields?.['Current Gate'] || '';
+  const cleanSpeaker = String(batchObj?.speakerPhone || batchObj?.dispatchTarget || '').replace(/\D/g, '');
+
+  if (preSweepSite) {
+    await ensureFirstTouchDailyWeatherTripwire(
+      preSweepSite,
+      batchObj?.callerIdentity?.name || 'Field Crew',
+      batchObj?.dispatchTarget || null,
+      cleanSpeaker
+    );
+  }
+
+  // Check if any video in the burst explicitly names a DIFFERENT registered court (spoken-in-video court switch)
+  try {
+    const allSites = await getCachedSites(false);
+    const registeredNames = allSites
+      .filter(s => !isExecutiveOrOperationalSite(s) && !isArchivedOrLostSite(s))
+      .map(s => getSiteDisplayName(s))
+      .filter(Boolean);
+
+    const latestVidHit = getLatestVideoItemFromBatch(batchObj?.items || []);
+    if (latestVidHit?.item) {
+      const vidIntent = await extractVideoVisualAndSpokenIntent(CONFIG, latestVidHit.item, registeredNames, preSweepSite);
+      if (vidIntent?.detected_language_iso && cleanSpeaker) {
+        recordCallerSpokenLanguage(cleanSpeaker, vidIntent.detected_language_iso);
+      }
+      if (vidIntent?.reports_broken_tool_or_equipment && typeof CONFIG.recordBrokenToolFieldSignal === 'function') {
+        CONFIG.recordBrokenToolFieldSignal(CONFIG, {
+          summary: vidIntent.broken_tool_summary || vidIntent.spoken_transcript_en || 'Broken tool reported in field video',
+          site: preSweepSite,
+          worker: batchObj?.worker || null,
+          callerIdentity: batchObj?.callerIdentity || null,
+          speakerPhone: cleanSpeaker
+        }).catch(() => {});
+      }
+      if (vidIntent?.referenced_site_name && typeof findMatchingSite === 'function') {
+        const lookupMaps = buildRecordLookupMaps(allSites, memoryCache.workers || [], memoryCache.contacts || []);
+        const spokenSite = findMatchingSite(allSites, vidIntent.referenced_site_name, null, lookupMaps, {
+          speakerPhone: cleanSpeaker,
+          strictExplicitOnly: true
+        });
+        if (spokenSite && (!preSweepSite || spokenSite.id !== preSweepSite.id)) {
+          console.log('[Video Spoken Court Auto-Switch] Switching batch site from "' + (preSweepSite ? getSiteDisplayName(preSweepSite) : 'Unbound') + '" -> "' + getSiteDisplayName(spokenSite) + '"');
+          batchObj.site = spokenSite;
+          hydrateUserSiteMap(cleanSpeaker, spokenSite.id);
+        }
+      }
+    }
+  } catch (vidSwitchErr) {
+    console.warn('[Video Spoken Court Auto-Switch Warning]:', vidSwitchErr.message);
+  }
+
+  // Check image captions for broken-tool alerts (e.g. Morris: "Drill broke, we will buy new drill tomorrow.")
+  try {
+    for (const it of (batchObj?.items || [])) {
+      const cap = String(it?.caption || '').trim();
+      if (cap) {
+        const capLang = CONFIG.detectTypedMessageLanguageIso(cap);
+        if (capLang && cleanSpeaker) recordCallerSpokenLanguage(cleanSpeaker, capLang);
+        if (detectBrokenToolOrEquipmentSignal(cap) && typeof CONFIG.recordBrokenToolFieldSignal === 'function') {
+          await CONFIG.recordBrokenToolFieldSignal(CONFIG, {
+            summary: cap,
+            site: batchObj?.site || null,
+            worker: batchObj?.worker || null,
+            callerIdentity: batchObj?.callerIdentity || null,
+            speakerPhone: cleanSpeaker
+          });
+        }
+      }
+    }
+  } catch (capErr) {
+    console.warn('[Batch Caption Signal Warning]:', capErr.message);
+  }
+
   await prepareFreshBatchHeroFromLatestVideo(CONFIG, batchObj);
   const forensicWriter = createForensicAirtableWriter(airtableWriteWithAutoDrop, batchObj);
   await whatsapp.processMediaBatch(CONFIG, batchObj, forensicWriter, getActiveOracleURIs());
-  await getCachedSites(true);
+  const refreshedSites = await getCachedSites(true);
+
+  if (batchObj?.site?.id) {
+    const updatedSite = refreshedSites.find(s => s.id === batchObj.site.id) || batchObj.site;
+    await maybeSendUnsubscribedInstallJoyPreview(
+      batchObj.site,
+      preSweepGate,
+      updatedSite,
+      batchObj?.callerIdentity?.name || 'Field Crew',
+      batchObj?.freshHeroImageUrl || null
+    );
+
+    const latestSnap = cleanSpeaker ? recentLoggedSweepsByPhone.get(cleanSpeaker) : null;
+    if (latestSnap && batchObj?.dispatchTarget) {
+      await dispatchPostSweepCourtVerifyPrompt(
+        cleanSpeaker,
+        batchObj.dispatchTarget,
+        updatedSite,
+        latestSnap,
+        batchObj?.worker || null
+      );
+    }
+  }
 }
 
 async function replayPendingUnboundMediaBatch(speakerPhone, boundSite, dispatchTarget) {
@@ -2627,6 +3647,202 @@ function clearUserSiteBinding(phone) {
 
 CONFIG.clearUserSiteBinding = clearUserSiteBinding;
 
+/**
+ * Cross-City Receipt & Geolocation Drift Detector (Item #21):
+ * When a field installer uploads a hotel, fuel, or hardware receipt in a distant city
+ * (e.g., "Comfort Inn Sherbrooke" while still bound in RAM/Supabase to "Mary's Padel Court"
+ * in Ontario), automatically clears the stale cross-city binding and, if exactly 1 active
+ * build exists in that city, offers a 1-tap bind or auto-binds so their next build video
+ * never lands on last week's court.
+ */
+async function evaluateCrossCityReceiptBindingDrift({
+  config,
+  speakerPhone,
+  dispatchTarget,
+  merchantText = '',
+  cityOrAddressHint = '',
+  worker = null,
+  callerIdentity = null
+}) {
+  const cfg = config || CONFIG;
+  try {
+    const cleanPhone = String(speakerPhone || dispatchTarget || '').replace(/\D/g, '');
+    if (!cleanPhone) return { drifted: false };
+
+    const allSites = await getCachedSites(false);
+    const boundId = whatsapp.getUserBoundSiteId ? whatsapp.getUserBoundSiteId(cleanPhone) : null;
+    const currentBoundSite = boundId ? allSites.find(s => s.id === boundId) : null;
+
+    const combinedHint = (String(merchantText || '') + ' ' + String(cityOrAddressHint || '')).trim();
+    if (combinedHint.length < 4) return { drifted: false };
+
+    // Extract recognizable Canadian / US install municipalities from merchant / receipt header
+    const cityMatch = combinedHint.match(/\b(Sherbrooke|Montréal|Montreal|Laval|Québec|Quebec|Gatineau|Trois-Rivières|Magog|Bromont|Toronto|Mississauga|Brampton|Vaughan|Markham|Oakville|Burlington|Waterdown|Hamilton|Collingwood|Barrie|London|Ottawa|Kingston|Kitchener|Waterloo|Cambridge|Guelph|Niagara|St\.?\s*Catharines|Windsor|Sudbury|Vancouver|Burnaby|Richmond|Surrey|Kelowna|Victoria|Calgary|Edmonton|Winnipeg|Halifax|Miami|Orlando|Tampa|Austin|Houston|Dallas)\b/i);
+    if (!cityMatch) return { drifted: false };
+
+    const detectedCity = cityMatch[1].trim();
+    const detectedCityLower = detectedCity.toLowerCase();
+
+    if (currentBoundSite) {
+      const boundBlob = (
+        getSiteDisplayName(currentBoundSite) + ' ' +
+        String(currentBoundSite.fields?.['Site location'] || currentBoundSite.fields?.['Address'] || '')
+      ).toLowerCase();
+
+      // Burlington <-> Waterdown / Aldershot / Oakville are adjacent metro neighbors (do not unbind)
+      const isBurlingtonNeighbor =
+        ['burlington', 'waterdown', 'oakville', 'hamilton'].includes(detectedCityLower) &&
+        /\b(burlington|waterdown|aldershot|oakville|hamilton)\b/i.test(boundBlob);
+
+      if (boundBlob.includes(detectedCityLower) || isBurlingtonNeighbor) {
+        return { drifted: false };
+      }
+
+      const oldSiteName = getSiteDisplayName(currentBoundSite);
+      console.log('[Cross-City Drift Guard] Clearing stale binding "' + oldSiteName + '" for ' + (callerIdentity?.name || cleanPhone) + ' after receipt in ' + detectedCity);
+      clearUserSiteBinding(cleanPhone);
+
+      const cityCandidates = allSites.filter(s => {
+        if (isExecutiveOrOperationalSite(s) || isArchivedOrLostSite(s)) return false;
+        const mode = String(s.fields?.['Workflow Mode'] || '').toUpperCase();
+        const status = String(s.fields?.['Site Status'] || '').toUpperCase();
+        if (mode === 'MAINTENANCE' || status === 'OPEN_FOR_PLAY' || status === 'WINTERIZED_CLOSED') return false;
+        const sBlob = (getSiteDisplayName(s) + ' ' + String(s.fields?.['Site location'] || '')).toLowerCase();
+        return sBlob.includes(detectedCityLower);
+      });
+
+      if (cityCandidates.length === 1) {
+        const autoTarget = cityCandidates[0];
+        hydrateUserSiteMap(cleanPhone, autoTarget.id);
+        if (whatsapp && typeof whatsapp.persistDurableWorkerBinding === 'function') {
+          whatsapp.persistDurableWorkerBinding(cfg, cleanPhone, autoTarget.id, getSiteDisplayName(autoTarget)).catch(() => {});
+        }
+        if (dispatchTarget) {
+          const workerLang = resolveCallerReplyLanguage(cleanPhone, worker, null);
+          let driftMsg = ('🧭 *Cross-City Travel Detected (' + detectedCity + '):* Switched your active court session from *' + oldSiteName + '* -> *' + getSiteDisplayName(autoTarget) + '*.');
+          if (workerLang !== 'en') driftMsg = await translateTextToTargetLanguage(driftMsg, workerLang);
+          await whatsapp.sendWhatsAppMessage(cfg, dispatchTarget, driftMsg).catch(() => {});
+        }
+        return { drifted: true, reboundTo: getSiteDisplayName(autoTarget) };
+      }
+
+      if (dispatchTarget) {
+        const workerLang = resolveCallerReplyLanguage(cleanPhone, worker, null);
+        let unbindMsg = ('🧭 *Travel Detected (' + detectedCity + '):* Unbound your old session from *' + oldSiteName + '*. Drop a 📍 Location Pin at your new court (or mention the court name) when posting updates!');
+        if (workerLang !== 'en') unbindMsg = await translateTextToTargetLanguage(unbindMsg, workerLang);
+        await whatsapp.sendWhatsAppMessage(cfg, dispatchTarget, unbindMsg).catch(() => {});
+      }
+      return { drifted: true, unboundOld: oldSiteName };
+    }
+  } catch (err) {
+    console.warn('[Cross-City Drift Guard Warning]:', err.message);
+  }
+  return { drifted: false };
+}
+
+CONFIG.evaluateCrossCityReceiptBindingDrift = evaluateCrossCityReceiptBindingDrift;
+
+/**
+ * Day-1 Ungeocoded Install Pin Bootstrap ("Coordinates pending" Auto-Survey — Item #25):
+ * When a field worker drops a 📍 WhatsApp Location Pin on Day 1 of a brand-new install
+ * whose Airtable `Sites` record doesn't have geocodable coordinates yet (0 courts within 800m),
+ * clears any stale prior-city binding, reverse-geocodes the pin's municipality, surfaces
+ * matching ungeocoded/planning `Sites` as 1-tap buttons, and writes the exact slab GPS
+ * coordinates back into Airtable `Sites` so the crew self-surveys the fleet.
+ */
+async function handleUngeocodedDayOnePinBootstrap({
+  config,
+  lat,
+  lon,
+  allSites = [],
+  worker = null,
+  callerIdentity = null,
+  speakerPhone,
+  dispatchTarget
+}) {
+  const cfg = config || CONFIG;
+  try {
+    const cleanPhone = String(speakerPhone || dispatchTarget || '').replace(/\D/g, '');
+    // Always clear stale binding when a worker physically drops a GPS pin >800m away from every geocoded site
+    clearUserSiteBinding(cleanPhone);
+
+    let reverseCity = '';
+    let reverseFormatted = '';
+    if (cfg.google?.apiKey && Number.isFinite(lat) && Number.isFinite(lon)) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6000);
+      try {
+        const geoUrl = 'https://maps.googleapis.com/maps/api/geocode/json?latlng=' + lat + ',' + lon + '&key=' + cfg.google.apiKey;
+        const res = await fetch(geoUrl, { signal: controller.signal });
+        if (res.ok) {
+          const data = await res.json();
+          const first = data?.results?.[0];
+          reverseFormatted = String(first?.formatted_address || '').trim();
+          const comps = Array.isArray(first?.address_components) ? first.address_components : [];
+          const locality = comps.find(c => Array.isArray(c.types) && (c.types.includes('locality') || c.types.includes('sublocality') || c.types.includes('administrative_area_level_2')));
+          reverseCity = String(locality?.long_name || '').trim();
+        }
+      } catch (geoErr) {
+        console.warn('[Day-1 Pin Reverse Geocode Warning]:', geoErr.message);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    const activeInstalls = (Array.isArray(allSites) ? allSites : []).filter(s => {
+      if (isExecutiveOrOperationalSite(s) || isArchivedOrLostSite(s)) return false;
+      const mode = String(s.fields?.['Workflow Mode'] || '').toUpperCase();
+      const status = String(s.fields?.['Site Status'] || '').toUpperCase();
+      return mode !== 'MAINTENANCE' && status !== 'OPEN_FOR_PLAY' && status !== 'WINTERIZED_CLOSED';
+    });
+
+    const ungeocodedOrCityMatches = activeInstalls.filter(s => {
+      const hasCachedCoords = memoryCache.coordinates?.has(s.id);
+      const locStr = String(s.fields?.['Site location'] || s.fields?.['Address'] || '').trim();
+      const cityHit = reverseCity && (locStr.toLowerCase().includes(reverseCity.toLowerCase()) || getSiteDisplayName(s).toLowerCase().includes(reverseCity.toLowerCase()));
+      return cityHit || !locStr || !hasCachedCoords;
+    });
+
+    const candidates = (ungeocodedOrCityMatches.length > 0 ? ungeocodedOrCityMatches : activeInstalls).slice(0, 10);
+    if (candidates.length === 0) return false;
+
+    pendingCourtSelections.set(cleanPhone, {
+      sites: candidates,
+      surveyLat: lat,
+      surveyLon: lon,
+      surveyAddress: reverseFormatted || (lat.toFixed(5) + ', ' + lon.toFixed(5)),
+      timestamp: Date.now()
+    });
+
+    const locLabel = reverseCity ? (' near *' + reverseCity + '*') : '';
+    const promptBody =
+      '📍 *New Pin Captured' + locLabel + '* (`' + Number(lat).toFixed(5) + ', ' + Number(lon).toFixed(5) + '`)\n' +
+      'No existing court coordinates matched within 800m. Select the court you are installing to lock these GPS coordinates into Airtable:';
+
+    if (candidates.length <= 3) {
+      const btns = candidates.map((s, idx) => ({
+        id: ('SURVEY_PIN_SITE_' + idx + '_' + s.id),
+        title: formatTailPreservingCourtButtonLabel(getSiteDisplayName(s), 20)
+      }));
+      await whatsapp.sendWhatsAppButtons(cfg, dispatchTarget, promptBody, btns);
+    } else {
+      const rows = candidates.map((s, idx) => ({
+        id: ('SURVEY_PIN_SITE_' + idx + '_' + s.id),
+        title: getSiteDisplayName(s),
+        fullTitle: getSiteDisplayName(s),
+        description: String(s.fields?.['Site location'] || s.fields?.['Client Name'] || 'Tap to lock GPS pin to this court').slice(0, 70)
+      }));
+      await sendWhatsAppInteractiveList(cfg, dispatchTarget, promptBody, 'Lock Court Pin', rows, 'Active Installs');
+    }
+    return true;
+  } catch (err) {
+    console.warn('[Day-1 Pin Bootstrap Warning]:', err.message);
+    return false;
+  }
+}
+
+CONFIG.handleUngeocodedDayOnePinBootstrap = handleUngeocodedDayOnePinBootstrap;
+
 async function syncAutonomousWeatherHoldToSite(selectedSite, weatherCheck, callerName = 'Field Crew') {
   try {
     if (!selectedSite?.id || !weatherCheck || weatherCheck.indoorBypass || weatherCheck.fallbackUsed) return;
@@ -2679,6 +3895,11 @@ async function completeSiteBindingFlow(selectedSite, worker, callerIdentity, dis
   if (evalLat && evalLon) {
     try {
       const weatherCheck = await evaluateWeatherTripwires(evalLat, evalLon, selectedSite);
+      dailySiteWeatherCheckedCache.set(selectedSite.id, {
+        checkedAtMs: Date.now(),
+        safe: weatherCheck.safe,
+        warnings: weatherCheck.warnings || []
+      });
       await syncAutonomousWeatherHoldToSite(selectedSite, weatherCheck, callerIdentity?.name || 'Field Crew');
       if (weatherCheck.indoorBypass) {
         weatherStr = '';
@@ -2761,6 +3982,11 @@ async function handleRemoteSiteCheckIn(rawSiteQuery, allSites, lookupMaps, worke
   if (siteCoords && siteCoords.lat && siteCoords.lon) {
     try {
       const weatherCheck = await evaluateWeatherTripwires(siteCoords.lat, siteCoords.lon, matchedSite);
+      dailySiteWeatherCheckedCache.set(matchedSite.id, {
+        checkedAtMs: Date.now(),
+        safe: weatherCheck.safe,
+        warnings: weatherCheck.warnings || []
+      });
       await syncAutonomousWeatherHoldToSite(matchedSite, weatherCheck, callerIdentity?.name || 'Executive');
       if (weatherCheck.indoorBypass) {
         weatherStr = '';
@@ -3400,10 +4626,10 @@ async function handleContactCardSubscriberFlow({
     return { handled: true, ok: false };
   }
 }
-// === END OF CHUNK 4 OF 14 ===
-// === START OF CHUNK 5 OF 14 ===
+// === END OF CHUNK 4 OF 18 ===
+// === START OF CHUNK 5 OF 18 ===
 // ====================================================================
-// 2D. LEDGER SELF-HEALER, PROCESS FRICTION TELEMETRY, 5-DAY SCHEDULER & iNOC BRIEF
+// 2D. LEDGER SELF-HEALER, BROKEN-TOOL & EQUIPMENT REGISTRY, PROCESS FRICTION, 5-DAY SCHEDULER & iNOC BRIEF
 // ====================================================================
 
 const CUSTOM_RENAME_RX = new RegExp('^/(?:rename-site|heal-site)\\s+(.+?)\\s*(?:=>|->|\\s+to\\s+)\\s*(.+)' + RX_END, 'i');
@@ -3522,6 +4748,199 @@ setTimeout(async () => {
 }, 18000);
 
 /**
+ * Records a Broken-Tool / Field Equipment Failure signal (`[BROKEN_TOOL_SIGNAL]` — Item #22)
+ * when an installer sends a photo or message like "Drill broke, we will buy new drill tomorrow".
+ * Logs to `Daily Assignments`, `dark_matter_vault`, and notifies Supervisor / Warehouse / Executive
+ * while pre-flagging the worker's phone for an upcoming replacement tool receipt.
+ */
+async function recordBrokenToolFieldSignal(config, {
+  summary = '',
+  photoUrl = null,
+  site = null,
+  worker = null,
+  callerIdentity = null,
+  speakerPhone = '',
+  dispatchTarget = null
+}) {
+  const cfg = config || CONFIG;
+  try {
+    const cleanSummary = String(summary || 'Broken field tool reported').trim();
+    const speaker = callerIdentity?.name || 'Field Installer';
+    const siteName = site ? getSiteDisplayName(site) : 'Active Field Build';
+    const todayIso = new Date().toISOString().split('T')[0];
+
+    const daPayload = {
+      'Assignment Type': 'Service',
+      'Task Category': 'Logistics',
+      'Date': todayIso,
+      'Status': 'Open',
+      'Priority': 'High',
+      'Notes': ('[BROKEN_TOOL_SIGNAL] ' + speaker + ' @ ' + siteName + ': "' + cleanSummary.slice(0, 280) + '"' + (photoUrl ? ('\nPhoto: ' + photoUrl) : ''))
+    };
+    if (site?.id) daPayload['Sites'] = [site.id];
+    if (worker?.id) daPayload['Worker'] = [worker.id];
+
+    const created = await airtableWriteWithAutoDrop('Daily Assignments', daPayload).catch(() => null);
+
+    if (cfg?.supabase?.url && cfg?.supabase?.serviceRoleKey) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        await fetch(cfg.supabase.url + '/rest/v1/' + cfg.supabase.tableDarkMatter, {
+          method: 'POST',
+          headers: {
+            'apikey': cfg.supabase.serviceRoleKey,
+            'Authorization': 'Bearer ' + cfg.supabase.serviceRoleKey,
+            'Content-Type': 'application/json',
+            'Prefer': 'return=minimal'
+          },
+          body: JSON.stringify({
+            site_name: siteName,
+            raw_text: ('[BROKEN_TOOL_SIGNAL] ' + speaker + ': ' + cleanSummary.slice(0, 500)),
+            distilled_context: ('[BROKEN_TOOL_SIGNAL] Tool failure reported by ' + speaker + ' at ' + siteName + ': ' + cleanSummary.slice(0, 260))
+          }),
+          signal: controller.signal
+        });
+      } catch (dmErr) {
+        console.warn('[Broken Tool Dark Matter Warning]:', dmErr.message);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    if (speakerPhone) {
+      rememberRecentMediaContext(speakerPhone, {
+        kind: 'tool',
+        assignmentId: created?.record?.id || null,
+        siteId: site?.id || null,
+        siteName,
+        summary: cleanSummary
+      });
+    }
+
+    if (typeof broadcastAssignableTicket === 'function') {
+      await broadcastAssignableTicket(cfg, {
+        existingAssignmentId: created?.record?.id || null,
+        assignmentType: 'Service',
+        taskCategory: 'Logistics',
+        scheduledDate: todayIso,
+        priority: 'High',
+        site: site || null,
+        title: ('Field Tool Failure — ' + siteName),
+        summary: (speaker + ' reported: "' + cleanSummary.slice(0, 240) + '"\n_Replacement tool receipt (>= $' + (cfg.companyCards?.toolAssetThresholdCad || 150) + ') will auto-register to Airtable `Equipment` & QBO `Tools & Equipment`._'),
+        requesterLabel: speaker,
+        photoUrl,
+        excludePhone: speakerPhone,
+        extraRolePills: ['warehouse', 'logistics', 'inventory']
+      }).catch(() => {});
+    }
+
+    if (dispatchTarget) {
+      const workerLang = resolveCallerReplyLanguage(speakerPhone || dispatchTarget, worker, null);
+      let ack =
+        '🧰 *Broken Tool Logged (' + siteName + ')*\n' +
+        'Notified Supervisor & Warehouse. Snap the receipt here when you pick up the replacement tool—Titan will log the asset and fast-track reimbursement (`⚡ Reimburse Now`) if purchased on a personal card.';
+      if (workerLang !== 'en') {
+        ack = await translateTextToTargetLanguage(ack, workerLang);
+      }
+      await whatsapp.sendWhatsAppMessage(cfg, dispatchTarget, ack).catch(() => {});
+    }
+
+    return { ok: true, assignmentId: created?.record?.id || null };
+  } catch (err) {
+    console.warn('[recordBrokenToolFieldSignal Error]:', err.message);
+    return { ok: false, reason: err.message };
+  }
+}
+
+/**
+ * Autonomous Power-Tool Asset Registration (`Equipment` Table Upsert):
+ * Whenever a receipt >= $150 CAD contains a durable power/field tool (rotary hammer drill,
+ * SDS drill, grinder, laser level, suction cup glass lifter, generator, vacuum, saw),
+ * automatically creates an asset row in Airtable `Equipment` linked to the purchasing
+ * worker and active court (relying on `airtableWriteWithAutoDrop` for zero-422 schema safety).
+ */
+function isDurablePowerToolReceiptItem(itemsSummary = '', merchantName = '', grossAmountCad = 0) {
+  const threshold = CONFIG.companyCards?.toolAssetThresholdCad || 150;
+  if (Number(grossAmountCad) < threshold) return false;
+  const blob = (String(itemsSummary || '') + ' ' + String(merchantName || '')).toLowerCase();
+  // Exclude rentals (e.g., Cooper Equipment Rentals / Sunbelt / United Rentals) from permanent asset purchase registry
+  if (/\b(rental|rentals|rented|cooper\s+equipment|sunbelt|united\s+rentals|herc\s+rentals)\b/i.test(blob)) {
+    return false;
+  }
+  return /\b(rotary\s*hammer|hammer\s*drill|sds\s*(?:plus|max)?|cordless\s*drill|impact\s*(?:driver|wrench)|angle\s*grinder|grinder|circular\s*saw|miter\s*saw|reciprocating\s*saw|sawzall|laser\s*level|rotary\s*laser|suction\s*cup|glass\s*lifter|vacuum\s*lifter|shop\s*vac|dust\s*extractor|air\s*compressor|generator|milwaukee|dewalt|makita|bosch|hilti)\b/i.test(blob);
+}
+
+async function upsertDurableToolPurchaseToEquipmentTable(config, {
+  assetSummary = '',
+  merchantName = '',
+  grossAmountCad = 0,
+  purchaseDateIso = null,
+  receiptPhotoUrl = null,
+  workerRecord = null,
+  workerName = 'Field Crew',
+  siteRecord = null
+}) {
+  const cfg = config || CONFIG;
+  try {
+    if (!isDurablePowerToolReceiptItem(assetSummary, merchantName, grossAmountCad)) {
+      return { registered: false };
+    }
+
+    await discoverAirtableBaseSchema(false);
+    const eqCols = Array.isArray(airtableSchemaCache.equipmentFields) ? airtableSchemaCache.equipmentFields : [];
+    const hasEqCol = (col) => eqCols.length === 0 || eqCols.includes(col);
+    const dateStr = purchaseDateIso || new Date().toISOString().split('T')[0];
+    const cleanTitle = (String(assetSummary || 'Field Power Tool').split(/[,;\n]/)[0].trim().slice(0, 75) || 'Field Power Tool') +
+      ' (' + workerName + ' — ' + dateStr + ')';
+
+    const eqPayload = {};
+    if (hasEqCol('Asset Name')) eqPayload['Asset Name'] = cleanTitle;
+    else if (hasEqCol('Name')) eqPayload['Name'] = cleanTitle;
+    else eqPayload['Asset Name'] = cleanTitle;
+
+    if (hasEqCol('Status')) eqPayload['Status'] = 'In Field';
+    if (siteRecord?.id && hasEqCol('Current Location')) {
+      eqPayload['Current Location'] = [siteRecord.id];
+    }
+    if (workerRecord?.id) {
+      if (hasEqCol('Assigned Worker')) eqPayload['Assigned Worker'] = [workerRecord.id];
+      else if (hasEqCol('Worker')) eqPayload['Worker'] = [workerRecord.id];
+    }
+    if (hasEqCol('Purchase Cost')) eqPayload['Purchase Cost'] = Number(grossAmountCad);
+    if (hasEqCol('Purchase Date')) eqPayload['Purchase Date'] = dateStr;
+
+    const noteLine =
+      '[AUTO-REGISTERED TOOL ASSET ' + dateStr + '] Purchased at ' + (merchantName || 'Hardware Supplier') +
+      ' ($' + Number(grossAmountCad).toFixed(2) + ' CAD) by ' + workerName +
+      (siteRecord ? (' @ ' + getSiteDisplayName(siteRecord)) : '') +
+      (receiptPhotoUrl ? ('\nReceipt Vault: ' + receiptPhotoUrl) : '');
+
+    if (hasEqCol('Notes')) eqPayload['Notes'] = noteLine;
+    else if (hasEqCol('Last Note')) eqPayload['Last Note'] = noteLine;
+
+    const writeRes = await airtableWriteWithAutoDrop('Equipment', eqPayload);
+    if (writeRes?.success && inventory && typeof inventory.refreshEquipmentCache === 'function') {
+      inventory.refreshEquipmentCache(cfg, true).catch(() => {});
+    }
+
+    console.log('[Tool Asset Auto-Registry] Registered "' + cleanTitle + '" ($' + Number(grossAmountCad).toFixed(2) + ') to Airtable Equipment table.');
+    return {
+      registered: Boolean(writeRes?.success),
+      recordId: writeRes?.record?.id || null,
+      assetTitle: cleanTitle
+    };
+  } catch (err) {
+    console.warn('[Tool Asset Auto-Registry Warning]:', err.message);
+    return { registered: false, reason: err.message };
+  }
+}
+
+CONFIG.recordBrokenToolFieldSignal = recordBrokenToolFieldSignal;
+CONFIG.isDurablePowerToolReceiptItem = isDurablePowerToolReceiptItem;
+CONFIG.upsertDurableToolPurchaseToEquipmentTable = upsertDurableToolPurchaseToEquipmentTable;
+
+/**
  * Passively estimates directional Process Friction Costs ("Cost of Poor Quality") & Upstream Shop Saves
  * from organic operational signals already recorded on `Daily Assignments` and `Sites` — zero extra UI.
  */
@@ -3530,6 +4949,7 @@ function computePassiveProcessFrictionTelemetry(allSites = [], assignments = [])
     UPSTREAM_SHOP_SAVE: 25,       // Caught at KIT-01 packing or JFab Crate Gate before truck leaves
     STORE_RECEIPT_RUN_BURN: 125,  // Emergency retail hardware run labor/fuel burn (+ receipt total)
     NON_BLOCKING_DISPATCH: 225,   // Forgotten item hotshot while crew kept working
+    BROKEN_TOOL_DOWNTIME: 275,    // Mid-shift tool failure + emergency replacement store run
     BLOCKING_DISPATCH: 550,       // Forgotten item stalled 3-person crew on site
     ONSITE_FAB_DEFECT: 600,       // Misaligned tabs/welds discovered during erection
     UNREADY_SUBSTRATE_HOLD: 950   // Crew mobilized to unready/out-of-level slab
@@ -3581,7 +5001,15 @@ function computePassiveProcessFrictionTelemetry(allSites = [], assignments = [])
       continue;
     }
 
-    // 2. On-Site Fabrication / Steel Defect Escape
+    // 2. Broken Tool / Equipment Failure in Field
+    if (/\[BROKEN_TOOL_SIGNAL\]/i.test(notes)) {
+      fieldFrictionEvents += 1;
+      fieldFrictionCad += RUBRIC_CAD.BROKEN_TOOL_DOWNTIME;
+      bumpSite(siteName, RUBRIC_CAD.BROKEN_TOOL_DOWNTIME, 'Tool Failure');
+      continue;
+    }
+
+    // 3. On-Site Fabrication / Steel Defect Escape
     if (/\[FAB DEFECT\s*\/\s*FIELD REQUEST\]/i.test(notes)) {
       fieldFrictionEvents += 1;
       fieldFrictionCad += RUBRIC_CAD.ONSITE_FAB_DEFECT;
@@ -3589,7 +5017,7 @@ function computePassiveProcessFrictionTelemetry(allSites = [], assignments = [])
       continue;
     }
 
-    // 3. Missing Kit Item or Emergency Field Logistics Dispatch
+    // 4. Missing Kit Item or Emergency Field Logistics Dispatch
     if (/\[MISSING_KIT_ITEM\]|\[FIELD REQUEST\]/i.test(notes)) {
       const est = isBlockingSite ? RUBRIC_CAD.BLOCKING_DISPATCH : RUBRIC_CAD.NON_BLOCKING_DISPATCH;
       fieldFrictionEvents += 1;
@@ -3598,7 +5026,7 @@ function computePassiveProcessFrictionTelemetry(allSites = [], assignments = [])
       continue;
     }
 
-    // 4. Substrate / Pre-Con Mobilization Hold
+    // 5. Substrate / Pre-Con Mobilization Hold
     if (/Field Substrate\s*\/\s*Blocker Hold|\[SUBSTRATE\s*\/\s*SCOPE HOLD\]/i.test(notes)) {
       fieldFrictionEvents += 1;
       fieldFrictionCad += RUBRIC_CAD.UNREADY_SUBSTRATE_HOLD;
@@ -3606,9 +5034,9 @@ function computePassiveProcessFrictionTelemetry(allSites = [], assignments = [])
       continue;
     }
 
-    // 5. Mid-Install Hardware Store Bailout Receipt (linked to active INSTALLATION court)
+    // 6. Mid-Install Hardware Store Bailout Receipt (linked to active INSTALLATION court)
     if (
-      /\[(?:EXPENSE RECEIPT|RECEIPT REIMBURSED)/i.test(notes) &&
+      /\[(?:EXPENSE RECEIPT|RECEIPT REIMBURSED|REIMBURSED_IMMEDIATELY)/i.test(notes) &&
       linkedSite &&
       String(linkedSite.fields?.['Workflow Mode'] || '').toUpperCase() === 'INSTALLATION' &&
       /\b(home\s*depot|rona|lowe'?s|brafasco|fastenal|canadian\s*tire|hardware|bolts?|silicone|anchors?|shims?)\b/i.test(notes)
@@ -3918,15 +5346,13 @@ function buildInstallationScheduleAndCrewForecastModel(allSites = []) {
   const knownSeedCourts = seeds.reduce((acc, s) => acc + s.courts, 0);
   const tbd2027Courts = Math.max(0, target2027Courts - knownSeedCourts);
   const pureBuildDays2027 = target2027Courts * baselineDays; // 100 court-days for 20 courts
-  // Outdoor weather/cure + inter-province travel buffer (~1.25d avg per court across Toronto/Vancouver/Winnipeg + TBD)
   const bufferedDays2027 = Math.round(pureBuildDays2027 + (target2027Courts * 1.25));
   const crewWeeksPure2Crews = Number((pureBuildDays2027 / (5 * 2)).toFixed(1));
   const crewWeeksBuffered2Crews = Number((bufferedDays2027 / (5 * 2)).toFixed(1));
   const crewWeeksBuffered3Crews = Number((bufferedDays2027 / (5 * 3)).toFixed(1));
 
-  // Peak Canadian outdoor season (May–September = ~20 workable weeks). If >=12 of the 20 hit May–Sept + 2026 spillover:
   const peakOutdoorWindowWeeks = 20;
-  const peakClusterCourts = 14; // e.g., 5 named outdoor + ~9 of 13 TBD landing in May-Sept outdoor window
+  const peakClusterCourts = 14;
   const peakClusterBufferedDays = Math.round(peakClusterCourts * (baselineDays + 1.3));
   const peakWeeksWith2Crews = Number((peakClusterBufferedDays / (5 * 2)).toFixed(1));
   const peakWeeksWith3Crews = Number((peakClusterBufferedDays / (5 * 3)).toFixed(1));
@@ -4210,7 +5636,7 @@ async function buildINocManagerBrief(config) {
     });
 
     const equipLines = Array.isArray(equipment) && equipment.length > 0
-      ? equipment.slice(0, 8).map(eq => {
+      ? equipment.slice(0, 10).map(eq => {
           const name = String(eq.fields?.['Asset Name'] || eq.fields?.['Name'] || eq.id).trim();
           const locIds = Array.isArray(eq.fields?.['Current Location']) ? eq.fields['Current Location'] : [];
           const locLabel = locIds.length > 0 ? locIds.map(id => siteNameById.get(id) || id).join(', ') : 'Factory / Yard';
@@ -4232,7 +5658,7 @@ async function buildINocManagerBrief(config) {
       ('🏗️ *Active Installations:* ' + (activeBuilds.length) + ' | 🤝 *Partner Sites:* ' + (partnerBuilds.length) + '\n') +
       ('🛠️ *Open Assignments:* ' + (openAssignments.length) + ' | 📦 *Stranded A-Frames/Crates:* ' + (returnableSites.length) + '\n\n') +
       ('🤝 *PARTNER & REMOTE SUPERVISION:*\n' + (partnerLines) + '\n\n') +
-      ('🚜 *SERIALIZED FLEET & TRAILERS:*\n' + (equipLines) + '\n') +
+      ('🚜 *SERIALIZED FLEET, TOOLS & TRAILERS:*\n' + (equipLines) + '\n') +
       '──────────────────────────────'
     ).slice(0, 4000);
   } catch (err) {
@@ -4307,10 +5733,10 @@ async function handleRoleScopedReportRequest(config, rawQuery, callerIdentity, i
     await whatsapp.sendWhatsAppMessage(config, dispatchTarget, fabCard);
   }
 }
-// === END OF CHUNK 5 OF 14 ===
-// === START OF CHUNK 6 OF 14 ===
+// === END OF CHUNK 5 OF 18 ===
+// === START OF CHUNK 6 OF 18 ===
 // ====================================================================
-// 3. LINKED RECORD ENRICHMENT, SMART SITE RESOLVER & FULL-LEDGER ANALYST
+// 3. LINKED RECORD ENRICHMENT, IDENTITY-ONLY SMART SITE RESOLVER & FULL-LEDGER ANALYST
 // ====================================================================
 
 function buildRecordLookupMaps(sites = [], workers = [], contacts = []) {
@@ -4403,16 +5829,33 @@ function normalizePhoneticToken(word) {
 
 const END_NUM_RX = new RegExp('\\b(\\d{1,2})' + RX_END);
 
+const GEO_METRO_SYNONYMS = {
+  burlington: ['waterdown', 'aldershot', 'plains'],
+  waterdown: ['burlington', 'aldershot'],
+  collingwood: ['blue', 'mountains', 'thornbury', 'stayner'],
+  sherbrooke: ['magog', 'lennoxville', 'estrie'],
+  montreal: ['montréal', 'laval', 'dorval', 'brossard', 'longueuil'],
+  toronto: ['leaside', 'etobicoke', 'scarborough', 'northyork', 'downsview']
+};
+
 /**
- * Resolves a court record from `Sites` using display name, venue, `Site location`
- * (city/township disambiguation such as "Collingwood" -> Trounce courts), and
- * optional speaker GPS Haversine tie-breaking when multiple courts share a city/venue.
+ * Identity-Only Smart Site Resolver (V6.5.3 Hardened — Items #3 & #21):
+ * - Matches strictly against court identity & geography columns (`Site Name`, `Parent Venue / Complex`,
+ *   `Client Name`, `Partner`, `Site location`, `Address`) — NEVER scoring `Assigned Workers`,
+ *   `Assigned Crew`, `Current Gate`, `Site Status`, `Workflow Mode`, or `Last Note` (which previously
+ *   allowed "Mary's Padel Court" or worker names to hijack unrelated field posts and `@mentions`).
+ * - Strips generic padel/construction/payout words (`padel`, `paddle`, `bounce`, `bpc`, `complete`,
+ *   `completed`, `finished`, `done`, `work`, `worked`, `ready`, `invoice`, `receipt`, `drill`, `broke`)
+ *   so generic tokens never accumulate false match points.
+ * - Supports `opts.strictExplicitOnly = true` (returns `null` instead of `fallbackBoundSite` when no
+ *   real court identity token matched above threshold).
  */
 function findMatchingSite(allSites, queryText, fallbackBoundSite = null, lookupMaps = null, opts = {}) {
-  if (!Array.isArray(allSites) || allSites.length === 0) return fallbackBoundSite || null;
+  const fallbackOut = opts.strictExplicitOnly === true ? null : (fallbackBoundSite || null);
+  if (!Array.isArray(allSites) || allSites.length === 0) return fallbackOut;
 
   const rawQuery = String(queryText || '').trim();
-  if (!rawQuery || /^(none|null|n\/a|unknown|unbound)$/i.test(rawQuery)) return fallbackBoundSite || null;
+  if (!rawQuery || /^(none|null|n\/a|unknown|unbound)$/i.test(rawQuery)) return fallbackOut;
 
   const includeArchived = opts.includeArchived === true;
   const speakerPhone = opts.speakerPhone ? String(opts.speakerPhone).replace(/\D/g, '') : '';
@@ -4421,28 +5864,76 @@ function findMatchingSite(allSites, queryText, fallbackBoundSite = null, lookupM
   const qClean = rawQuery
     .toLowerCase()
     .replace(/['’]s\b/g, '')
-    .replace(/[?!.,]/g, ' ')
+    .replace(/[?!.,;:()[\]"]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
   const stopWords = new Set([
     'what', 'which', 'where', 'when', 'who', 'how', 'does', 'do', 'did', 'is', 'are', 'was', 'were',
     'can', 'could', 'would', 'should', 'have', 'has', 'had', 'the', 'a', 'an', 'for', 'to', 'of',
-    'in', 'on', 'at', 'with', 'about', 'me', 'my', 'i', 'get', 'give', 'show', 'tell', 'send', 'please',
-    'court', 'courts', 'site', 'sites', 'details', 'detail', 'config', 'configuration', 'specs',
-    'specifications', 'directions', 'direction', 'location', 'map', 'lights', 'light', 'turf',
+    'in', 'on', 'at', 'with', 'about', 'from', 'by', 'me', 'my', 'we', 'our', 'you', 'your', 'i',
+    'get', 'give', 'show', 'tell', 'send', 'please', 'need', 'needs', 'only', 'this', 'that', 'these',
+    'padel', 'paddle', 'bounce', 'bpc', 'club', 'project', 'indoor', 'outdoor', 'panoramic', 'super',
+    'court', 'courts', 'ct', 'pista', 'cancha', 'terrain', 'site', 'sites', 'details', 'detail',
+    'config', 'configuration', 'specs', 'specifications', 'directions', 'direction', 'location',
+    'map', 'lights', 'light', 'perimeter', 'turf', 'grass', 'carpet', 'sand', 'glass', 'mesh',
     'steel', 'color', 'colour', 'supplier', 'manufacturer', 'status', 'gate', 'address', 'info',
-    'aframe', 'aframes', 'frame', 'frames', 'crate', 'crates', 'picked', 'picking', 'up', 'back', 'factory',
-    'assign', 'subscriber', 'subscribers', 'install', 'installation', 'kit', 'installkit', 'checklist',
-    'signing', 'off', 'sign', 'half', 'full', 'draw', 'payment', 'hours', 'delivered', 'ticket', 'claim'
+    'aframe', 'aframes', 'frame', 'frames', 'crate', 'crates', 'picked', 'picking', 'up', 'back',
+    'assign', 'assigned', 'subscriber', 'subscribers', 'install', 'installed', 'installation',
+    'installing', 'kit', 'installkit', 'checklist', 'signing', 'off', 'sign', 'half', 'full',
+    'draw', 'payment', 'pay', 'paid', 'money', 'dollars', 'cad', 'usd', 'hours', 'hour', 'hrs',
+    'worked', 'work', 'working', 'complete', 'completed', 'finish', 'finished', 'done', 'ready',
+    'clean', 'active', 'planning', 'maintenance', 'delivered', 'delivery', 'ticket', 'claim',
+    'unclaim', 'receipt', 'invoice', 'bill', 'etransfer', 'transfer', 'card', 'canadian', 'tire',
+    'home', 'depot', 'shutter', 'drill', 'broke', 'broken', 'buy', 'new', 'tomorrow', 'today', 'here'
   ]);
 
-  const wordNumMap = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10' };
-  const normalizedQueryWithDigits = qClean.replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\b/gi, (m) => wordNumMap[m.toLowerCase()] || m);
+  const wordNumMap = {
+    one: '1', two: '2', three: '3', four: '4', five: '5',
+    six: '6', seven: '7', eight: '8', nine: '9', ten: '10',
+    eleven: '11', twelve: '12'
+  };
+  const normalizedQueryWithDigits = qClean.replace(
+    /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi,
+    (m) => wordNumMap[m.toLowerCase()] || m
+  );
 
+  const pureDigitRx = /^\d+$/;
   const queryTokens = normalizedQueryWithDigits
     .split(/\s+/)
-    .filter(w => w.length >= 2 && !stopWords.has(w));
+    .filter(w => w.length >= 2 && !stopWords.has(w) && !pureDigitRx.test(w));
+
+  // Explicit "Court N" reference without any venue word (e.g., "Court 2") -> only match sibling of boundSite
+  const qCourtIdx =
+    normalizedQueryWithDigits.match(/\b(?:court|ct|pista|cancha|terrain)\s*#?\s*(\d{1,2})\b/i) ||
+    (queryTokens.length > 0 ? normalizedQueryWithDigits.match(END_NUM_RX) : null);
+
+  if (queryTokens.length === 0) {
+    if (qCourtIdx && fallbackBoundSite) {
+      const boundVenue = deriveVenueGroupName(fallbackBoundSite).toLowerCase();
+      if (boundVenue && boundVenue.length >= 3) {
+        const targetIdx = qCourtIdx[1];
+        const sibling = allSites.find(s => {
+          if (isExecutiveOrOperationalSite(s) || (!includeArchived && isArchivedOrLostSite(s))) return false;
+          const disp = getSiteDisplayName(s).toLowerCase();
+          const sVenue = deriveVenueGroupName(s).toLowerCase();
+          const sIdx = disp.match(/\b(?:court|ct)\s*#?\s*(\d{1,2})\b/i) || disp.match(END_NUM_RX);
+          return sVenue === boundVenue && sIdx && sIdx[1] === targetIdx;
+        });
+        if (sibling) return sibling;
+      }
+    }
+    return fallbackOut;
+  }
+
+  // Expand geographic metro synonyms (e.g. "Burlington" <-> "Waterdown" / "Plains")
+  const expandedGeoTokens = new Set();
+  for (const qt of queryTokens) {
+    const syns = GEO_METRO_SYNONYMS[qt];
+    if (Array.isArray(syns)) {
+      syns.forEach(s => expandedGeoTokens.add(s));
+    }
+  }
 
   let bestSite = null;
   let bestScore = 0;
@@ -4453,16 +5944,38 @@ function findMatchingSite(allSites, queryText, fallbackBoundSite = null, lookupM
     if (!includeArchived && isArchivedOrLostSite(site)) continue;
 
     const enriched = enrichRecordFields(site, lookupMaps);
-    const primaryDisplayName = getSiteDisplayName(site).toLowerCase();
-    const siteLocationLower = String(site.fields?.['Site location'] || site.fields?.['Site Location'] || '').toLowerCase();
+    const primaryDisplayName = getSiteDisplayName(site)
+      .toLowerCase()
+      .replace(/['’]s\b/g, '')
+      .trim();
+
+    // Strip generic words ("padel", "court", "bounce") from display name to get true distinctive stem
+    const distinctiveNameWords = primaryDisplayName
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter(w => w.length >= 2 && !stopWords.has(w) && !pureDigitRx.test(w));
+
+    const distinctiveNamePhrase = distinctiveNameWords.join(' ');
+    const siteLocationLower = String(
+      enriched['Site location'] || enriched['Site Location'] || enriched['Address'] || ''
+    ).toLowerCase();
+
+    const identityFields = [
+      enriched['Parent Venue / Complex'],
+      enriched['Client Name'],
+      enriched['Partner'],
+      enriched['Site location'],
+      enriched['Site Location'],
+      enriched['Address']
+    ];
 
     const searchableChunks = [];
-    for (const [k, v] of Object.entries(enriched)) {
-      if (k === 'record_id' || k === 'Last Note') continue;
-      if (typeof v === 'string' && !v.startsWith('http') && !v.startsWith('rec')) {
-        searchableChunks.push(v);
-      } else if (Array.isArray(v)) {
-        v.forEach(item => {
+    for (const val of identityFields) {
+      if (!val) continue;
+      if (typeof val === 'string' && !val.startsWith('http') && !val.startsWith('rec')) {
+        searchableChunks.push(val);
+      } else if (Array.isArray(val)) {
+        val.forEach(item => {
           if (typeof item === 'string' && !item.startsWith('http') && !item.startsWith('rec')) {
             searchableChunks.push(item);
           }
@@ -4470,89 +5983,124 @@ function findMatchingSite(allSites, queryText, fallbackBoundSite = null, lookupM
       }
     }
 
-    const fullBlobLower = searchableChunks.join(' ').toLowerCase();
+    const identityBlobLower = searchableChunks.join(' ').toLowerCase();
     let score = 0;
+    let matchedDistinctiveToken = false;
 
-    if (primaryDisplayName && primaryDisplayName === normalizedQueryWithDigits) score += 140;
-    else if (primaryDisplayName && primaryDisplayName.length >= 3 && (normalizedQueryWithDigits.includes(primaryDisplayName) || primaryDisplayName.includes(normalizedQueryWithDigits))) score += 100;
-
-    for (const chunk of searchableChunks) {
-      const cLower = chunk.toLowerCase().trim();
-      if (cLower.length >= 4 && (normalizedQueryWithDigits.includes(cLower) || cLower.includes(normalizedQueryWithDigits))) {
-        score += 80;
-        break;
-      }
+    if (primaryDisplayName && primaryDisplayName === normalizedQueryWithDigits) {
+      score += 160;
+      matchedDistinctiveToken = true;
+    } else if (
+      distinctiveNamePhrase.length >= 4 &&
+      new RegExp('\\b' + distinctiveNamePhrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(normalizedQueryWithDigits)
+    ) {
+      score += 115;
+      matchedDistinctiveToken = true;
     }
 
-    const siteWords = fullBlobLower
+    const siteIdentityWords = identityBlobLower
       .replace(/['’]s\b/g, '')
       .replace(/[^a-z0-9\s]/g, ' ')
       .split(/\s+/)
-      .filter(w => w.length >= 1 && !stopWords.has(w));
-
-    const nameWords = primaryDisplayName
-      .replace(/[^a-z0-9\s]/g, ' ')
-      .split(/\s+/)
-      .filter(Boolean);
+      .filter(w => w.length >= 2 && !stopWords.has(w) && !pureDigitRx.test(w));
 
     for (const qTok of queryTokens) {
       if (qTok.length < 2) continue;
 
-      if (nameWords.includes(qTok)) {
-        score += 62;
+      if (distinctiveNameWords.includes(qTok)) {
+        score += 68;
+        matchedDistinctiveToken = true;
         continue;
       }
 
-      if (siteWords.includes(qTok)) {
-        // City/township hit in `Site location` (e.g., "Collingwood" matching Trounce's Collingwood address)
-        score += siteLocationLower.includes(qTok) ? 54 : 48;
+      if (siteIdentityWords.includes(qTok)) {
+        score += siteLocationLower.includes(qTok) ? 56 : 50;
+        matchedDistinctiveToken = true;
         continue;
       }
 
-      if (qTok.length >= 4 && nameWords.some(nw => nw.includes(qTok) || qTok.includes(nw))) {
-        score += 44;
-        continue;
-      }
-
-      if (qTok.length >= 4 && siteWords.some(sw => sw.includes(qTok) || qTok.includes(sw))) {
-        score += 34;
-        continue;
-      }
-
+      // Prefix / substring match ONLY when token is >= 4 chars and covers >= 65% of target word
+      // (prevents 4-letter "@alex" from matching "mary's" or random short substrings)
       if (qTok.length >= 4) {
+        const strongNamePrefix = distinctiveNameWords.some(
+          nw => nw.length >= 4 && (nw.startsWith(qTok) || qTok.startsWith(nw)) && (Math.min(nw.length, qTok.length) / Math.max(nw.length, qTok.length) >= 0.62)
+        );
+        if (strongNamePrefix) {
+          score += 46;
+          matchedDistinctiveToken = true;
+          continue;
+        }
+
+        const strongIdentityPrefix = siteIdentityWords.some(
+          sw => sw.length >= 4 && (sw.startsWith(qTok) || qTok.startsWith(sw)) && (Math.min(sw.length, qTok.length) / Math.max(sw.length, qTok.length) >= 0.65)
+        );
+        if (strongIdentityPrefix) {
+          score += 36;
+          matchedDistinctiveToken = true;
+          continue;
+        }
+
         const qPhon = normalizePhoneticToken(qTok);
-        for (const sw of siteWords) {
-          if (sw.length < 4) continue;
-          const swPhon = normalizePhoneticToken(sw);
-          if (qPhon === swPhon) {
-            score += nameWords.includes(sw) ? 48 : 38;
+        let fuzzyMatched = false;
+        for (const nw of distinctiveNameWords) {
+          if (nw.length < 4) continue;
+          if (qPhon.length >= 4 && qPhon === normalizePhoneticToken(nw)) {
+            score += 50;
+            matchedDistinctiveToken = true;
+            fuzzyMatched = true;
             break;
           }
+          const dist = levenshteinDistance(qTok, nw);
+          if ((qTok.length >= 5 && dist === 1) || (qTok.length >= 7 && dist <= 2)) {
+            score += 40;
+            matchedDistinctiveToken = true;
+            fuzzyMatched = true;
+            break;
+          }
+        }
+        if (fuzzyMatched) continue;
+
+        for (const sw of siteIdentityWords) {
+          if (sw.length < 4) continue;
           const dist = levenshteinDistance(qTok, sw);
-          if (dist === 1 || (qTok.length >= 6 && dist <= 2)) {
-            score += nameWords.includes(sw) ? 38 : 28;
+          if ((qTok.length >= 5 && dist === 1) || (qTok.length >= 7 && dist <= 2)) {
+            score += 30;
+            matchedDistinctiveToken = true;
             break;
           }
         }
       }
     }
 
-    const qCourtIdx = normalizedQueryWithDigits.match(/\bcourt\s*(\d{1,2})\b/i) || normalizedQueryWithDigits.match(END_NUM_RX);
-    const sCourtIdx = primaryDisplayName.match(/\bcourt\s*(\d{1,2})\b/i) || primaryDisplayName.match(END_NUM_RX);
+    // Metro geo-alias match (e.g. query "Burlington" matching a court located on Plains Rd / Waterdown)
+    if (!matchedDistinctiveToken && expandedGeoTokens.size > 0) {
+      for (const syn of expandedGeoTokens) {
+        if (distinctiveNameWords.includes(syn) || siteIdentityWords.includes(syn)) {
+          score += 46;
+          matchedDistinctiveToken = true;
+          break;
+        }
+      }
+    }
+
+    if (!matchedDistinctiveToken) continue;
+
+    const sCourtIdx =
+      primaryDisplayName.match(/\b(?:court|ct)\s*#?\s*(\d{1,2})\b/i) ||
+      primaryDisplayName.match(END_NUM_RX);
+
     if (qCourtIdx && sCourtIdx) {
-      if (qCourtIdx[1] === sCourtIdx[1]) score += 50;
+      if (qCourtIdx[1] === sCourtIdx[1]) score += 52;
       else score -= 45;
     } else if (!qCourtIdx && sCourtIdx && score >= 45) {
-      // When only a venue/township like "Collingwood" or "Trounce" is spoken without a court number, slightly prefer Court 1 or active installation
       if (sCourtIdx[1] === '1') score += 4;
       if (String(site.fields?.['Workflow Mode'] || '').toUpperCase() === 'INSTALLATION') score += 5;
     }
 
-    // GPS tie-breaker when multiple courts match a region/city and user has a recent GPS pin or bound site
-    if (score >= 35 && fallbackBoundSite && site.id === fallbackBoundSite.id) {
-      score += 15;
+    if (score >= 45 && fallbackBoundSite && site.id === fallbackBoundSite.id) {
+      score += 12;
     }
-    if (score >= 35 && recentPin && memoryCache.coordinates?.has(site.id) && whatsapp?.haversineDistanceKm) {
+    if (score >= 45 && recentPin && memoryCache.coordinates?.has(site.id) && whatsapp?.haversineDistanceKm) {
       const c = memoryCache.coordinates.get(site.id);
       if (c && c.lat && c.lon) {
         const distKm = whatsapp.haversineDistanceKm(recentPin.lat, recentPin.lon, c.lat, c.lon);
@@ -4567,12 +6115,14 @@ function findMatchingSite(allSites, queryText, fallbackBoundSite = null, lookupM
     }
   }
 
-  if (bestScore >= 32) {
+  if (bestScore >= 42 && bestSite) {
     return bestSite;
   }
 
-  return fallbackBoundSite || null;
+  return fallbackOut;
 }
+
+CONFIG.findMatchingSite = findMatchingSite;
 
 async function sendSiteDirectionsCard(config, rawQueryText, siteHint, allSites, boundSite, lookupMaps, dispatchTarget) {
   try {
@@ -5258,8 +6808,8 @@ async function executeLedgerQuery(config, queryText, dispatchTarget) {
     await whatsapp.sendWhatsAppMessage(config, dispatchTarget, ('⚠️ Failed to execute ledger query: ' + (err.message)));
   }
 }
-// === END OF CHUNK 6 OF 14 ===
-// === START OF CHUNK 7 OF 14 ===
+// === END OF CHUNK 6 OF 18 ===
+// === START OF CHUNK 7 OF 18 ===
 // ====================================================================
 // 3-BONUS. MORNING BONUS, OPEN-METEO WEATHER TRIPWIRES & VIRTUAL READINESS
 // ====================================================================
@@ -5292,10 +6842,10 @@ const TITAN_ROLE_TIPS = {
   ],
   FIELD: [
     '💡 *Did You Know Titan?* Drop a location pin and send multiple court photos or videos together—Titan groups burst uploads into a single pass and hears spoken voice inside videos.',
-    '💡 *Did You Know Titan?* Text or voice your weekly hours or court install draw (e.g., *"56 hours this week"* or *"half installation draw on Trounce Court 3"*) to route straight to Payroll for approval.'
+    '💡 *Did You Know Titan?* Posted to the wrong court? Tap *Wrong Court? Switch* right underneath any punch card to move the update cleanly in one tap.'
   ],
   FINANCE: [
-    '💡 *Did You Know Titan?* Approving a worker\'s staged hours or court draw generates a Subcontractor Self-Billing Voucher (`WK-...`), syncs QBO AP, and sends the worker their receipt.'
+    '💡 *Did You Know Titan?* Worker receipt cards include *Reimburse (Friday)*, *⚡ Reimburse Now* (instant QBO Bill + PDF voucher), and *Company Card → QBO* (`*9840`).'
   ],
   DEFAULT: [
     '💡 *Did You Know Titan?* Everything in Titan OS works right inside WhatsApp via voice notes, videos, photos, pins, and plain text—if you can text it, you can voice it.'
@@ -5466,6 +7016,11 @@ async function handleNaturalWeatherHoldClearance({
       'Blocker Active': false,
       'Last Note': cleanedHistory ? (clearStamp + '\n' + cleanedHistory.slice(0, 800)) : clearStamp
     }, targetSite.id);
+    dailySiteWeatherCheckedCache.set(targetSite.id, {
+      checkedAtMs: Date.now(),
+      safe: true,
+      warnings: []
+    });
     await getCachedSites(true);
 
     await whatsapp.sendWhatsAppMessage(
@@ -5637,10 +7192,12 @@ async function evaluateVirtualSiteReadiness(config, siteNameStr, dispatchTarget)
 }
 
 // ====================================================================
-// 3A. ROLE-PILL BROADCAST, 131047 FALLBACK & CLAIM / UNCLAIM ENGINE
+// 3A. ROLE-PILL BROADCAST, PROACTIVE COLD-WINDOW CHECK & CLAIM / UNCLAIM ENGINE
 // ====================================================================
 
 const CH5_ISO_DATE_RX = new RegExp('^\\d{4}-\\d{2}-\\d{2}' + RX_END);
+const WINDOW_24H_SAFETY_MS = (23 * 60 + 50) * 60 * 1000; // 23h 50m safety margin so boundary calls never hit 131047
+const cachedSupabaseWindowTimestamps = new Map();
 
 function workerHasAnyRolePill(workerRecord, allowedSubstrings = []) {
   if (!workerRecord || !workerRecord.fields) return false;
@@ -5665,11 +7222,112 @@ function responseContains131047(sendResult) {
 }
 
 /**
+ * Proactive Cold-Window Pre-Check (Item #15):
+ * Checks both `whatsapp.js` RAM window trackers AND durable Supabase `whatsapp_window_state`
+ * (cached 90s in RAM on cold lookups) BEFORE firing internal ops messages or peer-lock
+ * broadcasts (`Claimed by Bob`, `Completed by Bob`, `Re-Opened`), eliminating the round-trip
+ * `131047` bounce failure for teammates like Rob, Thomas, Morris, or Ranjit after container reboots.
+ */
+async function isRecipient24hWindowOpenProactive(config, recipientPhone) {
+  const cfg = config || CONFIG;
+  const cleanPhone = String(recipientPhone || '').replace(/\D/g, '');
+  if (!cleanPhone) return false;
+
+  // 1. Check in-memory whatsapp.js 24h tracker first
+  const check24hFn = whatsapp?.isWithin24hWindow || whatsapp?.isWithin24HourWindow;
+  if (typeof check24hFn === 'function') {
+    try {
+      const memResult = check24hFn(cleanPhone);
+      if (memResult === true) return true;
+    } catch (e) {}
+  }
+
+  // 2. Check local 90s Supabase lookup cache
+  const localHit = cachedSupabaseWindowTimestamps.get(cleanPhone);
+  if (localHit && (Date.now() - localHit.checkedAtMs <= 90 * 1000)) {
+    return (Date.now() - localHit.lastInboundMs) <= WINDOW_24H_SAFETY_MS;
+  }
+
+  // 3. Query durable Supabase `whatsapp_window_state` so post-deploy containers don't guess "open" when cold
+  if (cfg?.supabase?.url && cfg?.supabase?.serviceRoleKey && cfg?.supabase?.tableWindowState) {
+    const variants = [cleanPhone];
+    if (cleanPhone.length === 10) variants.push('1' + cleanPhone);
+    else if (cleanPhone.length === 11 && cleanPhone.startsWith('1')) variants.push(cleanPhone.slice(1));
+    const inList = variants.map(v => '"' + v + '"').join(',');
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    try {
+      const url =
+        cfg.supabase.url +
+        '/rest/v1/' +
+        cfg.supabase.tableWindowState +
+        '?phone_e164=in.(' +
+        encodeURIComponent(inList) +
+        ')&select=*&limit=2';
+
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: {
+          'apikey': cfg.supabase.serviceRoleKey,
+          'Authorization': 'Bearer ' + cfg.supabase.serviceRoleKey
+        },
+        signal: controller.signal
+      });
+      if (res.ok) {
+        const rows = await res.json().catch(() => []);
+        if (Array.isArray(rows) && rows.length > 0) {
+          let newestMs = 0;
+          for (const r of rows) {
+            const rawTs = r.last_inbound_at || r.updated_at || r.last_message_at || null;
+            const parsedMs = rawTs ? new Date(rawTs).getTime() : 0;
+            if (Number.isFinite(parsedMs) && parsedMs > newestMs) newestMs = parsedMs;
+          }
+          if (newestMs > 0) {
+            cachedSupabaseWindowTimestamps.set(cleanPhone, { lastInboundMs: newestMs, checkedAtMs: Date.now() });
+            return (Date.now() - newestMs) <= WINDOW_24H_SAFETY_MS;
+          }
+        } else {
+          // Confirmed no 24h record in Supabase -> cold window
+          cachedSupabaseWindowTimestamps.set(cleanPhone, { lastInboundMs: 0, checkedAtMs: Date.now() });
+          return false;
+        }
+      }
+    } catch (supErr) {
+      console.warn('[Proactive 24h Window Lookup Fallback]:', supErr.message);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // Fallback to whatsapp.js boolean if available
+  if (typeof check24hFn === 'function') {
+    try {
+      return Boolean(check24hFn(cleanPhone));
+    } catch (e) {}
+  }
+  return true;
+}
+
+function markRecipient24hWindowWarmInServerCache(phone) {
+  const cleanPhone = String(phone || '').replace(/\D/g, '');
+  if (!cleanPhone) return;
+  const now = Date.now();
+  cachedSupabaseWindowTimestamps.set(cleanPhone, { lastInboundMs: now, checkedAtMs: now });
+  if (cleanPhone.length === 10) cachedSupabaseWindowTimestamps.set('1' + cleanPhone, { lastInboundMs: now, checkedAtMs: now });
+  else if (cleanPhone.length === 11 && cleanPhone.startsWith('1')) cachedSupabaseWindowTimestamps.set(cleanPhone.slice(1), { lastInboundMs: now, checkedAtMs: now });
+}
+
+CONFIG.isRecipient24hWindowOpenProactive = isRecipient24hWindowOpenProactive;
+CONFIG.markRecipient24hWindowWarmInServerCache = markRecipient24hWindowWarmInServerCache;
+
+/**
  * Window-aware internal team dispatch helper:
- * 1. If recipient's 24h window is known COLD -> dispatches via live APPROVED WABA Utility template.
- * 2. If recipient's 24h window appears OPEN -> sends rich interactive buttons or free-form message,
- *    and if Meta synchronously rejects with Error 131047 (e.g. cold after reboot for Rob, Morris, Ranjit),
- *    automatically falls back to the approved WABA template so delivery never drops.
+ * 1. Proactively verifies 24h session state across RAM + Supabase `whatsapp_window_state`.
+ *    If COLD -> dispatches immediately via live APPROVED WABA Utility template (`titan_ops_alert`)
+ *    with zero `131047` bounce delay.
+ * 2. If OPEN -> sends rich interactive buttons or free-form message, with synchronous & async
+ *    `131047` template fallback safety net.
  */
 async function sendInternalOpsMessageWindowAware(config, recipientPhone, opts = {}) {
   const cfg = config || CONFIG;
@@ -5684,15 +7342,7 @@ async function sendInternalOpsMessageWindowAware(config, recipientPhone, opts = 
     requestedBy = 'Titan OS'
   } = opts;
 
-  let windowOpen = true;
-  const check24hFn = whatsapp?.isWithin24hWindow || whatsapp?.isWithin24HourWindow;
-  if (typeof check24hFn === 'function') {
-    try {
-      windowOpen = Boolean(check24hFn(cleanPhone));
-    } catch (e) {
-      windowOpen = true;
-    }
-  }
+  const windowOpen = await isRecipient24hWindowOpenProactive(cfg, cleanPhone);
 
   const sendColdTemplateFallback = async () => {
     if (typeof cfg.dispatchColdOpsAlertTemplate === 'function') {
@@ -5718,7 +7368,10 @@ async function sendInternalOpsMessageWindowAware(config, recipientPhone, opts = 
 
   if (!windowOpen) {
     const coldAttempt = await sendColdTemplateFallback();
-    if (coldAttempt && coldAttempt.ok) return coldAttempt;
+    if (coldAttempt && coldAttempt.ok) {
+      console.log('[Proactive Cold-Window Dispatch] Sent Utility template directly to +' + cleanPhone + ' (' + alertTitle + ')');
+      return coldAttempt;
+    }
   }
 
   try {
@@ -5999,7 +7652,7 @@ async function handleBroadcastAssignmentAction(buttonId, worker, callerIdentity,
       return await whatsapp.sendWhatsAppMessage(
         CONFIG,
         dispatchTarget,
-        ('🔒 *Already Claimed*\n*' + tracker.claimedByName + '* currently holds "' + tracker.title + '" (' + tracker.siteName + '). Ask them to tap *Unclaim / Give Back* (or say *"Ranjeet/I have the ticket now"*) to transfer it.')
+        ('🔒 *Already Claimed*\n*' + tracker.claimedByName + '* currently holds "' + tracker.title + '" (' + tracker.siteName + '). Ask them to tap *Unclaim / Give Back* (or say *"Ranjit/I have the ticket now"*) to transfer it.')
       );
     }
 
@@ -6070,6 +7723,12 @@ async function handleBroadcastAssignmentAction(buttonId, worker, callerIdentity,
       getCachedOpenAssignments(true).catch(() => {});
     }
 
+    // Clear open prospect merge state once a Sales Lead is claimed or completed
+    if (tracker?.clientPhone) {
+      const cleanClient = String(tracker.clientPhone).replace(/\D/g, '');
+      if (cleanClient) recentUnclaimedProspectLeads.delete(cleanClient);
+    }
+
     if (tracker) {
       if (isDone) {
         activeAssignmentBroadcasts.delete(assignmentId);
@@ -6102,13 +7761,25 @@ async function handleBroadcastAssignmentAction(buttonId, worker, callerIdentity,
       });
     }
 
+    // Route peer-lock notifications through `sendInternalOpsMessageWindowAware` (Item #15)
+    // so cold-window teammates (Rob, Thomas, Ranjit) receive `titan_ops_alert` directly with zero 131047 failure!
     if (tracker && Array.isArray(tracker.targetPhones)) {
       const peerMsg = isDone
         ? ('✅ *Completed by ' + callerIdentity.name + ':* ' + label)
         : ('🔒 *Claimed by ' + callerIdentity.name + ':* ' + label + '\n_Stand down — ' + callerIdentity.name + ' owns this ticket._');
+      const peerAlertTitle = isDone
+        ? ('Completed by ' + callerIdentity.name + ' — ' + (tracker.siteName || 'Bounce Padel'))
+        : ('Claimed by ' + callerIdentity.name + ' — ' + (tracker.siteName || 'Bounce Padel'));
+      const peerAlertDetails = (tracker.title || 'Ticket') + (isDone ? ' marked complete.' : (' claimed by ' + callerIdentity.name + ' — stand down.'));
+
       for (const peerPhone of tracker.targetPhones) {
         if (peerPhone === speakerPhone || peerPhone === dispatchTarget) continue;
-        await whatsapp.sendWhatsAppMessage(CONFIG, peerPhone, peerMsg).catch(() => {});
+        await sendInternalOpsMessageWindowAware(CONFIG, peerPhone, {
+          text: peerMsg,
+          alertTitle: peerAlertTitle,
+          alertDetails: peerAlertDetails,
+          requestedBy: callerIdentity.name
+        }).catch(() => {});
       }
     }
   } catch (err) {
@@ -6116,8 +7787,8 @@ async function handleBroadcastAssignmentAction(buttonId, worker, callerIdentity,
     await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('⚠️ Failed to update ticket status: ' + err.message));
   }
 }
-// === END OF CHUNK 7 OF 14 ===
-// === START OF CHUNK 8 OF 14 ===
+// === END OF CHUNK 7 OF 18 ===
+// === START OF CHUNK 8 OF 18 ===
 // ====================================================================
 // 3B. OUTBOUND GMAIL COPILOT FOR SCREENSHOT LEADS (AUTO-POLLER DISABLED)
 // ====================================================================
@@ -6274,19 +7945,27 @@ async function sendGmailViaOAuth(config, toEmail, subject, bodyText, emailOption
       return { ok: false, reason: 'Missing recipient email address' };
     }
 
-    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        client_id: clientId,
-        client_secret: clientSecret,
-        refresh_token: refreshToken,
-        grant_type: 'refresh_token'
-      })
-    });
+    const tokenCtrl = new AbortController();
+    const tokenTimer = setTimeout(() => tokenCtrl.abort(), 15000);
+    let tokenRes = null;
+    try {
+      tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: clientId,
+          client_secret: clientSecret,
+          refresh_token: refreshToken,
+          grant_type: 'refresh_token'
+        }),
+        signal: tokenCtrl.signal
+      });
+    } finally {
+      clearTimeout(tokenTimer);
+    }
 
-    if (!tokenRes.ok) {
-      const errBody = await tokenRes.text().catch(() => '');
+    if (!tokenRes || !tokenRes.ok) {
+      const errBody = tokenRes ? await tokenRes.text().catch(() => '') : '';
       let parsedReason = '';
       try {
         const j = JSON.parse(errBody);
@@ -6294,10 +7973,10 @@ async function sendGmailViaOAuth(config, toEmail, subject, bodyText, emailOption
       } catch (e) {
         parsedReason = errBody.slice(0, 140);
       }
-      console.error('[Gmail Dispatch] OAuth token exchange failed:', tokenRes.status, errBody);
+      console.error('[Gmail Dispatch] OAuth token exchange failed:', tokenRes ? tokenRes.status : 'NET', errBody);
       return {
         ok: false,
-        reason: ('Google OAuth HTTP ' + tokenRes.status + (parsedReason ? (': ' + parsedReason) : ' — verify GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET / GMAIL_REFRESH_TOKEN match the same OAuth client & have gmail.send scope'))
+        reason: ('Google OAuth HTTP ' + (tokenRes ? tokenRes.status : 'NET') + (parsedReason ? (': ' + parsedReason) : ' — verify GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET / GMAIL_REFRESH_TOKEN match the same OAuth client & have gmail.send scope'))
       };
     }
 
@@ -6342,28 +8021,43 @@ async function sendGmailViaOAuth(config, toEmail, subject, bodyText, emailOption
     const reqBody = { raw: rawEncoded };
     if (emailOptions?.threadId) reqBody.threadId = String(emailOptions.threadId).trim();
 
-    let sendRes = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
-      method: 'POST',
-      headers: {
-        'Authorization': ('Bearer ' + (accessToken)),
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(reqBody)
-    });
-
-    if (!sendRes.ok && reqBody.threadId && (sendRes.status === 400 || sendRes.status === 404)) {
+    const sendCtrl = new AbortController();
+    const sendTimer = setTimeout(() => sendCtrl.abort(), 20000);
+    let sendRes = null;
+    try {
       sendRes = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
         method: 'POST',
         headers: {
           'Authorization': ('Bearer ' + (accessToken)),
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ raw: rawEncoded })
+        body: JSON.stringify(reqBody),
+        signal: sendCtrl.signal
       });
+    } finally {
+      clearTimeout(sendTimer);
     }
 
-    if (!sendRes.ok) {
-      const sendErrText = await sendRes.text().catch(() => '');
+    if (sendRes && !sendRes.ok && reqBody.threadId && (sendRes.status === 400 || sendRes.status === 404)) {
+      const retryCtrl = new AbortController();
+      const retryTimer = setTimeout(() => retryCtrl.abort(), 20000);
+      try {
+        sendRes = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+          method: 'POST',
+          headers: {
+            'Authorization': ('Bearer ' + (accessToken)),
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ raw: rawEncoded }),
+          signal: retryCtrl.signal
+        });
+      } finally {
+        clearTimeout(retryTimer);
+      }
+    }
+
+    if (!sendRes || !sendRes.ok) {
+      const sendErrText = sendRes ? await sendRes.text().catch(() => '') : '';
       let apiMsg = '';
       try {
         const sj = JSON.parse(sendErrText);
@@ -6371,10 +8065,10 @@ async function sendGmailViaOAuth(config, toEmail, subject, bodyText, emailOption
       } catch (e) {
         apiMsg = sendErrText.slice(0, 140);
       }
-      console.error('[Gmail Dispatch] Gmail API send rejected:', sendRes.status, sendErrText);
+      console.error('[Gmail Dispatch] Gmail API send rejected:', sendRes ? sendRes.status : 'NET', sendErrText);
       return {
         ok: false,
-        reason: ('Gmail API HTTP ' + sendRes.status + (apiMsg ? (': ' + apiMsg) : ' — ensure refresh token includes https://www.googleapis.com/auth/gmail.send scope'))
+        reason: ('Gmail API HTTP ' + (sendRes ? sendRes.status : 'NET') + (apiMsg ? (': ' + apiMsg) : ' — ensure refresh token includes https://www.googleapis.com/auth/gmail.send scope'))
       };
     }
 
@@ -6599,7 +8293,7 @@ async function executeDraftingMode(config, rawText, audioBuffer, mimeType, exist
 }
 
 // ====================================================================
-// 3C. MULTIMODAL TWO-WAY CLIENT JOY CANNON CONCIERGE & EXECUTIVE REPLY
+// 3C. MULTIMODAL TWO-WAY CLIENT JOY CANNON CONCIERGE & 8S PROSPECT LEAD COALESCER
 // ====================================================================
 async function downloadMetaMediaBuffer(config, mediaId, timeoutMs = 20000) {
   if (!config?.meta?.accessToken || !mediaId) return null;
@@ -6740,7 +8434,7 @@ async function dispatchExecutiveClientReply(cSession, rawText, audioBuffer, mime
       const prompt = (
         'You are a friendly executive assistant for Bounce Padel.\n' +
         'Transcribe and lightly polish this voice reply to client ' + (cSession.clientName || 'the client') + ' regarding ' + (cSession.siteName || 'their padel court') + '.\n' +
-        'Keep it warm, natural, and concise for WhatsApp (under 400 characters, no subject line). Output ONLY the final reply text.'
+        'Keep it warm, natural, and concise for WhatsApp (under 400 characters, no subject line). If the speaker dictates in French, polish in Canadian French (fr-CA); otherwise polish in English. Output ONLY the final reply text.'
       );
       const res = await callGeminiResilient(CONFIG, {
         contents: [{
@@ -6776,9 +8470,120 @@ async function dispatchExecutiveClientReply(cSession, rawText, audioBuffer, mime
   }
 }
 
+/**
+ * 8-Second External Prospect Opener Coalescer & 10-Minute Unclaimed Lead Merger (Item #16):
+ * When an unrecognized phone (like a new prospect or un-onboarded installer typing
+ * "Hey" -> "Titan" -> "It's Kevon" across 3 rapid bubbles) messages Titan OS:
+ * 1. Coalesces all burst lines arriving within 8 seconds into ONE prospect acknowledgment
+ *    and ONE `TITAN OS | SALES LEAD` broadcast card + ONE `Daily Assignments` row.
+ * 2. If the same unrecognized number sends follow-up lines within 10 minutes while their
+ *    Sales Lead ticket is still open/unclaimed, appends the note cleanly onto that existing
+ *    Airtable `Daily Assignments` row instead of spawning duplicate lead tickets.
+ */
+async function flushCoalescedExternalProspectLead(cleanSpeaker) {
+  const bucket = pendingProspectCoalescer.get(cleanSpeaker);
+  if (!bucket) return;
+  pendingProspectCoalescer.delete(cleanSpeaker);
+
+  try {
+    const mergedText = bucket.lines.filter(Boolean).join(' — ').slice(0, 650) || '[Inbound Prospect Inquiry]';
+    const firstPhoto = bucket.photoUrls.find(Boolean) || null;
+    const displayClient = bucket.displayClient || ('+' + cleanSpeaker);
+
+    // Check if an unclaimed open Sales Lead already exists for this phone within the last 10 minutes
+    const existingOpen = recentUnclaimedProspectLeads.get(cleanSpeaker);
+    if (
+      existingOpen &&
+      existingOpen.assignmentId &&
+      !existingOpen.assignmentId.startsWith('tmp_') &&
+      (Date.now() - (existingOpen.updatedAtMs || 0) <= PROSPECT_OPEN_LEAD_MERGE_TTL_MS)
+    ) {
+      const tracker = activeAssignmentBroadcasts.get(existingOpen.assignmentId);
+      const isAlreadyClaimed = Boolean(tracker?.claimedByPhone);
+
+      if (!isAlreadyClaimed) {
+        existingOpen.summaryLines.push(mergedText);
+        existingOpen.updatedAtMs = Date.now();
+        try {
+          const recs = await fetchAllAirtableRecords(
+            airtableSchemaCache.assignmentsTable,
+            ('RECORD_ID()=\'' + existingOpen.assignmentId + '\'')
+          );
+          if (recs.length > 0) {
+            const prevNotes = String(recs[0].fields?.['Notes'] || '');
+            const appendLine = ('[' + new Date().toISOString() + '] Follow-up from ' + displayClient + ': "' + mergedText + '"' + (firstPhoto ? (' | Photo: ' + firstPhoto) : ''));
+            await airtableWriteWithAutoDrop('Daily Assignments', {
+              'Notes': prevNotes ? (prevNotes + '\n' + appendLine) : appendLine
+            }, existingOpen.assignmentId);
+          }
+        } catch (mergeErr) {
+          console.warn('[Prospect Lead Merge Warning]:', mergeErr.message);
+        }
+
+        // Send a lightweight 1-line update to Sales/Executive without creating a second ticket or second auto-ack
+        const targetPhones = Array.isArray(tracker?.targetPhones) && tracker.targetPhones.length > 0
+          ? tracker.targetPhones
+          : (CONFIG.meta?.targetVerifiedPhone ? [CONFIG.meta.targetVerifiedPhone] : []);
+
+        const followMsg =
+          '💬 *Prospect Follow-Up (' + displayClient + ')*\n' +
+          '📝 _Appended to open Sales Lead:_ "' + mergedText + '"' +
+          (firstPhoto ? ('\n📸 ' + firstPhoto) : '');
+
+        for (const p of targetPhones) {
+          await sendInternalOpsMessageWindowAware(CONFIG, p, {
+            text: followMsg,
+            buttons: [
+              { id: ('CLAIM_ASSIGN_' + existingOpen.assignmentId), title: 'Claim Lead' },
+              { id: ('DONE_ASSIGN_' + existingOpen.assignmentId), title: 'Mark Complete' },
+              { id: ('REPLY_CLIENT_' + cleanSpeaker), title: 'Reply to Client' }
+            ],
+            alertTitle: ('Prospect Follow-Up — ' + displayClient),
+            alertDetails: mergedText.slice(0, 260),
+            requestedBy: displayClient
+          }).catch(() => {});
+        }
+        return;
+      }
+    }
+
+    const typedLang = CONFIG.detectTypedMessageLanguageIso(mergedText);
+    const ackText = typedLang === 'fr'
+      ? '🎾 Merci d\'avoir contacté *Bounce Padel* ! Votre message a été transmis à notre équipe — nous vous répondrons sous peu.'
+      : '🎾 Thanks for reaching out to *Bounce Padel*! Your message has been shared with our team—we\'ll be in touch shortly.';
+
+    await whatsapp.sendWhatsAppMessage(CONFIG, bucket.dispatchTarget, ackText);
+
+    const bcast = await broadcastAssignableTicket(CONFIG, {
+      assignmentType: 'Sales',
+      taskCategory: 'Sales',
+      priority: 'High',
+      site: null,
+      allWorkers: bucket.allWorkers,
+      title: 'Inbound WhatsApp Commercial / Referral Inquiry',
+      summary: ('Prospect Message' + (bucket.lines.length > 1 ? (' (' + bucket.lines.length + ' messages coalesced)') : '') + ': "' + mergedText.slice(0, 420) + '"'),
+      requesterLabel: displayClient,
+      clientPhone: cleanSpeaker,
+      clientName: bucket.clientName || ('+' + cleanSpeaker),
+      photoUrl: firstPhoto
+    });
+
+    if (bcast?.assignmentId) {
+      recentUnclaimedProspectLeads.set(cleanSpeaker, {
+        assignmentId: bcast.assignmentId,
+        summaryLines: [mergedText],
+        updatedAtMs: Date.now()
+      });
+    }
+  } catch (err) {
+    console.error('[Prospect Coalescer Flush Error]:', err.message);
+  }
+}
+
 async function handleExternalSubscriberReply(message, speakerPhone, dispatchTarget, allSites, allContacts, allWorkers = []) {
   try {
     const { matchedSites, clientName } = resolveExternalSubscriberContext(speakerPhone, allSites, allContacts);
+    const cleanSpeaker = String(speakerPhone || dispatchTarget || '').replace(/\D/g, '');
     const displayClient = clientName ? ('' + (clientName) + ' (+' + (speakerPhone) + ')') : ('+' + (speakerPhone));
     const msgType = message.type || 'text';
 
@@ -6832,6 +8637,7 @@ async function handleExternalSubscriberReply(message, speakerPhone, dispatchTarg
       const primarySite = matchedSites[0];
       const primarySiteName = getSiteDisplayName(primarySite);
       const siteNamesList = matchedSites.map(s => getSiteDisplayName(s)).join(', ');
+      const isQcClient = matchedSites.some(s => CONFIG.isQuebecSite(s)) || CONFIG.detectTypedMessageLanguageIso(rawMsgText) === 'fr';
 
       const safeCourtProfiles = matchedSites.map(s => {
         const f = s.fields || {};
@@ -6853,24 +8659,27 @@ async function handleExternalSubscriberReply(message, speakerPhone, dispatchTarg
       let isReferralOrSales = sharedContactCards.length > 0;
       let salesScope = sharedContactCards.length > 0 ? ('Client Referral: ' + (sharedContactCards.map(c => c.fullName).join(', '))) : null;
       let extractedSummary = rawMsgText;
-      let clientReplyText = ('🎾 Thanks' + (clientName ? (' ' + (clientName)) : '') + '! We\'ve logged your note for *' + (primarySiteName) + '* and shared it directly with our team.');
+      let clientReplyText = isQcClient
+        ? ('🎾 Merci' + (clientName ? (' ' + clientName) : '') + ' ! Nous avons bien noté votre message pour *' + primarySiteName + '* et l\'avons partagé avec notre équipe.')
+        : ('🎾 Thanks' + (clientName ? (' ' + (clientName)) : '') + '! We\'ve logged your note for *' + (primarySiteName) + '* and shared it directly with our team.');
 
       try {
         const conciergePrompt = (
           'You are the friendly Bounce Padel Client Concierge replying on WhatsApp to a client who just responded to a court update.\n' +
           'Client Name: ' + (clientName || 'Valued Client') + '\n' +
+          'Client Region Hint: ' + (isQcClient ? 'Quebec / French-speaking (reply in natural Québécois Canadian French fr-CA unless the client explicitly wrote in English)' : 'English North America (reply in English, or mirror the client if they wrote in French/Spanish)') + '\n' +
           'Message Type: ' + (msgType) + '\n' +
           'Text / Caption: "' + (rawMsgText) + '"\n\n' +
           'Authorized Court Data (ONLY share facts from this JSON—never invent dates or pricing, and never mention internal tools/Airtable):\n' +
           (JSON.stringify(safeCourtProfiles, null, 2)) + '\n\n' +
           'Return STRICTLY JSON:\n' +
           '{\n' +
-          '  "extracted_message": "if audio is attached, provide the exact English transcript; if an image is attached, describe what the photo shows (combining any caption); otherwise return the client\'s text",\n' +
+          '  "extracted_message": "English summary/transcript for internal Bounce Padel engineering ledger (if audio or French/Spanish text, translate cleanly to English here)",\n' +
           '  "is_service_request": boolean (true if the client is requesting court maintenance, sand top-up, turf brushing/grooming, seam work, net tightening, glass/mesh/light attention, or showing/reporting a physical defect on their court),\n' +
-          '  "service_scope": "short 3-10 word summary of the requested maintenance work if is_service_request is true, else null",\n' +
+          '  "service_scope": "short 3-10 word English summary of the requested maintenance work if is_service_request is true, else null",\n' +
           '  "is_referral_or_sales": boolean (true if the client is referring a friend/club, sharing a contact for a new court, asking to buy/build additional courts, canopies, or requesting a quote/pricing),\n' +
-          '  "sales_scope": "short 3-10 word summary of the referral or new court inquiry if is_referral_or_sales is true, else null",\n' +
-          '  "reply_text": "warm, crisp WhatsApp reply under 320 characters (use \'maintenance\' rather than \'repair\' if discussing service)"\n' +
+          '  "sales_scope": "short 3-10 word English summary of the referral or new court inquiry if is_referral_or_sales is true, else null",\n' +
+          '  "reply_text": "warm, crisp WhatsApp reply under 320 characters in the appropriate client language (use \'maintenance\' / \'entretien\' rather than \'repair\' if discussing service)"\n' +
           '}'
         );
 
@@ -7013,10 +8822,11 @@ async function handleExternalSubscriberReply(message, speakerPhone, dispatchTarg
       return;
     }
 
+    // Unrecognized external prospect -> transcribe media if present, then route into 8-second sliding coalescer
     let leadSummary = rawMsgText;
     if (inlineMediaPart) {
       try {
-        const leadPrompt = 'Briefly transcribe this voice note or describe this photo from a prospective Bounce Padel customer in 1-2 sentences. Output ONLY plain text.';
+        const leadPrompt = 'Briefly transcribe this voice note or describe this photo from a prospective Bounce Padel customer in 1-2 English sentences. Output ONLY plain text.';
         const leadRes = await callGeminiResilient(CONFIG, {
           contents: [{ role: 'user', parts: [{ text: leadPrompt }, inlineMediaPart] }],
           generationConfig: { temperature: 0.1, thinkingConfig: { thinkingBudget: 0 } }
@@ -7029,31 +8839,36 @@ async function handleExternalSubscriberReply(message, speakerPhone, dispatchTarg
       } catch (e) {}
     }
 
-    await whatsapp.sendWhatsAppMessage(
-      CONFIG,
-      dispatchTarget,
-      '🎾 Thanks for reaching out to *Bounce Padel*! Your message has been shared with our team—we\'ll be in touch shortly.'
-    );
+    const existingBucket = pendingProspectCoalescer.get(cleanSpeaker);
+    if (existingBucket) {
+      if (existingBucket.timer) clearTimeout(existingBucket.timer);
+      if (leadSummary) existingBucket.lines.push(leadSummary);
+      if (clientPhotoVaultUrl) existingBucket.photoUrls.push(clientPhotoVaultUrl);
+      existingBucket.timer = setTimeout(() => {
+        flushCoalescedExternalProspectLead(cleanSpeaker).catch(() => {});
+      }, PROSPECT_COALESCE_WINDOW_MS);
+      return;
+    }
 
-    await broadcastAssignableTicket(CONFIG, {
-      assignmentType: 'Sales',
-      taskCategory: 'Sales',
-      priority: 'High',
-      site: null,
+    const bucket = {
+      lines: leadSummary ? [leadSummary] : [],
+      photoUrls: clientPhotoVaultUrl ? [clientPhotoVaultUrl] : [],
+      displayClient,
+      clientName,
+      dispatchTarget,
       allWorkers,
-      title: 'Inbound WhatsApp Commercial / Referral Inquiry',
-      summary: ('Prospect Message: "' + (leadSummary.slice(0, 400)) + '"'),
-      requesterLabel: displayClient,
-      clientPhone: speakerPhone,
-      clientName: clientName || ('+' + (speakerPhone)),
-      photoUrl: clientPhotoVaultUrl
-    });
+      timer: null
+    };
+    bucket.timer = setTimeout(() => {
+      flushCoalescedExternalProspectLead(cleanSpeaker).catch(() => {});
+    }, PROSPECT_COALESCE_WINDOW_MS);
+    pendingProspectCoalescer.set(cleanSpeaker, bucket);
   } catch (err) {
     console.error('[External Subscriber Handler Error]:', err.message);
   }
 }
-// === END OF CHUNK 8 OF 14 ===
-// === START OF CHUNK 9 OF 14 ===
+// === END OF CHUNK 8 OF 18 ===
+// === START OF CHUNK 9 OF 18 ===
 // ====================================================================
 // 3D. SCHEDULED ROLE-PILL DIGESTS, 8 AM MAINT RADAR & HEALTH PULSE
 // ====================================================================
@@ -7073,7 +8888,13 @@ function resolveActivePhonesByRolePill(workers = [], pillMatcherFn) {
       : String(rawRoles || '').split(',').map(r => r.trim().toLowerCase());
     if (!pillMatcherFn(roles)) continue;
 
-    let digits = String(w.fields['WhatsApp Number'] || w.fields['Phone E164'] || w.fields['Phone'] || '').replace(/\D/g, '');
+    let digits = String(
+      w.fields['WhatsApp Number'] ||
+      w.fields['Phone E164'] ||
+      w.fields['Phone'] ||
+      w.fields['Mobile'] ||
+      ''
+    ).replace(/\D/g, '');
     if (digits.length === 10) digits = ('1' + (digits));
     if (digits && digits !== botDigits && !phones.includes(digits)) {
       phones.push(digits);
@@ -7098,11 +8919,33 @@ async function checkAndDispatchScheduledMaintenanceReminders(config, manualReply
     const siteById = new Map();
     allSites.forEach(s => siteById.set(s.id, s));
 
+    // Strictly match maintenance/service visits — exclude Payroll, Sales, Logistics, Expense Receipts, and Advances
     const upcomingMaint = openAssignments.filter(a => {
       const f = a.fields || {};
-      const cat = String(f['Task Category'] || f['Assignment Type'] || '').toLowerCase();
+      const cat = String(f['Task Category'] || '').trim().toLowerCase();
+      const aType = String(f['Assignment Type'] || '').trim().toLowerCase();
+      const notes = String(f['Notes'] || '');
+
+      if (
+        cat === 'payroll' ||
+        cat === 'logistics' ||
+        cat === 'sales' ||
+        aType === 'payroll' ||
+        aType === 'sales'
+      ) {
+        return false;
+      }
+
+      if (/\[(?:EXPENSE RECEIPT|RECEIPT REIMBURSED|REIMBURSED_IMMEDIATELY|PAYROLL SUBMISSION|ADVANCE_FLOAT|MISSING_KIT_ITEM|FIELD REQUEST|FAB DEFECT|BROKEN_TOOL_SIGNAL)/i.test(notes)) {
+        return false;
+      }
+
       const d = String(f['Date'] || '').trim();
-      return (cat.includes('maint') || cat.includes('service')) && (d === todayIso || d === tomorrowIso);
+      const isMaint =
+        cat.includes('maint') ||
+        aType.includes('maint') ||
+        (aType === 'service' && (!cat || cat.includes('maint') || cat.includes('service')));
+      return isMaint && (d === todayIso || d === tomorrowIso);
     });
 
     if (upcomingMaint.length === 0) {
@@ -7118,7 +8961,7 @@ async function checkAndDispatchScheduledMaintenanceReminders(config, manualReply
 
     const lines = upcomingMaint.slice(0, 12).map(a => {
       const f = a.fields || {};
-      const sIds = Array.isArray(f['Sites']) ? f['Sites'] : [];
+      const sIds = Array.isArray(f['Sites']) ? f['Sites'] : (Array.isArray(f['Site']) ? f['Site'] : []);
       const sObj = sIds[0] ? siteById.get(sIds[0]) : null;
       const sName = sObj ? getSiteDisplayName(sObj) : 'General Fleet';
       const d = String(f['Date'] || todayIso);
@@ -7140,6 +8983,11 @@ async function checkAndDispatchScheduledMaintenanceReminders(config, manualReply
     const dedupKey = todayIso + ':' + upcomingMaint.map(a => a.id).sort().join(',');
     if (sentMaintenanceReminderKeys.has(dedupKey)) return;
     sentMaintenanceReminderKeys.add(dedupKey);
+
+    if (typeof acquireAtomicCronLock === 'function') {
+      const lockAcquired = await acquireAtomicCronLock(config, 'MAINT_RADAR_' + todayIso);
+      if (!lockAcquired) return;
+    }
 
     const supPhones = resolveActivePhonesByRolePill(
       allWorkers,
@@ -7170,41 +9018,66 @@ function startProactiveMaintenanceReminderCron() {
         lastMaintenanceRadarDate = todayKey;
         await checkAndDispatchScheduledMaintenanceReminders(CONFIG, null);
       }
-    } catch (e) {}
+    } catch (e) {
+      console.warn('[Maintenance Reminder Interval Warning]:', e.message);
+    }
   }, 15 * 60 * 1000);
 }
 
 async function buildMonthlyRagHealthPulse(config) {
   try {
+    const cfg = config || CONFIG;
     const [sites, workers, contacts, openAssignments, alignment] = await Promise.all([
       getCachedSites(false),
       getCachedWorkers(false),
       getCachedContacts(false),
       getCachedOpenAssignments(false),
       typeof verifyWabaPhoneAlignmentDirect === 'function'
-        ? verifyWabaPhoneAlignmentDirect(config)
-        : Promise.resolve({ phoneFoundInWaba: true, configuredWabaId: config?.meta?.wabaId || 'configured' })
+        ? verifyWabaPhoneAlignmentDirect(cfg)
+        : Promise.resolve({ phoneFoundInWaba: true, configuredWabaId: cfg?.meta?.wabaId || 'configured' })
     ]);
 
     const activeSitesCount = sites.filter(s => !isArchivedOrLostSite(s)).length;
     const archivedSitesCount = sites.length - activeSitesCount;
     const oracleCount = getActiveOracleURIs().length;
     const wabaOk = alignment.phoneFoundInWaba;
-    const qboOk = Boolean(config.qbo.accessToken);
-    const gmailSendOk = Boolean(config.gmail.clientId && config.gmail.clientSecret && config.gmail.refreshToken);
+    const qboOk = Boolean(cfg.qbo?.accessToken);
+    const gmailSendOk = Boolean(cfg.gmail?.clientId && cfg.gmail?.clientSecret && cfg.gmail?.refreshToken);
+    const hostInfo = cfg.runtimeHost || {};
+    const whSnap = typeof getWebhookTelemetrySnapshot === 'function'
+      ? getWebhookTelemetrySnapshot()
+      : { totalWebhooksSinceBoot: 0, lastWebhookReceivedAtIso: null, lastWebhookSummary: 'None since boot' };
+
+    const uptimeTotalMins = Math.max(0, Math.floor((Date.now() - (cfg.bootedAtMs || Date.now())) / 60000));
+    const uptimeHours = Math.floor(uptimeTotalMins / 60);
+    const uptimeRemMins = uptimeTotalMins % 60;
+    const uptimeLabel = uptimeHours > 0 ? (uptimeHours + 'h ' + uptimeRemMins + 'm') : (uptimeRemMins + 'm');
+
+    const cardsList = (cfg.companyCards?.verifiedLast4 || ['9840']).map(c => '*' + c).join(', ');
+    const oracleAgeHours = lastOracleSyncAtMs > 0
+      ? ((Date.now() - lastOracleSyncAtMs) / (60 * 60 * 1000)).toFixed(1) + 'h ago'
+      : 'boot pending';
+
+    const pendingReceiptsCount = (finance && finance.pendingReceiptTriages instanceof Map)
+      ? finance.pendingReceiptTriages.size
+      : 0;
+    const combinedPendingPayroll = pendingPayrollSubmissions.size + pendingReceiptsCount;
 
     return (
-      '🩺 *TITAN OS V6.5.2 | SYSTEM & RAG HEALTH PULSE*\n' +
+      '🩺 *TITAN OS ' + (cfg.version || 'V6.5.3') + ' | SYSTEM & RAG HEALTH PULSE*\n' +
       '──────────────────────────────\n' +
+      ('• *Active Host:* `' + (hostInfo.externalUrl || 'local/unset') + '`\n') +
+      ('• *Container / Commit:* `' + (hostInfo.serviceId || 'unset') + '` (`' + (hostInfo.gitCommit || 'HEAD') + '`) | Uptime: *' + uptimeLabel + '*\n') +
+      ('• *Webhook Ingress:* *' + whSnap.totalWebhooksSinceBoot + '* hit(s)' + (whSnap.lastWebhookReceivedAtIso ? (' | Last: `' + whSnap.lastWebhookReceivedAtIso + '`') : ' _(0 since boot)_') + '\n') +
       ('• *Airtable Ledger:* 🟢 ' + (activeSitesCount) + ' Active Sites (' + archivedSitesCount + ' Archived) | ' + (workers.length) + ' Workers | ' + (contacts.length) + ' Contacts\n') +
-      ('• *Open Queue:* ' + (openAssignments.length) + ' Active Tickets | Staged Kits: ' + (activeInstallKitBatches.size) + ' | Pending Payroll: ' + (pendingPayrollSubmissions.size) + '\n') +
+      ('• *Open Queue:* ' + (openAssignments.length) + ' Active Tickets | Staged Kits: ' + (activeInstallKitBatches.size) + ' | Pending Payroll/Receipts: ' + combinedPendingPayroll + ' | Floats: ' + (activeWorkerTravelFloats.size) + '\n') +
       ('• *Schema Auto-Healer:* ' + (schemaDriftEventCount) + ' Drift Events Handled\n') +
-      ('• *Oracle Blueprints (Gemini File API):* ' + (oracleCount > 0 ? ('🟢 ' + oracleCount + ' PDFs Active') : '🟡 0 PDFs Cached') + '\n') +
+      ('• *Oracle Blueprints (Gemini File API):* ' + (oracleCount > 0 ? ('🟢 ' + oracleCount + ' PDFs Active _(Synced ' + oracleAgeHours + ' — 24h TTL)_') : '🟡 0 PDFs Cached') + '\n') +
       ('• *Meta WABA Alignment:* ' + (wabaOk ? ('🟢 Matched (`' + (alignment.owningWabaId || alignment.configuredWabaId) + '`)') : ('🔴 Mismatch (`' + alignment.configuredWabaId + '`)')) + '\n') +
-      ('• *QuickBooks Vault:* ' + (qboOk ? '🟢 Token Hydrated (Strict Sequential Numeric Invoices)' : '🟡 Pending Refresh') + '\n') +
+      ('• *QuickBooks & Cards:* ' + (qboOk ? '🟢 Token Hydrated (Sequential Numeric Invoices)' : '🟡 Pending Refresh') + ' | Verified BPC Visa: `' + cardsList + '`\n') +
       ('• *Lead & Email Mode:* 🟢 Screenshot -> Sales Fan-Out Active (Gmail Auto-Poller Off' + (gmailSendOk ? ', Outbound OAuth Ready' : '') + ')\n') +
       '──────────────────────────────'
-    );
+    ).slice(0, 4000);
   } catch (err) {
     return ('⚠️ Failed to build Health Pulse: ' + (err.message));
   }
@@ -7225,9 +9098,15 @@ function startFridayNewsletterCron() {
 
   setTimeout(async () => {
     try {
-      await dispatchExecutiveNewsletter();
-      if (finance && typeof finance.dispatchBookkeepingWeeklyDigest === 'function') {
-        await finance.dispatchBookkeepingWeeklyDigest(CONFIG, (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m));
+      const friKey = 'FRIDAY_BRIEF_' + nextFriday.toISOString().split('T')[0];
+      const canRun = typeof acquireAtomicCronLock === 'function'
+        ? await acquireAtomicCronLock(CONFIG, friKey)
+        : true;
+      if (canRun) {
+        await dispatchExecutiveNewsletter();
+        if (finance && typeof finance.dispatchBookkeepingWeeklyDigest === 'function') {
+          await finance.dispatchBookkeepingWeeklyDigest(CONFIG, (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m));
+        }
       }
     } catch (cronErr) {
       console.error('[Friday Digest Cron Error]:', cronErr.message);
@@ -7251,6 +9130,11 @@ function startMonthEndBookkeepingInventoryCron() {
 
       if (day === lastDayOfMonth && hour >= 17 && lastMonthEndDigestPeriod !== periodKey) {
         lastMonthEndDigestPeriod = periodKey;
+        const canRun = typeof acquireAtomicCronLock === 'function'
+          ? await acquireAtomicCronLock(CONFIG, 'MONTH_END_INV_' + periodKey)
+          : true;
+        if (!canRun) return;
+
         if (inventory && typeof inventory.buildBookkeepingInventoryDigest === 'function') {
           const workers = await getCachedWorkers(true);
           const bookkeeperPhones = resolveActivePhonesByRolePill(
@@ -7300,17 +9184,21 @@ async function dispatchExecutiveNewsletter() {
   let darkMatterContent = '• No actionable field intelligence signals detected this week.';
 
   if (CONFIG.supabase.url && CONFIG.supabase.serviceRoleKey) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
     try {
       const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-      const url = ('' + (CONFIG.supabase.url) + '/rest/v1/' + (CONFIG.supabase.tableDarkMatter) + '?created_at=gte.' + (sevenDaysAgo) + '&order=created_at.desc&limit=50');
+      const url = ('' + (CONFIG.supabase.url) + '/rest/v1/' + (CONFIG.supabase.tableDarkMatter) + '?site_name=neq.__CRON_LOCK__&created_at=gte.' + (sevenDaysAgo) + '&order=created_at.desc&limit=50');
 
       const res = await fetch(url, {
         method: 'GET',
         headers: {
           'apikey': CONFIG.supabase.serviceRoleKey,
           'Authorization': ('Bearer ' + (CONFIG.supabase.serviceRoleKey))
-        }
+        },
+        signal: controller.signal
       });
+      clearTimeout(timer);
 
       if (res.ok) {
         const rawVault = await res.json();
@@ -7321,7 +9209,7 @@ async function dispatchExecutiveNewsletter() {
             'Review the following unstructured field & team pulse notes collected over the past 7 days:\n"""\n' +
             (chatterContext) + '\n"""\n' +
             'Synthesize into a neutral, bulleted FIELD INTELLIGENCE SIGNAL for leadership:\n' +
-            '1. Material / Hardware observations (highlight any [MISSING_KIT_ITEM] shortages)\n' +
+            '1. Material / Hardware observations (highlight any [MISSING_KIT_ITEM] shortages or [BROKEN_TOOL_SIGNAL] tool failures)\n' +
             '2. Installation friction\n' +
             '3. Inventory or supplier issues\n' +
             '4. Team / Seasonal pressure patterns (keep strictly neutral & non-disciplinary)\n' +
@@ -7342,6 +9230,7 @@ async function dispatchExecutiveNewsletter() {
         }
       }
     } catch (e) {
+      clearTimeout(timer);
       console.error('[Newsletter Engine] Error compiling field signals:', e.message);
     }
   }
@@ -7362,13 +9251,17 @@ async function dispatchExecutiveNewsletter() {
     }
   }
 
+  const pendingPayrollWarning = pendingPayrollSubmissions.size > 0
+    ? ('\n⏳ *Untapped Staged Payroll Items:* ' + pendingPayrollSubmissions.size + ' _(send `/pending` to review)_')
+    : '';
+
   const msg = (
     '📊 *TITAN OS | WEEKLY EXECUTIVE BRIEFING*\n' +
     '━━━━━━━━━━━━━━━━━━━━\n' +
     '*FLEET CAPACITY*\n' +
     ('🏗️ Active Installs Underway: ' + (activeBuilds) + '\n') +
     ('🎾 Maintained VIP Assets: ' + (nominalMaintenance) + '\n') +
-    ('🛠️ Open Fleet Work Orders: ' + (openTickets) + (returnablesLine) + '\n') +
+    ('🛠️ Open Fleet Work Orders: ' + (openTickets) + (returnablesLine) + (pendingPayrollWarning) + '\n') +
     scheduleBlock +
     ('' + (leverageSection)) +
     '━━━━━━━━━━━━━━━━━━━━\n' +
@@ -7395,13 +9288,24 @@ async function dispatchExecutiveNewsletter() {
       requestedBy: 'Titan OS Weekly Scheduler'
     });
     if (fabReport) {
-      await whatsapp.sendWhatsAppMessage(CONFIG, phone, fabReport).catch(() => {});
+      await sendInternalOpsMessageWindowAware(CONFIG, phone, {
+        text: fabReport,
+        alertTitle: 'Friday Fabrication & Backlog Digest',
+        alertDetails: 'Weekly fabrication & backlog summary ready.',
+        requestedBy: 'Titan OS Weekly Scheduler'
+      }).catch(() => {});
     }
   }
 }
 
+CONFIG.resolveActivePhonesByRolePill = resolveActivePhonesByRolePill;
+CONFIG.checkAndDispatchScheduledMaintenanceReminders = checkAndDispatchScheduledMaintenanceReminders;
+CONFIG.buildMonthlyRagHealthPulse = buildMonthlyRagHealthPulse;
+CONFIG.dispatchExecutiveNewsletter = dispatchExecutiveNewsletter;
+// === END OF CHUNK 9 OF 18 ===
+// === START OF CHUNK 10 OF 18 ===
 // ====================================================================
-// 4A-KIT. INSTALL KIT BOM CHECKLIST, KIT-01 BULK CUSTODY & COLD SIGN-OFF
+// 4A-KIT. INSTALL KIT BOM CHECKLIST, KIT-01 BULK CUSTODY, 19/19 GUARD & HQ BREADCRUMB
 // ====================================================================
 
 function stripServerJsonFences(raw) {
@@ -7484,6 +9388,23 @@ function extractKitBatchCodeFromText(rawText = '') {
   return 'KIT-' + String(num).padStart(2, '0');
 }
 
+/**
+ * Deterministic check for explicit shortage words across English, Spanish, French, Swahili, and Hindi.
+ * Used by the 19/19 False-Shortage Guard (Item #11) so affirmative full-kit sign-offs never
+ * hallucinate missing items when the worker simply didn't read all 19 SKU names aloud one by one.
+ */
+function textHasExplicitShortageLanguage(rawText = '') {
+  const s = String(rawText || '').trim();
+  if (!s) return false;
+  // Exclude explicit negations of shortages ("nothing missing", "zero missing", "no missing items", "sin faltantes", "rien ne manque")
+  const strippedSafeNegations = s
+    .replace(/\b(?:nothing|none|zero|0|no\s+items?|not\s+a\s+thing)\s+(?:is\s+|are\s+)?(?:missing|short)\b/gi, ' ')
+    .replace(/\b(?:no|zero|0)\s+(?:missing|shortages?)\b/gi, ' ')
+    .replace(/\b(?:sin\s+faltantes|nada\s+falta|no\s+falta\s+nada|rien\s+ne\s+manque|aucun\s+manquant|hakuna\s+kinachokosekana)\b/gi, ' ');
+
+  return /\b(?:missing|short\s+on|shortage|except(?:\s+for)?|minus|without|forgot|forgotten|left\s+out|didn'?t\s+(?:pack|send|include|have)|don'?t\s+have|out\s+of|need\s+more|no\s+shims|falta|faltan|faltante|manque|manquent|manquant|inakosekana|kosekana|kam\s+hai|nahi\s+hai)\b/i.test(strippedSafeNegations);
+}
+
 function detectBulkKitCustodyOrBindIntent(rawText = '') {
   const s = String(rawText || '').trim();
   if (!s) return null;
@@ -7511,6 +9432,34 @@ function detectBulkKitCustodyOrBindIntent(rawText = '') {
   return null;
 }
 
+/**
+ * Sends a concise 2-line Executive / iNOC HQ breadcrumb whenever a shop or field worker
+ * stages, binds, or signs off on an Install Kit (unless Executive HQ is the caller themselves).
+ */
+async function notifyExecutiveKitLifecycleBreadcrumb(config, callerPhone, dispatchTarget, titleLine, detailLine) {
+  const cfg = config || CONFIG;
+  try {
+    const execPhone = String(cfg?.meta?.targetVerifiedPhone || '').replace(/\D/g, '');
+    const cleanCaller = String(callerPhone || '').replace(/\D/g, '');
+    const cleanTarget = String(dispatchTarget || '').replace(/\D/g, '');
+    if (!execPhone || execPhone === cleanCaller || execPhone === cleanTarget) return;
+
+    const msg = ('🧰 *' + titleLine + '*\n' + detailLine).slice(0, 900);
+    if (typeof sendInternalOpsMessageWindowAware === 'function') {
+      await sendInternalOpsMessageWindowAware(cfg, execPhone, {
+        text: msg,
+        alertTitle: titleLine,
+        alertDetails: detailLine,
+        requestedBy: 'Titan OS Kit Custody'
+      });
+    } else {
+      await whatsapp.sendWhatsAppMessage(cfg, execPhone, msg);
+    }
+  } catch (err) {
+    console.warn('[Kit HQ Breadcrumb Warning]:', err.message);
+  }
+}
+
 async function handleBulkKitCustodyFlow({
   config,
   rawText = '',
@@ -7529,6 +9478,7 @@ async function handleBulkKitCustodyFlow({
   if (!resolved) return false;
 
   if (resolved.action === 'LIST_KITS') {
+    console.log('[Install Kit Custody] ' + (callerIdentity?.name || speakerPhone) + ' requested active kit list (' + activeInstallKitBatches.size + ' staged).');
     if (activeInstallKitBatches.size === 0) {
       await whatsapp.sendWhatsAppMessage(
         cfg,
@@ -7558,7 +9508,7 @@ async function handleBulkKitCustodyFlow({
 
   if (resolved.action === 'STAGE_BULK_KIT') {
     const kitCode = allocateNextInstallKitCode();
-    const kitItems = await fetchInstallKitBomItems(cfg, false);
+    const kitItems = await fetchInstallKitBomItems(cfg, true);
     const packer = callerIdentity?.name || 'Shop Lead';
 
     activeInstallKitBatches.set(kitCode, {
@@ -7581,6 +9531,8 @@ async function handleBulkKitCustodyFlow({
       createdAtMs: Date.now()
     });
 
+    console.log('[Install Kit Custody] Staged unbound bulk batch ' + kitCode + ' (' + kitItems.length + ' BOM items) by ' + packer + '.');
+
     const itemLines = kitItems.length > 0
       ? kitItems.map((it, idx) => ('' + (idx + 1) + '. ' + (it.isAvailable ? '•' : '⚠️') + ' *' + it.name + '*' + (it.stdBomQty ? (' [BOM: ' + it.stdBomQty + ']') : '')))
       : ['_No items flagged `Install Kit BOM = Yes` in Airtable Inventory yet._'];
@@ -7598,6 +9550,14 @@ async function handleBulkKitCustodyFlow({
       '2️⃣ *Sign-Off:* Send a voice note or video confirming `' + kitCode + '` is complete (or call out missing items).\n' +
       '3️⃣ *Bind Later:* When loading the truck, say *"Assign ' + kitCode + ' to [Court Name]"*.').slice(0, 4000)
     );
+
+    await notifyExecutiveKitLifecycleBreadcrumb(
+      cfg,
+      speakerPhone,
+      dispatchTarget,
+      ('INSTALL KIT STAGED — ' + kitCode),
+      (packer + ' opened unbound hardware batch `' + kitCode + '` (' + kitItems.length + ' BOM SKUs — awaiting sign-off).')
+    );
     return true;
   }
 
@@ -7609,7 +9569,10 @@ async function handleBulkKitCustodyFlow({
       .replace(/\s+/g, ' ')
       .trim();
 
-    const targetSite = findMatchingSite(allSites, strippedHint || rawText, boundSite, lookupMaps, { speakerPhone });
+    const targetSite = findMatchingSite(allSites, strippedHint || rawText, boundSite, lookupMaps, {
+      speakerPhone,
+      strictExplicitOnly: Boolean(strippedHint)
+    });
     if (!targetSite?.id) {
       await whatsapp.sendWhatsAppMessage(
         cfg,
@@ -7634,6 +9597,8 @@ async function handleBulkKitCustodyFlow({
     existingBatch.boundSiteName = siteName;
     activeInstallKitBatches.set(kitCode, existingBatch);
 
+    console.log('[Install Kit Custody] Bound ' + kitCode + ' -> "' + siteName + '" by ' + (callerIdentity?.name || speakerPhone) + ' (signedOff=' + existingBatch.signedOff + ').');
+
     const prevNote = String(targetSite.fields?.['Last Note'] || '');
     const custodyStamp =
       '[KIT CUSTODY BOUND] ' + kitCode + ' -> ' + siteName + ' by ' + (callerIdentity?.name || 'Logistics') +
@@ -7656,6 +9621,14 @@ async function handleBulkKitCustodyFlow({
         (existingBatch.missingItems?.length > 0 ? (' _(Short: ' + existingBatch.missingItems.join(', ') + ')_') : '') + '\n') +
       '──────────────────────────────\n' +
       '✅ Custody recorded on `Sites` ledger.'
+    );
+
+    await notifyExecutiveKitLifecycleBreadcrumb(
+      cfg,
+      speakerPhone,
+      dispatchTarget,
+      ('KIT CUSTODY BOUND — ' + kitCode + ' -> ' + siteName),
+      ((callerIdentity?.name || 'Logistics') + ' assigned `' + kitCode + '` to *' + siteName + '* (' + (existingBatch.signedOff ? 'Signed Off' : 'Pending Sign-Off') + ').')
     );
     return true;
   }
@@ -7711,10 +9684,13 @@ async function handleInstallKitCommand({
 
     const existingBatch = explicitKitCode ? activeInstallKitBatches.get(explicitKitCode) : null;
     const targetSite = queryArg
-      ? findMatchingSite(allSites, queryArg, boundSite, lookupMaps, { speakerPhone })
+      ? findMatchingSite(allSites, queryArg, boundSite, lookupMaps, { speakerPhone, strictExplicitOnly: true })
       : (existingBatch?.boundSiteId ? allSites.find(s => s.id === existingBatch.boundSiteId) : boundSite);
 
     const kitCode = explicitKitCode || (!targetSite ? allocateNextInstallKitCode() : null);
+    // Always force-refresh inventory cache on explicit `/installkit` command so recent Airtable `Install Kit BOM = Yes` edits show up immediately
+    const kitItems = await fetchInstallKitBomItems(config, true);
+
     if (kitCode && !activeInstallKitBatches.has(kitCode)) {
       activeInstallKitBatches.set(kitCode, {
         kitCode,
@@ -7723,7 +9699,7 @@ async function handleInstallKitCommand({
         boundSiteName: targetSite ? getSiteDisplayName(targetSite) : null,
         signedOff: false,
         confirmedCount: 0,
-        totalCount: 0,
+        totalCount: kitItems.length,
         missingItems: [],
         createdAtMs: Date.now()
       });
@@ -7733,7 +9709,7 @@ async function handleInstallKitCommand({
       ? getSiteDisplayName(targetSite)
       : (kitCode ? ('Unbound Bulk Batch ' + kitCode) : 'Unbound / General Kit');
 
-    const kitItems = await fetchInstallKitBomItems(config, false);
+    console.log('[Install Kit Checklist] ' + (callerIdentity?.name || speakerPhone) + ' pulled /installkit for "' + siteName + '" (' + kitItems.length + ' BOM items' + (kitCode ? (', batch=' + kitCode) : '') + ').');
 
     if (kitItems.length === 0) {
       return await whatsapp.sendWhatsAppMessage(
@@ -7824,6 +9800,8 @@ async function recordMissingKitItemSignal(config, {
     const todayIso = new Date().toISOString().split('T')[0];
     const kitTag = kitCode ? (' [' + kitCode + ']') : '';
 
+    console.log('[Install Kit Shortage] ' + speaker + ' @ "' + siteName + '"' + kitTag + ' flagged missing: ' + joinedItems);
+
     const daPayload = {
       'Assignment Type': 'Service',
       'Task Category': 'Logistics',
@@ -7841,23 +9819,30 @@ async function recordMissingKitItemSignal(config, {
     });
 
     if (config?.supabase?.url && config?.supabase?.serviceRoleKey) {
-      const url = ('' + (config.supabase.url) + '/rest/v1/' + (config.supabase.tableDarkMatter));
-      await fetch(url, {
-        method: 'POST',
-        headers: {
-          'apikey': config.supabase.serviceRoleKey,
-          'Authorization': ('Bearer ' + (config.supabase.serviceRoleKey)),
-          'Content-Type': 'application/json',
-          'Prefer': 'return=minimal'
-        },
-        body: JSON.stringify({
-          site_name: siteName,
-          raw_text: ('[MISSING_KIT_ITEM]' + kitTag + ' ' + speaker + ': ' + String(rawNote || joinedItems).slice(0, 500)),
-          distilled_context: ('[MISSING_KIT_ITEM]' + kitTag + ' Install Kit shortage at ' + siteName + ': ' + joinedItems)
-        })
-      }).catch(err => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const url = ('' + (config.supabase.url) + '/rest/v1/' + (config.supabase.tableDarkMatter));
+        await fetch(url, {
+          method: 'POST',
+          headers: {
+            'apikey': config.supabase.serviceRoleKey,
+            'Authorization': ('Bearer ' + (config.supabase.serviceRoleKey)),
+            'Content-Type': 'application/json',
+            'Prefer': 'return=minimal'
+          },
+          body: JSON.stringify({
+            site_name: siteName,
+            raw_text: ('[MISSING_KIT_ITEM]' + kitTag + ' ' + speaker + ': ' + String(rawNote || joinedItems).slice(0, 500)),
+            distilled_context: ('[MISSING_KIT_ITEM]' + kitTag + ' Install Kit shortage at ' + siteName + ': ' + joinedItems)
+          }),
+          signal: controller.signal
+        });
+      } catch (err) {
         console.warn('[MISSING_KIT_ITEM Dark Matter Warning]:', err.message);
-      });
+      } finally {
+        clearTimeout(timer);
+      }
     }
 
     // Escalate immediately to Supervisor, iNOC, Logistics & Warehouse role pills with Claim/Unclaim/Complete buttons
@@ -7910,10 +9895,11 @@ async function handleInstallKitVoiceOrVideoSignoff({
       ? pending.items
       : (await fetchInstallKitBomItems(config, false)).map(i => i.name);
 
-    let fullSignoffPhrase = /\b(?:sign(?:ing|ed)?\s+off\s+(?:on\s+)?(?:the\s+|an?\s+)?(?:install(?:ation)?\s*kit|hardware\s*kit|kit\b|kit[-\s]?\d+)|all\s+(?:of\s+the\s+)?(?:kit\s+)?(?:pieces|items|things|parts)|everything\s+in\s+(?:the\s+|an\s+)?(?:install(?:ation)?\s*)?kit|complete\s+kit|kit\s+is\s+(?:ready|complete|all\s+here)|we\s+have\s+all)\b/i.test(transcriptHint);
+    let fullSignoffPhrase = /\b(?:sign(?:ing|ed)?\s+off\s+(?:on\s+)?(?:the\s+|an?\s+)?(?:install(?:ation)?\s*kit|hardware\s*kit|kit\b|kit[-\s]?\d+)|all\s+(?:of\s+the\s+)?(?:kit\s+)?(?:pieces|items|things|parts)|everything\s+(?:in\s+(?:the\s+|an\s+)?(?:install(?:ation)?\s*)?kit|is\s+(?:here|packed|ready))|complete\s+kit|kit\s+is\s+(?:ready|complete|all\s+here|packed)|we\s+have\s+all|100%\s*(?:packed|ready|complete)|todo\s+(?:completo|listo)|tout\s+est\s+(?:complet|prêt)|kila\s+kitu\s+kiko\s+tayari)\b/i.test(transcriptHint);
     let confirmedItems = [];
     let missingItems = [];
     let spokenSummary = String(transcriptHint || '').trim();
+    let detectedLangIso = null;
     let extractedSiteHint = null;
     let extractedKitCode = extractKitBatchCodeFromText(transcriptHint) || (hasFreshPending ? pending.kitCode : null);
 
@@ -7931,17 +9917,18 @@ async function handleInstallKitVoiceOrVideoSignoff({
       const prompt =
         'You are the Install Kit Sign-Off Auditor for Bounce Padel.\n' +
         'The team member is signing off on an installation hardware kit via voice, video, or text.\n' +
-        'Checklist items:\n' + JSON.stringify(checklistItems) + '\n' +
+        'Checklist items (' + checklistItems.length + ' total):\n' + JSON.stringify(checklistItems) + '\n' +
         'Registered Courts:\n' + JSON.stringify(registeredSiteNames) + '\n\n' +
-        'Rules (Additive Ingestion):\n' +
-        '1. Transcribe what the speaker says into `spoken_transcript`.\n' +
+        'Rules (Additive Ingestion & 19/19 False-Shortage Prevention):\n' +
+        '1. Transcribe what the speaker says into English in `spoken_transcript`, and set `detected_language_iso` strictly from the actual audio/text to one of ["en", "es", "fr", "sw", "hi"].\n' +
         '2. If the speaker is NOT talking about an installation kit / hardware box / checklist sign-off at all, set `is_kit_signoff = false`.\n' +
         '3. If they mention a court name (e.g., "signing off on installation kit for Courtside 1") or kit batch code (e.g., "KIT-01"), extract `referenced_site_name` (matching Registered Courts when applicable) and `kit_code`.\n' +
-        '4. If they say they are signing off on the installation kit or confirm all items are packed/ready without mentioning shortages, set `all_confirmed = true` and list every checklist item in `confirmed_items`.\n' +
-        '5. If they mention ANY missing, short, or absent items (whether on the checklist or unlisted like "shims"), list them in `missing_items` and set `all_confirmed = false`.\n' +
+        '4. CRITICAL 19/19 RULE: Do NOT put unmentioned checklist items into `missing_items`! If the speaker says they are signing off, or that the kit is packed/complete/ready, WITHOUT explicitly calling out a specific missing/short item, you MUST set `all_confirmed = true`, `missing_items = []`, and list all ' + checklistItems.length + ' checklist items in `confirmed_items`.\n' +
+        '5. Populate `missing_items` ONLY with items the speaker EXPLICITLY states are missing, short, absent, or forgotten.\n' +
         'Return STRICTLY JSON:\n' +
         '{\n' +
         '  "is_kit_signoff": true,\n' +
+        '  "detected_language_iso": "en",\n' +
         '  "spoken_transcript": "string",\n' +
         '  "referenced_site_name": null,\n' +
         '  "kit_code": null,\n' +
@@ -7965,6 +9952,10 @@ async function handleInstallKitVoiceOrVideoSignoff({
         if (parsed.is_kit_signoff === false) {
           return false;
         }
+        if (parsed.detected_language_iso) {
+          detectedLangIso = CONFIG.normalizeWorkerLanguageIso(parsed.detected_language_iso, 'en');
+          recordCallerSpokenLanguage(speakerPhone, detectedLangIso);
+        }
         spokenSummary = String(parsed.spoken_transcript || spokenSummary).trim();
         if (parsed.referenced_site_name && !/^(none|null|n\/a|unknown)$/i.test(String(parsed.referenced_site_name).trim())) {
           extractedSiteHint = String(parsed.referenced_site_name).trim();
@@ -7983,19 +9974,41 @@ async function handleInstallKitVoiceOrVideoSignoff({
       }
     }
 
+    // Hard Deterministic 19/19 False-Shortage Clamp (Item #11):
+    // If neither the spoken transcript nor the initial hint contains explicit shortage words
+    // ("missing", "short on", "except", "falta", "manque"), clamp missingItems to [] and credit full catalog!
+    const combinedTranscriptCheck = (spokenSummary + ' ' + String(transcriptHint || '')).trim();
+    if (!textHasExplicitShortageLanguage(combinedTranscriptCheck)) {
+      if (missingItems.length > 0) {
+        console.log('[19/19 False-Shortage Guard] Cleared ' + missingItems.length + ' unmentioned item(s) on affirmative sign-off (zero explicit shortage words in transcript).');
+      }
+      missingItems = [];
+      fullSignoffPhrase = true;
+      confirmedItems = [...checklistItems];
+    } else if (missingItems.length > 0 && confirmedItems.length === 0 && checklistItems.length > missingItems.length) {
+      // Worker said e.g. "Kit is ready except missing shims" -> credit all non-missing BOM items additively
+      const missingLower = new Set(missingItems.map(m => m.toLowerCase()));
+      confirmedItems = checklistItems.filter(it => !missingLower.has(it.toLowerCase()));
+    }
+
     if (!extractedKitCode && spokenSummary) {
       extractedKitCode = extractKitBatchCodeFromText(spokenSummary);
     }
 
     const activeBatchObj = extractedKitCode ? activeInstallKitBatches.get(extractedKitCode) : null;
 
-    // Resolve court directly from spoken phrase (e.g., "signing off on installation kit for Courtside 1"), pending session, or bound site
     let resolvedSite = null;
     if (extractedSiteHint) {
-      resolvedSite = findMatchingSite(allSites, extractedSiteHint, null, lookupMaps, { speakerPhone });
+      resolvedSite = findMatchingSite(allSites, extractedSiteHint, null, lookupMaps, {
+        speakerPhone,
+        strictExplicitOnly: true
+      });
     }
     if (!resolvedSite && spokenSummary) {
-      resolvedSite = findMatchingSite(allSites, spokenSummary, null, lookupMaps, { speakerPhone });
+      resolvedSite = findMatchingSite(allSites, spokenSummary, null, lookupMaps, {
+        speakerPhone,
+        strictExplicitOnly: true
+      });
     }
     if (!resolvedSite && activeBatchObj?.boundSiteId) {
       resolvedSite = allSites.find(s => s.id === activeBatchObj.boundSiteId) || null;
@@ -8034,6 +10047,14 @@ async function handleInstallKitVoiceOrVideoSignoff({
       activeInstallKitBatches.set(extractedKitCode, prevBatch);
     }
 
+    const signerName = callerIdentity?.name || 'Kit Lead';
+    console.log(
+      '[Install Kit Sign-Off] ' + signerName + ' signed off ' +
+      (extractedKitCode || 'KIT') + ' @ "' + siteName + '" | Confirmed ' +
+      confirmedItems.length + '/' + checklistItems.length +
+      (missingItems.length > 0 ? (' | Shortages: ' + missingItems.join(', ')) : ' | 100% Complete')
+    );
+
     if (missingItems.length > 0) {
       await recordMissingKitItemSignal(config, {
         missingItems,
@@ -8054,7 +10075,7 @@ async function handleInstallKitVoiceOrVideoSignoff({
 
     const kitBadge = extractedKitCode ? (' [' + extractedKitCode + ']') : '';
     const stampNote =
-      '[INSTALL KIT SIGN-OFF]' + kitBadge + ' ' + (callerIdentity?.name || 'Kit Lead') + ' @ ' + siteName +
+      '[INSTALL KIT SIGN-OFF]' + kitBadge + ' ' + signerName + ' @ ' + siteName +
       ' | Confirmed: ' + confirmedItems.length + '/' + checklistItems.length +
       (missingItems.length > 0 ? (' | [MISSING_KIT_ITEM]: ' + missingItems.join(', ')) : ' | All Kit Items Confirmed') +
       (spokenSummary ? (' | Note: "' + spokenSummary.slice(0, 220) + '"') : '');
@@ -8082,7 +10103,7 @@ async function handleInstallKitVoiceOrVideoSignoff({
       statusLabel,
       ...(extractedKitCode ? ['📦 *Batch Code:* *' + extractedKitCode + '*'] : []),
       '🏟️ *Target:* *' + siteName + '*',
-      '👤 *Signed Off By:* ' + (callerIdentity?.name || 'Kit Lead'),
+      '👤 *Signed Off By:* ' + signerName,
       '📦 *Confirmed Items:* ' + confirmedItems.length + ' / ' + checklistItems.length
     ];
     if (spokenSummary) {
@@ -8095,7 +10116,24 @@ async function handleInstallKitVoiceOrVideoSignoff({
     }
     lines.push('──────────────────────────────');
 
-    await whatsapp.sendWhatsAppMessage(config, dispatchTarget, lines.join('\n').slice(0, 4000));
+    let workerCard = lines.join('\n').slice(0, 4000);
+    const replyLang = resolveCallerReplyLanguage(speakerPhone, worker, detectedLangIso);
+    if (replyLang !== 'en') {
+      workerCard = await translateTextToTargetLanguage(workerCard, replyLang);
+    }
+
+    await whatsapp.sendWhatsAppMessage(config, dispatchTarget, workerCard);
+
+    // 2-line Executive HQ sign-off ping (Item #5) when complete (shortages already escalate via recordMissingKitItemSignal)
+    if (missingItems.length === 0) {
+      await notifyExecutiveKitLifecycleBreadcrumb(
+        config,
+        speakerPhone,
+        dispatchTarget,
+        ('INSTALL KIT SIGNED OFF' + (extractedKitCode ? (' — ' + extractedKitCode) : '') + ' (' + confirmedItems.length + '/' + checklistItems.length + ')'),
+        (signerName + ' confirmed 100% kit readiness for *' + siteName + '*' + (spokenSummary ? (' ("' + spokenSummary.slice(0, 130) + '")') : '.'))
+      );
+    }
     return true;
   } catch (err) {
     console.error('[Install Kit Sign-Off Error]:', err.message);
@@ -8165,11 +10203,10 @@ async function handleAdditiveInstallKitBomCheck({
         'You are the Additive Install Kit BOM Auditor for Bounce Padel.\n' +
         'Field installer note: "' + String(rawText || '').trim() + '"\n' +
         'Official Install Kit BOM items (Turf and Lights are excluded intentionally): ' + JSON.stringify(kitBomCatalog) + '\n\n' +
-        'Rules (Additive Ingestion):\n' +
+        'Rules (Additive Ingestion & 19/19 False-Shortage Guard):\n' +
         '1. Credit every item or group the installer confirms is present ("got all bolts, glue, gaskets" -> list those under confirmed_items; if they say everything in the kit is present, list all Official Install Kit BOM items).\n' +
-        '2. Put any missing/short items that match Official Install Kit BOM items into `missing_bom_items`.\n' +
-        '3. Put any missing/short items mentioned by the installer that are NOT in Official Install Kit BOM (for example "shims", "plastic shims", "washers", etc.) into `missing_unlisted_items`.\n' +
-        '4. Never penalize or reject partial input.\n' +
+        '2. NEVER mark an item missing just because the installer did not mention it! Only populate `missing_bom_items` or `missing_unlisted_items` with items the installer EXPLICITLY states are missing, short, or absent.\n' +
+        '3. Put any explicitly missing/short items that match Official Install Kit BOM items into `missing_bom_items`, and any unlisted ones (like "shims") into `missing_unlisted_items`.\n' +
         'Return STRICTLY JSON:\n' +
         '{\n' +
         '  "confirmed_items": ["string"],\n' +
@@ -8192,7 +10229,14 @@ async function handleAdditiveInstallKitBomCheck({
       }
     }
 
-    if (confirmedItems.length === 0 && missingListedItems.length === 0 && missingUnlistedItems.length === 0) {
+    // Apply 19/19 deterministic shortage clamp
+    if (!textHasExplicitShortageLanguage(rawText)) {
+      missingListedItems = [];
+      missingUnlistedItems = [];
+      if (confirmedItems.length === 0 && kitBomCatalog.length > 0) {
+        confirmedItems = [...kitBomCatalog];
+      }
+    } else if (confirmedItems.length === 0 && missingListedItems.length === 0 && missingUnlistedItems.length === 0) {
       const mMatch = String(rawText || '').match(/\b(?:missing|short\s+on|need|no)\s+([a-z0-9\s,&/-]{2,60})/i);
       if (mMatch && mMatch[1]) {
         missingUnlistedItems.push(mMatch[1].trim());
@@ -8200,6 +10244,11 @@ async function handleAdditiveInstallKitBomCheck({
     }
 
     const allMissing = [...new Set([...missingListedItems, ...missingUnlistedItems])];
+    console.log(
+      '[Install Kit BOM Check] ' + (callerIdentity?.name || speakerPhone) + ' @ "' + siteName + '" | Credited=' +
+      confirmedItems.length + ' | Missing=' + (allMissing.join(', ') || '0')
+    );
+
     if (allMissing.length > 0) {
       await recordMissingKitItemSignal(config, {
         missingItems: allMissing,
@@ -8216,7 +10265,7 @@ async function handleAdditiveInstallKitBomCheck({
       const prevNote = String(targetSite.fields?.['Last Note'] || '');
       const kitStamp =
         '[INSTALL KIT CHECK]' + (kitCode ? (' [' + kitCode + ']') : '') + ' ' + (callerIdentity?.name || 'Installer') +
-        (confirmedItems.length > 0 ? (' | Confirmed: ' + confirmedItems.join(', ')) : ' | Kit checked') +
+        (confirmedItems.length > 0 ? (' | Confirmed: ' + confirmedItems.length + ' item(s)') : ' | Kit checked') +
         (allMissing.length > 0 ? (' | [MISSING_KIT_ITEM]: ' + allMissing.join(', ')) : ' | Complete');
       await airtableWriteWithAutoDrop('Sites', {
         'Last Note': prevNote ? (kitStamp + '\n' + prevNote.slice(0, 750)) : kitStamp
@@ -8224,22 +10273,37 @@ async function handleAdditiveInstallKitBomCheck({
     }
 
     const confirmedBlock = confirmedItems.length > 0
-      ? ('✅ *Credited On Site:* ' + confirmedItems.join(', ') + '\n')
+      ? ('✅ *Credited On Site (' + confirmedItems.length + '):* ' + confirmedItems.slice(0, 12).join(', ') + (confirmedItems.length > 12 ? (' _...+' + (confirmedItems.length - 12) + ' more_') : '') + '\n')
       : '✅ *Install Kit Note Logged* _(Turf & Lights tracked separately)_\n';
 
     const missingBlock = allMissing.length > 0
       ? ('📦 *Shortage Escalated (`[MISSING_KIT_ITEM]`):* ' + allMissing.join(', ') + '\n_Broadcast to Supervisor & Logistics pills and logged to Field Intelligence._')
       : '🟢 *Zero Missing Kit Hardware Flagged*';
 
-    await whatsapp.sendWhatsAppMessage(
-      config,
-      dispatchTarget,
+    const detectedTypedLang = CONFIG.detectTypedMessageLanguageIso(rawText);
+    const replyLang = resolveCallerReplyLanguage(speakerPhone, worker, detectedTypedLang);
+    let replyCard =
       '🧰 *TITAN OS | INSTALL KIT BOM CHECK*\n' +
       '──────────────────────────────\n' +
       ('🏟️ *Target:* ' + siteName + '\n') +
       confirmedBlock +
-      missingBlock
-    );
+      missingBlock;
+
+    if (replyLang !== 'en') {
+      replyCard = await translateTextToTargetLanguage(replyCard, replyLang);
+    }
+
+    await whatsapp.sendWhatsAppMessage(config, dispatchTarget, replyCard);
+
+    if (allMissing.length === 0) {
+      await notifyExecutiveKitLifecycleBreadcrumb(
+        config,
+        speakerPhone,
+        dispatchTarget,
+        ('INSTALL KIT VERIFIED — ' + siteName),
+        ((callerIdentity?.name || 'Field Crew') + ' verified hardware kit on site (' + confirmedItems.length + ' items credited, 0 shortages).')
+      );
+    }
 
     return { handled: true, confirmedItems, missingItems: allMissing };
   } catch (err) {
@@ -8248,6 +10312,7 @@ async function handleAdditiveInstallKitBomCheck({
   }
 }
 
+CONFIG.textHasExplicitShortageLanguage = textHasExplicitShortageLanguage;
 CONFIG.detectBulkKitCustodyOrBindIntent = detectBulkKitCustodyOrBindIntent;
 CONFIG.handleBulkKitCustodyFlow = handleBulkKitCustodyFlow;
 CONFIG.detectColdInstallKitSignoffIntent = detectColdInstallKitSignoffIntent;
@@ -8255,10 +10320,10 @@ CONFIG.handleInstallKitCommand = handleInstallKitCommand;
 CONFIG.handleInstallKitVoiceOrVideoSignoff = handleInstallKitVoiceOrVideoSignoff;
 CONFIG.handleAdditiveInstallKitBomCheck = handleAdditiveInstallKitBomCheck;
 CONFIG.recordMissingKitItemSignal = recordMissingKitItemSignal;
-// === END OF CHUNK 9 OF 14 ===
-// === START OF CHUNK 10 OF 14 ===
+// === END OF CHUNK 10 OF 18 ===
+// === START OF CHUNK 11 OF 18 ===
 // ====================================================================
-// 4A-PRE. PEER-LOCKED TEAM DISPATCH (3-BUTTON + VOICE HANDOFF) & JFAB
+// 4A-PRE. PEER-LOCKED TEAM DISPATCH (3-BUTTON + VOICE HANDOFF), FUZZY WORKER RESOLVER & JFAB
 // ====================================================================
 
 const activeLogisticsSwarms = new Map();
@@ -8279,6 +10344,104 @@ function isFabricationDefectOrSteelIssue(text = '') {
   return /\b(tabs?|weld(?:s|ed|ing)?|misalign(?:ed|ment)?|holes?\s+(?:off|missing|wrong|don'?t\s+line)|wrong\s+(?:cut|size|length|dimension)|bent\s+(?:post|frame|steel|beam|ring)|warped|gussets?|brackets?|base\s*plates?\s+(?:off|wrong|defect)|re[-\s]?fab(?:ricate)?|fab(?:rication)?\s+(?:defect|issue|error|mistake)|defect(?:ive)?\s+(?:steel|post|frame|mesh|tab|weld)|missing\s+(?:tabs?|welds?|gussets?|brackets?))\b/i.test(s);
 }
 
+/**
+ * Resolves a worker record from `Workers` by exact name, >=3-char prefix (`alex` -> `Alexia`,
+ * `ranj` -> `Ranjit`, `edis` -> `Edison`), phonetic match (`ranjeet` -> `Ranjit`), or
+ * Levenshtein distance <= 2 (`alecia` -> `Alexia`, `ranji` -> `Ranjit`).
+ * Shared across ticket handoffs and `@worker` direct relays so typos never fall through into Sites.
+ */
+function findMatchingWorkerByFuzzyName(allWorkers = [], rawNameHint = '') {
+  const cleanHint = String(rawNameHint || '')
+    .replace(/^@+/, '')
+    .replace(/[^a-zA-Z0-9\s'-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+
+  if (!cleanHint || cleanHint.length < 2 || !Array.isArray(allWorkers) || allWorkers.length === 0) {
+    return null;
+  }
+
+  const hintFirst = cleanHint.split(/\s+/)[0];
+  const hintPhon = normalizePhoneticToken(hintFirst);
+
+  let bestWorker = null;
+  let bestScore = 0;
+
+  for (const w of allWorkers) {
+    if (!w?.fields || w.fields['Active'] === false) continue;
+    const full = String(w.fields['Full Name'] || w.fields['Worker Name'] || w.fields['Name'] || '').trim();
+    if (!full) continue;
+
+    const fullLower = full.toLowerCase();
+    const parts = fullLower.split(/\s+/).filter(Boolean);
+    const first = parts[0] || '';
+    const last = parts.length > 1 ? parts[parts.length - 1] : '';
+    let score = 0;
+
+    if (fullLower === cleanHint) {
+      score = 150;
+    } else if (first === cleanHint || first === hintFirst) {
+      score = 135;
+    } else if (last && (last === cleanHint || last === hintFirst)) {
+      score = 120;
+    } else if (cleanHint.length >= 3 && first.startsWith(cleanHint)) {
+      // Prefix match e.g. "alex" -> "alexia", "ranj" -> "ranjit", "mor" -> "morris"
+      score = 105 + Math.min(10, cleanHint.length);
+    } else if (hintFirst.length >= 3 && first.startsWith(hintFirst)) {
+      score = 100;
+    } else if (hintPhon.length >= 3 && normalizePhoneticToken(first) === hintPhon) {
+      score = 98;
+    } else if (hintFirst.length >= 4) {
+      const distFirst = levenshteinDistance(hintFirst, first);
+      if (distFirst === 1) {
+        score = 92;
+      } else if (distFirst === 2 && first.length >= 5 && hintFirst.length >= 5) {
+        // Handles 1-letter swap or 2-char drift like "alecia" -> "alexia" or "ranjeet" -> "ranjit"
+        score = 84;
+      } else if (last && last.length >= 5 && levenshteinDistance(hintFirst, last) <= 1) {
+        score = 80;
+      }
+    } else if (cleanHint.length === 2 && first.startsWith(cleanHint)) {
+      score = 72;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestWorker = w;
+    }
+  }
+
+  return bestScore >= 72 ? bestWorker : null;
+}
+
+CONFIG.findMatchingWorkerByFuzzyName = findMatchingWorkerByFuzzyName;
+
+/**
+ * Detects whether a conversational message is merely explaining a receipt / return slip / store invoice
+ * rather than requesting a physical logistics delivery truck from the warehouse.
+ * Prevents Danish's "This one for a return slip for one bag of cement and a shovel" and
+ * Alexia's "Is it by the receipt from Canadian Tire" from firing FIELD & SHOP DISPATCH tickets!
+ */
+function isReceiptOrReturnSlipClarificationNotDispatch(rawText = '', speakerPhone = '') {
+  const s = String(rawText || '').trim();
+  if (!s) return false;
+
+  const explicitReceiptWords = /\b(?:return\s+slip|refund\s+slip|this\s+(?:receipt|invoice|slip|bill)|for\s+(?:a|the)\s+return\s+slip|receipt\s+from\s+(?:home\s*depot|canadian\s*tire|rona|lowe'?s|costco|petro|walmart)|pay\s+(?:only\s+)?this\s+invoice|no\s+pay\s+w(?:ith|h)?\s+card|bought\s+(?:at|from)\s+(?:home\s*depot|canadian\s*tire|rona))\b/i.test(s);
+  if (explicitReceiptWords) return true;
+
+  const freshMedia = speakerPhone ? getFreshMediaContextForPhone(speakerPhone, POST_MEDIA_CONTEXT_TTL_MS) : null;
+  if (freshMedia && freshMedia.kind === 'receipt') {
+    const asksForActualDelivery = /\b(?:need\s+(?:delivered|someone\s+to\s+bring|a\s+run|more)|send\s+(?:out|over|us|more)|can\s+(?:someone|rob|ranjit|warehouse)\s+(?:bring|drop|deliver)|short\s+on|missing\s+from\s+kit)\b/i.test(s);
+    if (!asksForActualDelivery) {
+      return true;
+    }
+  }
+  return false;
+}
+
+CONFIG.isReceiptOrReturnSlipClarificationNotDispatch = isReceiptOrReturnSlipClarificationNotDispatch;
+
 async function dispatchLogisticsSwarmBroadcast({
   triage,
   rawText,
@@ -8296,12 +10459,52 @@ async function dispatchLogisticsSwarmBroadcast({
     pruneExpiredLogisticsSwarms();
 
     const requestedItem = String(triage?.structured_payload?.item || triage?.transcript_en || rawText || '').trim();
+    const combinedRaw = (String(rawText || '') + ' ' + requestedItem).trim();
+
+    // 1. Guard: Post-Receipt / Return-Slip explanation -> append note to recent receipt instead of spawning a fake delivery ticket!
+    if (isReceiptOrReturnSlipClarificationNotDispatch(combinedRaw, speakerPhone)) {
+      const freshReceipt = getFreshMediaContextForPhone(speakerPhone, 5 * 60 * 1000);
+      console.log('[Team Dispatch Guardrail] Intercepted post-receipt/return-slip note from ' + (callerIdentity?.name || speakerPhone) + ' (prevented bogus dispatch ticket): "' + combinedRaw.slice(0, 140) + '"');
+
+      if (freshReceipt && freshReceipt.assignmentId) {
+        try {
+          const recs = await fetchAllAirtableRecords(airtableSchemaCache.assignmentsTable, ('RECORD_ID()=\'' + freshReceipt.assignmentId + '\''));
+          if (recs.length > 0) {
+            const prevNotes = String(recs[0].fields?.['Notes'] || '');
+            const noteAdd = ('[WORKER RECEIPT NOTE ' + new Date().toISOString() + '] ' + (callerIdentity?.name || 'Worker') + ': "' + combinedRaw.slice(0, 240) + '"');
+            await airtableWriteWithAutoDrop('Daily Assignments', {
+              'Notes': prevNotes ? (prevNotes + '\n' + noteAdd) : noteAdd
+            }, freshReceipt.assignmentId);
+          }
+        } catch (e) {}
+      }
+
+      const replyLang = resolveCallerReplyLanguage(speakerPhone, callerIdentity?.workerRecord || null, CONFIG.detectTypedMessageLanguageIso(rawText));
+      let ackMsg = '🧾 *Receipt Note Attached:* Added your clarification (`"' + String(rawText || requestedItem).slice(0, 120) + '"`) to your receipt record — no delivery dispatch ticket created.';
+      if (replyLang !== 'en') ackMsg = await translateTextToTargetLanguage(ackMsg, replyLang);
+      return await dM(dispatchTarget, ackMsg);
+    }
+
+    // 2. Guard: Broken Tool report ("Drill broke, we will buy new drill tomorrow") -> route to Broken Tool Signal & Equipment pre-auth
+    if (detectBrokenToolOrEquipmentSignal(combinedRaw) && typeof CONFIG.recordBrokenToolFieldSignal === 'function') {
+      await CONFIG.recordBrokenToolFieldSignal(CONFIG, {
+        summary: String(rawText || requestedItem).trim(),
+        site: boundSite || null,
+        worker: callerIdentity?.workerRecord || null,
+        callerIdentity,
+        speakerPhone,
+        dispatchTarget
+      });
+      return;
+    }
+
     const normalizedItem = requestedItem.toLowerCase().replace(/[^a-z0-9\s]/g, '').trim();
     const blockedGenericSwarmWords = new Set([
       '', 'deliveries', 'delivery', 'delivery receipts', 'templates', 'template',
       'checkout', 'check out', 'unbind', 'status', 'update', 'updates',
       'help', 'test', 'check', 'ok', 'okay', 'thanks', 'thank you', 'yes', 'no',
-      'logistics', 'logistics items', 'pulse', 'refresh', 'kit', 'installkit', 'install kit'
+      'logistics', 'logistics items', 'pulse', 'refresh', 'kit', 'installkit', 'install kit',
+      'pending', 'advance', 'float', 'cards'
     ]);
 
     if (blockedGenericSwarmWords.has(normalizedItem)) {
@@ -8312,12 +10515,15 @@ async function dispatchLogisticsSwarmBroadcast({
       );
     }
 
-    const explicitSiteHint = triage?.referenced_site_name && !/^(none|null|n\/a|unknown)$/i.test(String(triage.referenced_site_name).trim())
-      ? triage.referenced_site_name
+    // Never allow hallucinated non-existent site strings (like "algheuser") to display as a fake court name!
+    const explicitSiteHint = triage?.referenced_site_name && !/^(none|null|n\/a|unknown|unbound)$/i.test(String(triage.referenced_site_name).trim())
+      ? String(triage.referenced_site_name).trim()
       : null;
+
     const resolvedSite = explicitSiteHint
-      ? findMatchingSite(allSites, explicitSiteHint, boundSite, lookupMaps, { speakerPhone })
+      ? findMatchingSite(allSites, explicitSiteHint, boundSite, lookupMaps, { speakerPhone, strictExplicitOnly: true }) || boundSite
       : findMatchingSite(allSites, requestedItem, boundSite, lookupMaps, { speakerPhone });
+
     const siteId = resolvedSite ? resolvedSite.id : null;
     const rawPin = whatsapp.lastDroppedCoordinates?.get(speakerPhone) || null;
 
@@ -8361,6 +10567,18 @@ async function dispatchLogisticsSwarmBroadcast({
     if (metrics && metrics.incrementMetric) metrics.incrementMetric('logistics_dispatches');
 
     const ticketId = assignment.record.id;
+
+    // Remember recent worker-created ticket for 20-minute "Correction:" stray-ticket auto-closer (Item #10)
+    const cleanSpeaker = String(speakerPhone || '').replace(/\D/g, '');
+    if (cleanSpeaker) {
+      recentWorkerMaintenanceTickets.set(cleanSpeaker, {
+        assignmentId: ticketId,
+        kind: 'LOGISTICS',
+        siteName: targetSiteName,
+        rawText: requestedItem,
+        createdAtMs: Date.now()
+      });
+    }
 
     const runnerRoles = [
       'logistics',
@@ -8449,10 +10667,12 @@ async function dispatchLogisticsSwarmBroadcast({
 
     const pinReminder = (!resolvedSite && !rawPin) ? '\n\n_Tip: Drop a 📍 Location Pin so future tickets automatically bind to your court._' : '';
     const fabNotice = isFabDefect ? '\n🔧 _Fabrication pill included (defect/steel flag detected)._' : '';
-    await dM(
-      dispatchTarget,
-      ('✅ *TITAN OS | FIELD & SHOP DISPATCH*\nTicket logged for *' + (targetSiteName) + '*.\n📣 *Team Notified:* ' + (recipientNames.join(', ') || 'Fleet') + (fabNotice) + (pinReminder))
-    );
+    const replyLang = resolveCallerReplyLanguage(speakerPhone, callerIdentity?.workerRecord || null, CONFIG.detectTypedMessageLanguageIso(rawText));
+    let requesterAck = ('✅ *TITAN OS | FIELD & SHOP DISPATCH*\nTicket logged for *' + (targetSiteName) + '*.\n📣 *Team Notified:* ' + (recipientNames.join(', ') || 'Fleet') + (fabNotice) + (pinReminder));
+    if (replyLang !== 'en') {
+      requesterAck = await translateTextToTargetLanguage(requesterAck, replyLang);
+    }
+    await dM(dispatchTarget, requesterAck);
 
     const templateAlertTitle = (isFabDefect ? ('Fab Defect — ' + targetSiteName) : ('Field Dispatch — ' + targetSiteName));
     for (const runnerPhone of uniqueTargets) {
@@ -8472,6 +10692,13 @@ async function dispatchLogisticsSwarmBroadcast({
   }
 }
 
+/**
+ * Natural Supervisor & Field Ticket Lifecycle Detector (Item #9):
+ * Recognizes real spoken/typed handoff phrasing such as:
+ * - "Hand off ticket to Ranjit" / "Pass run over to Ranji"
+ * - "Ranjit has taken over" / "Ranjeet is taking over" / "Rob has the ticket now"
+ * - "Ranjit is taking the material" / "Rob is bringing the bolts" / "Morris will handle this run"
+ */
 function detectConversationalTicketLifecycleIntent(rawText = '') {
   const s = String(rawText || '').trim();
   if (!s || s.startsWith('/') || s.endsWith('?')) return null;
@@ -8479,25 +10706,28 @@ function detectConversationalTicketLifecycleIntent(rawText = '') {
     return null;
   }
 
+  const blockedNonPersonTokens = /^(?:me|us|it|them|him|her|i|we|they|you|archive|sites|qbo|titan|someone|anybody|nobody|everyone|warehouse|factory|shop|court|client)$/i;
+
   const handoffMatch =
-    s.match(/\b(?:hand\s*off|handoff|pass|transfer|reassign|give)\s+(?:the\s+|this\s+|that\s+|my\s+)?(?:ticket|run|delivery|dispatch|pickup|order)?\s*(?:for\s+[a-z0-9\s'-]+?\s+)?(?:over\s+)?to\s+([A-Za-z][A-Za-z'-]{2,24})\b/i) ||
-    s.match(/\b([A-Za-z][A-Za-z'-]{2,24})\s+(?:is\s+taking\s+over|took\s+over|will\s+take\s+over|has\s+the\s+run\s+now)\b/i);
+    s.match(/\b(?:hand\s*off|handoff|pass|transfer|reassign|assign\s+this\s+(?:ticket|run|dispatch|delivery)|give)\s+(?:the\s+|this\s+|that\s+|my\s+)?(?:ticket|run|delivery|dispatch|pickup|order|material|hardware)?\s*(?:for\s+[a-z0-9\s'-]+?\s+)?(?:over\s+)?to\s+([A-Za-z][A-Za-z'-]{1,24})\b/i) ||
+    s.match(/\b([A-Za-z][A-Za-z'-]{2,24})\s+(?:is\s+taking\s+over|has\s+taken\s+over|took\s+over|will\s+take\s+over|has\s+(?:the\s+|this\s+|that\s+)?(?:run|ticket|delivery|dispatch|pickup)(?:\s+now)?|(?:is\s+|will\s+be\s+)?(?:taking|bringing|delivering|dropping\s+off|picking\s+up|handling)\s+(?:the\s+|this\s+|that\s+|those\s+)?(?:material|materials|hardware|bolts|silicone|shims|items?|stuff|ticket|run|delivery|pickup))\b/i);
+
   if (handoffMatch && handoffMatch[1]) {
     const candidatePerson = handoffMatch[1].trim();
-    if (!/^(me|us|it|them|him|her|archive|sites|qbo)$/i.test(candidatePerson)) {
+    if (!blockedNonPersonTokens.test(candidatePerson)) {
       return { action: 'HANDOFF', targetWorkerHint: candidatePerson, rawText: s };
     }
   }
 
   if (
-    /\b(?:unclaim|give\s+back|release|put\s+back|drop\s+my\s+claim|can'?t\s+(?:make|do|take)\s+(?:the|that|this)\s+(?:run|ticket|delivery|pickup))\b/i.test(s)
+    /\b(?:unclaim|give\s+back|giving\s+it\s+back|release|put\s+back|drop\s+my\s+claim|can'?t\s+(?:make|do|take)\s+(?:the|that|this)\s+(?:run|ticket|delivery|pickup))\b/i.test(s)
   ) {
     return { action: 'UNCLAIM', rawText: s };
   }
 
   if (
-    /^(?:claim|claimed|claiming|i'?ll\s+take\s+it|i\s+got\s+it|on\s+it|i'?m\s+on\s+it|taking\s+this\s+run)\b/i.test(s) ||
-    /\b(?:i'?ll\s+(?:claim|take|grab|handle)|i\s+(?:claimed|got|am\s+taking)|claim(?:ing)?\s+(?:the|that|this))\s+(?:the\s+|that\s+|this\s+)?(?:[a-z0-9\s'-]{0,30}?\s+)?(?:ticket|run|dispatch|delivery|pickup)\b/i.test(s)
+    /^(?:claim|claimed|claiming|i'?ll\s+take\s+it|i\s+got\s+it|i\s+have\s+(?:the\s+)?(?:ticket|run)\s+now|on\s+it|i'?m\s+on\s+it|taking\s+this\s+run)\b/i.test(s) ||
+    /\b(?:i'?ll\s+(?:claim|take|grab|handle|bring)|i\s+(?:claimed|got|am\s+taking|am\s+bringing|have)|claim(?:ing)?\s+(?:the|that|this))\s+(?:the\s+|that\s+|this\s+)?(?:[a-z0-9\s'-]{0,30}?\s+)?(?:ticket|run|dispatch|delivery|pickup|material|hardware)\b/i.test(s)
   ) {
     return { action: 'CLAIM', rawText: s };
   }
@@ -8516,7 +10746,10 @@ async function resolveTargetOpenLogisticsOrServiceTicket(rawText, speakerPhone, 
   pruneExpiredLogisticsSwarms();
   pruneExpiredBroadcastTrackers();
 
-  const matchedSite = findMatchingSite(allSites, rawText, null, lookupMaps, { speakerPhone });
+  const matchedSite = findMatchingSite(allSites, rawText, null, lookupMaps, {
+    speakerPhone,
+    strictExplicitOnly: true
+  });
   const matchedSiteNameLower = matchedSite ? getSiteDisplayName(matchedSite).toLowerCase() : '';
   const textLower = String(rawText || '').toLowerCase();
 
@@ -8525,7 +10758,7 @@ async function resolveTargetOpenLogisticsOrServiceTicket(rawText, speakerPhone, 
     const siteMatch =
       (matchedSite && entry.siteId && entry.siteId === matchedSite.id) ||
       (matchedSiteNameLower && String(entry.targetSiteName || '').toLowerCase().includes(matchedSiteNameLower)) ||
-      (entry.targetSiteName && textLower.includes(String(entry.targetSiteName).toLowerCase()));
+      (entry.targetSiteName && entry.targetSiteName !== 'Unbound Field Site' && textLower.includes(String(entry.targetSiteName).toLowerCase()));
     const itemTokens = String(entry.requestedItem || '').toLowerCase().split(/\W+/).filter(w => w.length >= 4);
     const itemMatch = itemTokens.some(tok => textLower.includes(tok));
     if (siteMatch || itemMatch) {
@@ -8559,6 +10792,8 @@ async function resolveTargetOpenLogisticsOrServiceTicket(rawText, speakerPhone, 
   const openAssignments = await getCachedOpenAssignments(true);
   if (matchedSite) {
     const bySite = openAssignments.find(a => {
+      const cat = String(a.fields?.['Task Category'] || '').toLowerCase();
+      if (cat === 'payroll') return false;
       const sIds = a.fields?.['Sites'] || a.fields?.['Site'] || [];
       return Array.isArray(sIds) && sIds.includes(matchedSite.id);
     });
@@ -8566,6 +10801,8 @@ async function resolveTargetOpenLogisticsOrServiceTicket(rawText, speakerPhone, 
   }
   if (worker?.id) {
     const byWorker = openAssignments.find(a => {
+      const cat = String(a.fields?.['Task Category'] || '').toLowerCase();
+      if (cat === 'payroll') return false;
       const wIds = a.fields?.['Worker'] || [];
       return Array.isArray(wIds) && wIds.includes(worker.id);
     });
@@ -8606,20 +10843,7 @@ async function handleConversationalTicketLifecycleAction({
     const nowIso = new Date().toISOString();
 
     if (lifecycleIntent.action === 'HANDOFF' && lifecycleIntent.targetWorkerHint) {
-      const hintLower = lifecycleIntent.targetWorkerHint.toLowerCase();
-      const hintPhon = normalizePhoneticToken(hintLower);
-      const targetWorker = (Array.isArray(allWorkers) ? allWorkers : []).find(w => {
-        if (!w?.fields || w.fields['Active'] === false) return false;
-        const full = String(w.fields['Full Name'] || w.fields['Name'] || '').trim();
-        if (!full) return false;
-        const first = full.split(/\s+/)[0].toLowerCase();
-        return (
-          first === hintLower ||
-          full.toLowerCase().includes(hintLower) ||
-          normalizePhoneticToken(first) === hintPhon ||
-          levenshteinDistance(first, hintLower) <= 1
-        );
-      });
+      const targetWorker = findMatchingWorkerByFuzzyName(allWorkers, lifecycleIntent.targetWorkerHint);
 
       if (!targetWorker) {
         await whatsapp.sendWhatsAppMessage(
@@ -8635,6 +10859,7 @@ async function handleConversationalTicketLifecycleAction({
         targetWorker.fields['WhatsApp Number'] ||
         targetWorker.fields['Phone E164'] ||
         targetWorker.fields['Phone'] ||
+        targetWorker.fields['Mobile'] ||
         ''
       ).replace(/\D/g, '');
       if (targetDigits.length === 10) targetDigits = '1' + targetDigits;
@@ -8655,16 +10880,19 @@ async function handleConversationalTicketLifecycleAction({
 
       let siteLabel = 'Field Dispatch';
       let itemLabel = 'Assigned Ticket';
+      let peerPhones = [];
       if (targetTicket.swarm) {
         targetTicket.swarm.claimedByName = targetName;
         targetTicket.swarm.claimedByPhone = targetDigits || null;
         siteLabel = targetTicket.swarm.targetSiteName || siteLabel;
         itemLabel = targetTicket.swarm.requestedItem || itemLabel;
+        peerPhones = Array.isArray(targetTicket.swarm.targetPhones) ? targetTicket.swarm.targetPhones : [];
       } else if (targetTicket.broadcast) {
         targetTicket.broadcast.claimedByName = targetName;
         targetTicket.broadcast.claimedByPhone = targetDigits || null;
         siteLabel = targetTicket.broadcast.siteName || siteLabel;
         itemLabel = targetTicket.broadcast.title || itemLabel;
+        peerPhones = Array.isArray(targetTicket.broadcast.targetPhones) ? targetTicket.broadcast.targetPhones : [];
       }
 
       await whatsapp.sendWhatsAppMessage(
@@ -8698,6 +10926,17 @@ async function handleConversationalTicketLifecycleAction({
           alertDetails: ((callerIdentity?.name || 'Teammate') + ' assigned you: ' + itemLabel),
           requestedBy: callerIdentity?.name || 'Titan OS'
         });
+      }
+
+      // Notify remaining peer runners window-aware so cold teammates stay in sync without 131047 bounces
+      for (const peerPhone of peerPhones) {
+        if (peerPhone === speakerPhone || peerPhone === dispatchTarget || peerPhone === targetDigits) continue;
+        await sendInternalOpsMessageWindowAware(cfg, peerPhone, {
+          text: ('🤝 *Ticket Reassigned to ' + targetName + ':* *' + itemLabel + '* (' + siteLabel + ') — handed off by ' + (callerIdentity?.name || 'Teammate') + '.'),
+          alertTitle: ('Ticket Reassigned — ' + siteLabel),
+          alertDetails: (targetName + ' now owns: ' + itemLabel),
+          requestedBy: callerIdentity?.name || 'Titan OS'
+        }).catch(() => {});
       }
       return true;
     }
@@ -9035,9 +11274,10 @@ CONFIG.routeSupplierMediaIfApplicable = async ({
     return false;
   }
 };
-
+// === END OF CHUNK 11 OF 18 ===
+// === START OF CHUNK 12 OF 18 ===
 // ====================================================================
-// 4A. RESTORED PAYROLL-PILL ENGINE, REBOOT RECOVERY & NATIVE PDF VOUCHER
+// 4A-PAY-1. SUBCONTRACTOR RATE PARSER, TRAVEL FLOAT LEDGER & PAYROLL PAYOUT GUARDS
 // ====================================================================
 
 function pruneExpiredPayrollSubmissions() {
@@ -9058,15 +11298,103 @@ function parseCurrencyNumber(rawVal) {
   return Number.isFinite(num) && num > 0 ? num : null;
 }
 
+function isWorkerHourlyOnlyTier(workerRecord = null) {
+  const wf = workerRecord?.fields || {};
+  const payTier = String(wf['Pay Tier'] || '').trim().toLowerCase();
+  if (payTier.includes('hourly')) return true;
+  const hourlyRate = parseCurrencyNumber(wf['Hourly Rate']);
+  const flatRate = parseCurrencyNumber(wf['Flat Court Rate']);
+  const turfRate = parseCurrencyNumber(wf['Turf Rate']);
+  return Boolean(hourlyRate && hourlyRate > 0 && !flatRate && !turfRate && !payTier);
+}
+
+/**
+ * Guards against payment-method questions, hypothetical rate math equations, and
+ * small-dollar out-of-pocket hardware receipt clarifications hijacking into $960/$1,000
+ * `1 Court Installation` QBO Bill approval cards (Item #18):
+ * - Blocks: "E-Transfer?", "I thought 960 dollars was the correct amount of money?",
+ *           "50 hours in an equation 1,200", "When do we get paid?"
+ * - Flags `OUT_OF_POCKET_RECEIPT_CLAIM` for small hardware amounts (< $350) or explicit
+ *   receipt/invoice clarifications like "$45.19", "Only the 45.19 for the shutter",
+ *   "Yes, no pay wh card, I need pay only this invoice".
+ */
+function inspectPayrollMessageGuardrails(rawText = '', speakerPhone = '') {
+  const s = String(rawText || '').trim();
+  if (!s || s.startsWith('/')) return { blocked: false, kind: 'ALLOW' };
+
+  // 1. Hypothetical math / equation / payment-method questions
+  const isTrailingQuestion = /\?\s*$/.test(s);
+  const isPaymentMethodOrMathChat =
+    /^(?:interac\s+)?e[-\s]?transfer\??$/i.test(s) ||
+    /\b(?:in\s+an?\s+equation|was\s+the\s+correct\s+amount|i\s+thought\s+\$?\d+|is\s+that\s+right|how\s+much\s+(?:do\s+i|is\s+my)|when\s+(?:do\s+i|do\s+we|will\s+i)\s+get\s+paid|did\s+you\s+send\s+(?:the\s+)?(?:e[-\s]?transfer|payment|money))\b/i.test(s);
+
+  const hasExplicitCompletedWorkVerb =
+    /\b(?:i\s+worked|we\s+worked|logged|put\s+in|my\s+hours\s+are|completed|finished|installed)\s+\d/i.test(s) ||
+    /\b\d{1,3}(?:\.\d{1,2})?\s*(?:hrs?|hours?)\s+(?:this\s+week|for\s+the\s+week|worked|logged|total)\b/i.test(s);
+
+  if ((isPaymentMethodOrMathChat || (isTrailingQuestion && !hasExplicitCompletedWorkVerb))) {
+    return {
+      blocked: true,
+      kind: 'PAYMENT_QUESTION_OR_MATH_CHAT',
+      reason: 'Question or rate math check without an explicit work/hours submission.'
+    };
+  }
+
+  // 2. Small-dollar out-of-pocket receipt/hardware claim or post-receipt invoice clarification
+  const bareAmountMatch = s.match(/^\$?\s*(\d{1,3}(?:\.\d{2}))\s*(?:cad|usd)?$/i);
+  const inlineSmallAmountMatch = s.match(/\$?\b(\d{1,3}\.\d{2})\b/);
+  const smallDollarVal = bareAmountMatch
+    ? parseFloat(bareAmountMatch[1])
+    : (inlineSmallAmountMatch ? parseFloat(inlineSmallAmountMatch[1]) : null);
+
+  const mentionsReceiptOrHardware =
+    /\b(?:receipt|this\s+invoice|only\s+this\s+invoice|no\s+pay\s+w(?:ith|h)?\s+card|out\s+of\s+pocket|reimburse(?:ment)?|canadian\s*tire|home\s*depot|rona|lowe'?s|walmart|costco|shutter|bolts?|silicone|cement|shovel|hardware|store|return\s+slip)\b/i.test(s);
+
+  const freshMedia = speakerPhone ? getFreshMediaContextForPhone(speakerPhone, 5 * 60 * 1000) : null;
+  const hasRecentReceiptUpload = Boolean(freshMedia && freshMedia.kind === 'receipt');
+
+  const hasExplicitCourtOrHoursUnit =
+    /\b(?:\d{1,3}(?:\.\d{1,2})?\s*(?:hrs?|hours?)|half\s+(?:a\s+)?(?:court|install|draw|payment)|(?:1|2|3|one|two|three|full)\s+(?:full\s+)?(?:court|turf)\s+install(?:ation)?s?)\b/i.test(s);
+
+  if (!hasExplicitCourtOrHoursUnit) {
+    if (
+      mentionsReceiptOrHardware ||
+      (smallDollarVal !== null && smallDollarVal > 0 && smallDollarVal < 350) ||
+      (hasRecentReceiptUpload && /\b(?:pay|only|card|invoice|dollar|\$)\b/i.test(s))
+    ) {
+      return {
+        blocked: true,
+        kind: 'OUT_OF_POCKET_RECEIPT_CLARIFICATION',
+        claimedReceiptAmount: smallDollarVal,
+        recentReceiptContext: freshMedia,
+        reason: 'Small-dollar hardware / out-of-pocket receipt claim — do not default to 1 Court Installation.'
+      };
+    }
+  }
+
+  return { blocked: false, kind: 'ALLOW' };
+}
+
+CONFIG.inspectPayrollMessageGuardrails = inspectPayrollMessageGuardrails;
+
 function extractDeterministicWeeklyHours(rawText = '') {
   const s = String(rawText || '').trim();
   if (!s || s.startsWith('/')) return null;
-  if (/\b(ar\b|estimate|invoice|mph|km\/h|degrees|%\b|dollars?|\$)\b/i.test(s)) return null;
+  if (/\b(ar\b|estimate|invoice|mph|km\/h|degrees|%\b|dollars?|\$|equation)\b/i.test(s)) return null;
+  if (/\?\s*$/.test(s)) return null;
+
+  const guard = inspectPayrollMessageGuardrails(s);
+  if (guard.blocked) return null;
+
+  // Exclude compound court+hours strings so `parseCompoundSubcontractorClaim` captures ALL components together
+  if (/\b(?:turf|half\s+(?:court|install|draw)|(?:\d|one|two|three|full)\s+(?:full\s+)?court\s*install)/i.test(s)) {
+    return null;
+  }
 
   const explicitMatch =
     s.match(/\b(\d{1,3}(?:\.\d{1,2})?)\s*(?:hrs?|hours?)\b.*\b(this\s+week|weekly|for\s+the\s+week|total|logged|worked)?/i) ||
-    s.match(/\b(?:worked|logged|put\s+in|did|have|my\s+hours\s+(?:are|is))\s+(\d{1,3}(?:\.\d{1,2})?)\s*(?:hrs?|hours?)?\s*(?:this\s+week|for\s+the\s+week)?\b/i) ||
-    s.match(/^(\d{1,3}(?:\.\d{1,2})?)\s+(?:this\s+week|for\s+the\s+week)$/i);
+    s.match(/\b(?:i\s+worked|we\s+worked|worked|logged|put\s+in|my\s+hours\s+(?:are|is))\s+(\d{1,3}(?:\.\d{1,2})?)\s*(?:hrs?|hours?)\b/i) ||
+    s.match(/^(\d{1,3}(?:\.\d{1,2})?)\s+(?:hrs?|hours?)\s*(?:this\s+week|for\s+the\s+week)?$/i);
 
   if (!explicitMatch) return null;
   const hrs = parseFloat(explicitMatch[1]);
@@ -9074,43 +11402,461 @@ function extractDeterministicWeeklyHours(rawText = '') {
   return hrs;
 }
 
-function extractEarlyCourtPayoutRequest(rawText = '') {
+/**
+ * Compound & Turf-Aware Subcontractor Claim Parser (Items #1 & #2):
+ * Cleanly parses:
+ * - Turf-only claims: "1 turf", "2 turfs", "did turf on Trounce Court 1", "half turf"
+ * - Bare-number court installs: "1 install", "two installs", "completed 1 court install", "half court draw"
+ * - Compound multi-line claims: "1 court install + 1 turf + 12 hours", "2 turfs and 8 hrs"
+ */
+function parseCompoundSubcontractorClaim(rawText = '', workerRecord = null) {
   const s = String(rawText || '').trim();
   if (!s || s.startsWith('/')) return null;
   if (/\b(create\s+estimate|convert\s+estimate|email\s+invoice|send\s+invoice\s+to\s+client|who\s+owes\s+us|ar\s+aging|\brent\b)\b/i.test(s)) {
     return null;
   }
 
-  const isHalfShare =
-    /\b(?:half\s+(?:a\s+|an\s+)?(?:payment|pay|share|court|install(?:ation)?(?:\s+draw)?|draw)|50%\s+(?:court\s+)?(?:draw|pay|payment|share)|partial\s+(?:court\s+)?(?:draw|pay|payment)|early\s+(?:court\s+)?(?:draw|payout|pay)|advance\s+on\s+(?:court|install))\b/i.test(s);
+  const guard = inspectPayrollMessageGuardrails(s);
+  if (guard.blocked) return null;
 
-  if (isHalfShare) {
+  const wordNum = { half: 0.5, a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
+  const toUnits = (tok) => {
+    if (!tok) return 1;
+    const lower = String(tok).trim().toLowerCase();
+    if (wordNum[lower] !== undefined) return wordNum[lower];
+    const parsed = parseFloat(lower);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+  };
+
+  let turfUnits = 0;
+  let courtUnits = 0;
+  let hoursUnits = 0;
+
+  // 1. Extract Turf Install units FIRST (so "1 turf install" is never swallowed as a $2,000 Flat Court Install!)
+  let remainder = s;
+  const halfTurfRx = /\b(?:half(?:\s+a)?|0\.5|50%)\s+turf(?:\s+(?:install(?:ation)?|job|draw|share|court))?\b/gi;
+  if (halfTurfRx.test(remainder)) {
+    turfUnits += 0.5;
+    remainder = remainder.replace(halfTurfRx, ' ');
+  }
+
+  const turfCountRx = /\b(one|two|three|four|five|six|\d(?:\.\d)?)\s+(?:full\s+)?turfs?(?:\s+(?:install(?:ation)?s?|jobs?|courts?|completed|done))?\b/gi;
+  let tm;
+  while ((tm = turfCountRx.exec(remainder)) !== null) {
+    turfUnits += toUnits(tm[1]);
+  }
+  remainder = remainder.replace(turfCountRx, ' ');
+
+  if (turfUnits === 0 && /\b(?:completed|finished|installed|did|pay(?:ment)?\s+for)\s+(?:the\s+)?turf\b/i.test(remainder)) {
+    turfUnits = 1;
+    remainder = remainder.replace(/\b(?:completed|finished|installed|did|pay(?:ment)?\s+for)\s+(?:the\s+)?turf\b/gi, ' ');
+  }
+
+  // 2. Extract Half-Court / Full-Court Installation units from remaining text
+  const halfCourtRx = /\b(?:half\s+(?:a\s+|an\s+)?(?:payment|pay|share|court|install(?:ation)?(?:\s+draw)?|draw)|0\.5\s*(?:court|install(?:ation)?)|50%\s+(?:court\s+)?(?:draw|pay|payment|share)|partial\s+(?:court\s+)?(?:draw|pay|payment)|early\s+(?:court\s+)?(?:draw|payout|pay))\b/gi;
+  if (halfCourtRx.test(remainder)) {
+    courtUnits += 0.5;
+    remainder = remainder.replace(halfCourtRx, ' ');
+  }
+
+  const fullCourtRx =
+    /\b(one|two|three|four|five|\d(?:\.\d)?)\s+(?:full\s+)?(?:court\s+)?install(?:ation)?s?\b/gi;
+  let cm;
+  while ((cm = fullCourtRx.exec(remainder)) !== null) {
+    const u = toUnits(cm[1]);
+    if (u > 0 && u <= 6) courtUnits += u;
+  }
+  remainder = remainder.replace(fullCourtRx, ' ');
+
+  if (
+    courtUnits === 0 &&
+    /\b(?:full\s+(?:court\s+)?(?:install(?:ation)?\s+)?(?:draw|payment|payout)|pay(?:ment)?\s+for\s+(?:a|an|full)\s+(?:court\s+)?install(?:ation)?)\b/i.test(remainder)
+  ) {
+    courtUnits = 1;
+  }
+
+  // 3. Extract Extra / Weekly Hours component (if present alongside or standalone)
+  const hrsMatch =
+    remainder.match(/\b(\d{1,3}(?:\.\d{1,2})?)\s*(?:hrs?|hours?)\b/i) ||
+    remainder.match(/\b(?:i\s+worked|worked|logged)\s+(\d{1,3}(?:\.\d{1,2})?)\s*(?:hrs?|hours?)\b/i);
+  if (hrsMatch) {
+    const h = parseFloat(hrsMatch[1]);
+    if (Number.isFinite(h) && h > 0 && h <= 115) {
+      hoursUnits = h;
+    }
+  }
+
+  // Guard `[Hourly Only]` workers: never stage flat court or turf units for an `[Hourly Only]` operative
+  if (workerRecord && isWorkerHourlyOnlyTier(workerRecord) && (courtUnits > 0 || turfUnits > 0) && hoursUnits === 0) {
     return {
-      rawText: s,
-      kind: 'HALF_COURT_DRAW',
-      installUnits: 0.5,
-      fraction: 0.5
+      isHourlyOnlyMismatch: true,
+      rawText: s
     };
   }
 
-  const wordMap = { one: 1, two: 2, three: 3, four: 4, five: 5 };
-  const fullInstallMatch =
-    s.match(/\b(one|two|three|four|five|\d)\s+(?:full\s+)?(?:court\s+)?install(?:ation)?s?\s+(?:this\s+week|for\s+(?:this\s+|the\s+)?week|completed|done|for\s+payroll|pay(?:ment)?)\b/i) ||
-    s.match(/\b(?:full\s+(?:court\s+)?(?:install(?:ation)?\s+)?(?:draw|payment|payout)|pay(?:ment)?\s+for\s+(?:one|two|1|2|\bfull\b)\s+(?:court\s+)?install(?:ation)?s?)\b/i);
+  if (turfUnits === 0 && courtUnits === 0 && hoursUnits === 0) {
+    return null;
+  }
 
-  if (fullInstallMatch) {
-    const tok = fullInstallMatch[1] ? String(fullInstallMatch[1]).toLowerCase() : '1';
-    const units = wordMap[tok] || Number(tok) || 1;
+  let kind = 'COURT_INSTALL';
+  if (turfUnits > 0 && courtUnits === 0 && hoursUnits === 0) kind = 'TURF_INSTALL';
+  else if (hoursUnits > 0 && turfUnits === 0 && courtUnits === 0) kind = 'HOURS';
+  else if ((turfUnits > 0 ? 1 : 0) + (courtUnits > 0 ? 1 : 0) + (hoursUnits > 0 ? 1 : 0) >= 2) kind = 'COMPOUND_PAYROLL';
+  else if (courtUnits === 0.5) kind = 'HALF_COURT_DRAW';
+
+  return {
+    rawText: s,
+    kind,
+    courtUnits,
+    turfUnits,
+    hoursUnits,
+    installUnits: courtUnits > 0 ? courtUnits : (turfUnits > 0 ? turfUnits : null),
+    fraction: courtUnits > 0 ? courtUnits : (turfUnits > 0 ? turfUnits : 0.5)
+  };
+}
+
+function extractEarlyCourtPayoutRequest(rawText = '', workerRecord = null) {
+  const parsed = parseCompoundSubcontractorClaim(rawText, workerRecord);
+  if (!parsed || parsed.isHourlyOnlyMismatch) return null;
+  if (parsed.kind === 'HOURS') return null; // Handled by weekly hours path unless compound
+  return parsed;
+}
+
+CONFIG.isWorkerHourlyOnlyTier = isWorkerHourlyOnlyTier;
+CONFIG.parseCompoundSubcontractorClaim = parseCompoundSubcontractorClaim;
+
+// ====================================================================
+// 4A-FLOAT. ZERO-UI TRAVEL ADVANCE / FLOAT DRAWDOWN TRACKER & WTD TALLY
+// ====================================================================
+
+/**
+ * Hydrates active `[ADVANCE_FLOAT]` balances from open `Daily Assignments` on boot or demand
+ * so travel floats (like Morris's $1,000 hotel/travel advance) survive Render restarts.
+ */
+async function hydrateActiveTravelFloatsFromAirtable(config) {
+  try {
+    const [openAssignments, allWorkers] = await Promise.all([
+      getCachedOpenAssignments(true),
+      getCachedWorkers(false)
+    ]);
+
+    for (const rec of (Array.isArray(openAssignments) ? openAssignments : [])) {
+      const f = rec?.fields || {};
+      const notes = String(f['Notes'] || '');
+      if (!/\[ADVANCE_FLOAT\b/i.test(notes)) continue;
+
+      const remMatch = notes.match(/Remaining:\s*\$\s*([\d,]+(?:\.\d{1,2})?)/i);
+      const initMatch = notes.match(/Initial:\s*\$\s*([\d,]+(?:\.\d{1,2})?)/i);
+      const remainingCad = remMatch ? parseFloat(remMatch[1].replace(/,/g, '')) : 0;
+      const initialCad = initMatch ? parseFloat(initMatch[1].replace(/,/g, '')) : remainingCad;
+      if (!Number.isFinite(remainingCad) || remainingCad <= 0) continue;
+
+      const wIds = Array.isArray(f['Worker']) ? f['Worker'] : [];
+      const wRec = wIds[0] ? allWorkers.find(w => w.id === wIds[0]) : null;
+      const workerName = String(wRec?.fields?.['Full Name'] || notes.match(/Worker:\s*([^|\n]+)/i)?.[1] || 'Field Crew').trim();
+      let phoneDigits = String(wRec?.fields?.['WhatsApp Number'] || wRec?.fields?.['Phone E164'] || wRec?.fields?.['Phone'] || '').replace(/\D/g, '');
+      if (phoneDigits.length === 10) phoneDigits = '1' + phoneDigits;
+
+      const entry = {
+        assignmentId: rec.id,
+        workerId: wRec?.id || null,
+        workerName,
+        phoneDigits,
+        initialCad: Number(initialCad.toFixed(2)),
+        remainingCad: Number(remainingCad.toFixed(2)),
+        updatedAtMs: Date.now()
+      };
+      if (entry.workerId) activeWorkerTravelFloats.set(entry.workerId, entry);
+      if (entry.phoneDigits) activeWorkerTravelFloats.set(entry.phoneDigits, entry);
+    }
+    return activeWorkerTravelFloats.size;
+  } catch (err) {
+    console.warn('[Travel Float Hydrate Warning]:', err.message);
+    return 0;
+  }
+}
+
+function getActiveTravelFloatForWorker(workerRecord = null, workerPhone = '') {
+  const cleanPhone = String(workerPhone || '').replace(/\D/g, '');
+  const normPhone = cleanPhone.length === 10 ? ('1' + cleanPhone) : cleanPhone;
+  if (workerRecord?.id && activeWorkerTravelFloats.has(workerRecord.id)) {
+    const f = activeWorkerTravelFloats.get(workerRecord.id);
+    if (f && f.remainingCad > 0) return f;
+  }
+  if (normPhone && activeWorkerTravelFloats.has(normPhone)) {
+    const f = activeWorkerTravelFloats.get(normPhone);
+    if (f && f.remainingCad > 0) return f;
+  }
+  return null;
+}
+
+function detectTravelAdvanceCommand(rawText = '') {
+  const s = String(rawText || '').trim();
+  if (!s) return null;
+
+  if (/^\/(?:advance|advances|float|floats)\s*$/i.test(s)) {
+    return { action: 'LIST_FLOATS' };
+  }
+
+  const slashSet = s.match(/^\/(?:advance|float)\s+([A-Za-z][A-Za-z'-]{1,24})\s+\$?\s*(\d{2,5}(?:\.\d{1,2})?)(?:\s+(.+))?$/i);
+  if (slashSet) {
     return {
-      rawText: s,
-      kind: units === 1 ? 'FULL_COURT_INSTALL' : ('MULTI_COURT_INSTALL_' + units),
-      installUnits: units,
-      fraction: units
+      action: 'RECORD_FLOAT',
+      workerHint: slashSet[1].trim(),
+      amountCad: parseFloat(slashSet[2]),
+      memo: String(slashSet[3] || 'Travel / Hotel Float').trim()
     };
+  }
+
+  const naturalSet =
+    s.match(/\b(?:sent|gave|advanced|wired|e[-\s]?transferred)\s+([A-Za-z][A-Za-z'-]{2,24})\s+\$?\s*(\d{2,5}(?:\.\d{1,2})?)\s*(?:cad\s+)?(?:in\s+)?(?:travel\s+advance|advance|float|hotel\s+(?:float|advance|money)|for\s+(?:hotel|rooms?|travel|expenses?))\b/i) ||
+    s.match(/\blog\s+\$?\s*(\d{2,5}(?:\.\d{1,2})?)\s+(?:travel\s+)?(?:advance|float)\s+for\s+([A-Za-z][A-Za-z'-]{2,24})\b/i);
+
+  if (naturalSet) {
+    const firstIsWorker = isNaN(parseFloat(naturalSet[1]));
+    const workerHint = firstIsWorker ? naturalSet[1].trim() : naturalSet[2].trim();
+    const amountCad = parseFloat(firstIsWorker ? naturalSet[2] : naturalSet[1]);
+    if (Number.isFinite(amountCad) && amountCad > 0) {
+      return {
+        action: 'RECORD_FLOAT',
+        workerHint,
+        amountCad,
+        memo: s.slice(0, 140)
+      };
+    }
   }
 
   return null;
 }
+
+async function handleTravelAdvanceCommand({
+  config,
+  advanceIntent,
+  allWorkers = [],
+  callerIdentity = null,
+  dispatchTarget
+}) {
+  const cfg = config || CONFIG;
+  try {
+    if (!advanceIntent) return false;
+    await hydrateActiveTravelFloatsFromAirtable(cfg);
+
+    if (advanceIntent.action === 'LIST_FLOATS') {
+      const uniqueFloats = new Map();
+      for (const f of activeWorkerTravelFloats.values()) {
+        if (f && f.remainingCad > 0) uniqueFloats.set(f.assignmentId || f.workerName, f);
+      }
+      if (uniqueFloats.size === 0) {
+        await whatsapp.sendWhatsAppMessage(
+          cfg,
+          dispatchTarget,
+          '💰 *TITAN OS | ACTIVE TRAVEL ADVANCES / FLOATS*\n──────────────────────────────\nNo active travel floats open.\n_Record one anytime with: `/advance Morris 1000` or `"Sent Morris $1000 travel advance"`._'
+        );
+        return true;
+      }
+      const lines = Array.from(uniqueFloats.values()).map(f =>
+        ('• *' + f.workerName + ':* *$' + f.remainingCad.toFixed(2) + ' CAD* remaining _(of $' + f.initialCad.toFixed(2) + ' float)_')
+      );
+      await whatsapp.sendWhatsAppMessage(
+        cfg,
+        dispatchTarget,
+        '💰 *TITAN OS | ACTIVE TRAVEL ADVANCES (' + lines.length + ')*\n──────────────────────────────\n' +
+        lines.join('\n') +
+        '\n──────────────────────────────\n_Every receipt uploaded by a worker with an active float displays their live remaining balance._'
+      );
+      return true;
+    }
+
+    const workersPool = Array.isArray(allWorkers) && allWorkers.length > 0 ? allWorkers : await getCachedWorkers(true);
+    const targetWorker = findMatchingWorkerByFuzzyName(workersPool, advanceIntent.workerHint);
+    if (!targetWorker) {
+      await whatsapp.sendWhatsAppMessage(
+        cfg,
+        dispatchTarget,
+        ('⚠️ Could not match "' + advanceIntent.workerHint + '" in `Workers` to log travel advance.')
+      );
+      return true;
+    }
+
+    const workerName = String(targetWorker.fields?.['Full Name'] || advanceIntent.workerHint).trim();
+    let phoneDigits = String(targetWorker.fields?.['WhatsApp Number'] || targetWorker.fields?.['Phone E164'] || targetWorker.fields?.['Phone'] || '').replace(/\D/g, '');
+    if (phoneDigits.length === 10) phoneDigits = '1' + phoneDigits;
+
+    const existing = getActiveTravelFloatForWorker(targetWorker, phoneDigits);
+    const addAmt = Number(Number(advanceIntent.amountCad).toFixed(2));
+    const newInitial = existing ? Number((existing.initialCad + addAmt).toFixed(2)) : addAmt;
+    const newRemaining = existing ? Number((existing.remainingCad + addAmt).toFixed(2)) : addAmt;
+    const todayIso = new Date().toISOString().split('T')[0];
+
+    const noteBody =
+      '[ADVANCE_FLOAT] Worker: ' + workerName +
+      ' | Initial: $' + newInitial.toFixed(2) +
+      ' | Remaining: $' + newRemaining.toFixed(2) + ' CAD' +
+      ' | Logged by ' + (callerIdentity?.name || 'Executive') + ' (' + todayIso + ')' +
+      (advanceIntent.memo ? ('\nNote: ' + advanceIntent.memo) : '');
+
+    let assignmentId = existing?.assignmentId || null;
+    if (assignmentId) {
+      await airtableWriteWithAutoDrop('Daily Assignments', {
+        'Status': 'In Progress',
+        'Notes': noteBody
+      }, assignmentId);
+    } else {
+      const created = await airtableWriteWithAutoDrop('Daily Assignments', {
+        'Assignment Type': 'Service',
+        'Task Category': 'Payroll',
+        'Date': todayIso,
+        'Status': 'In Progress',
+        'Priority': 'Normal',
+        'Worker': [targetWorker.id],
+        'Notes': noteBody
+      });
+      assignmentId = created?.record?.id || null;
+    }
+
+    const floatObj = {
+      assignmentId,
+      workerId: targetWorker.id,
+      workerName,
+      phoneDigits,
+      initialCad: newInitial,
+      remainingCad: newRemaining,
+      updatedAtMs: Date.now()
+    };
+    activeWorkerTravelFloats.set(targetWorker.id, floatObj);
+    if (phoneDigits) activeWorkerTravelFloats.set(phoneDigits, floatObj);
+    getCachedOpenAssignments(true).catch(() => {});
+
+    await whatsapp.sendWhatsAppMessage(
+      cfg,
+      dispatchTarget,
+      '💰 *TITAN OS | TRAVEL ADVANCE LOGGED*\n' +
+      '──────────────────────────────\n' +
+      ('• *Operative:* *' + workerName + '*\n') +
+      ('• *Added Float:* $' + addAmt.toFixed(2) + ' CAD\n') +
+      ('• *Active Float Balance:* *$' + newRemaining.toFixed(2) + ' CAD* _(of $' + newInitial.toFixed(2) + ')_\n') +
+      '──────────────────────────────\n' +
+      '_Receipts uploaded by ' + workerName + ' will automatically show live float drawdown math on your triage cards._'
+    );
+    return true;
+  } catch (err) {
+    console.warn('[handleTravelAdvanceCommand Error]:', err.message);
+    return false;
+  }
+}
+
+/**
+ * Deducts a receipt amount against an operative's active travel advance when routed as
+ * `Company Card / Pre-Funded Float -> QBO` so you never lose track of remaining float dollars.
+ */
+async function applyReceiptDrawdownToWorkerFloat(config, workerRecord, workerPhone, receiptAmountCad, merchantLabel = '') {
+  try {
+    const floatObj = getActiveTravelFloatForWorker(workerRecord, workerPhone);
+    if (!floatObj || !Number.isFinite(Number(receiptAmountCad)) || Number(receiptAmountCad) <= 0) {
+      return null;
+    }
+
+    const spend = Number(Number(receiptAmountCad).toFixed(2));
+    const appliedToFloat = Math.min(floatObj.remainingCad, spend);
+    const excessOverFloat = Number(Math.max(0, spend - floatObj.remainingCad).toFixed(2));
+    const updatedRemaining = Number(Math.max(0, floatObj.remainingCad - spend).toFixed(2));
+
+    floatObj.remainingCad = updatedRemaining;
+    floatObj.updatedAtMs = Date.now();
+
+    if (floatObj.assignmentId) {
+      const statusVal = updatedRemaining <= 0 ? 'Complete' : 'In Progress';
+      const noteStamp =
+        '[ADVANCE_FLOAT] Worker: ' + floatObj.workerName +
+        ' | Initial: $' + floatObj.initialCad.toFixed(2) +
+        ' | Remaining: $' + updatedRemaining.toFixed(2) + ' CAD' +
+        '\n[' + new Date().toISOString() + '] Applied $' + appliedToFloat.toFixed(2) + ' at ' + (merchantLabel || 'Merchant') +
+        (excessOverFloat > 0 ? (' ($' + excessOverFloat.toFixed(2) + ' exceeded float — worker owed net difference)') : '');
+
+      await airtableWriteWithAutoDrop('Daily Assignments', {
+        'Status': statusVal,
+        'Notes': noteStamp
+      }, floatObj.assignmentId).catch(() => {});
+    }
+
+    if (updatedRemaining <= 0) {
+      if (floatObj.workerId) activeWorkerTravelFloats.delete(floatObj.workerId);
+      if (floatObj.phoneDigits) activeWorkerTravelFloats.delete(floatObj.phoneDigits);
+    }
+
+    return {
+      workerName: floatObj.workerName,
+      initialCad: floatObj.initialCad,
+      appliedToFloat,
+      remainingCad: updatedRemaining,
+      excessOverFloat
+    };
+  } catch (err) {
+    console.warn('[Float Drawdown Warning]:', err.message);
+    return null;
+  }
+}
+
+CONFIG.hydrateActiveTravelFloatsFromAirtable = hydrateActiveTravelFloatsFromAirtable;
+CONFIG.getActiveTravelFloatForWorker = getActiveTravelFloatForWorker;
+CONFIG.detectTravelAdvanceCommand = detectTravelAdvanceCommand;
+CONFIG.handleTravelAdvanceCommand = handleTravelAdvanceCommand;
+CONFIG.applyReceiptDrawdownToWorkerFloat = applyReceiptDrawdownToWorkerFloat;
+
+/**
+ * Computes Week-to-Date (last 7 days) already-approved subcontractor payouts for a worker
+ * across RAM + completed Airtable `Daily Assignments` (Item #26) so multi-claim afternoons
+ * (e.g. Kevon submitting 24h, then 35h, then 20h) prominently warn the Payroll approver!
+ */
+async function getWorkerWeekToDateApprovedPayoutSummary(workerRecord = null, workerName = '') {
+  try {
+    const sevenDaysAgoIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const formula = "AND({Task Category} = 'Payroll', {Status} = 'Complete', IS_AFTER({Date}, '" + sevenDaysAgoIso + "'))";
+    const completedPayroll = await fetchAllAirtableRecords(airtableSchemaCache.assignmentsTable, formula).catch(() => []);
+
+    const targetId = workerRecord?.id || null;
+    const cleanNameLower = String(workerName || workerRecord?.fields?.['Full Name'] || '').trim().toLowerCase();
+    let approvedTotalCad = 0;
+    let approvedCount = 0;
+    const snippets = [];
+
+    for (const rec of (Array.isArray(completedPayroll) ? completedPayroll : [])) {
+      const f = rec?.fields || {};
+      const notes = String(f['Notes'] || '');
+      if (!/\[(?:PAYROLL APPROVED|REIMBURSED_IMMEDIATELY|QBO BILL POSTED)/i.test(notes)) continue;
+
+      const wIds = Array.isArray(f['Worker']) ? f['Worker'] : [];
+      const matchesWorker =
+        (targetId && wIds.includes(targetId)) ||
+        (cleanNameLower && cleanNameLower.length >= 3 && notes.toLowerCase().includes(cleanNameLower));
+      if (!matchesWorker) continue;
+
+      const amtMatch =
+        notes.match(/Total Approved:\s*\$\s*([\d,]+(?:\.\d{1,2})?)/i) ||
+        notes.match(/Posted:\s*\$\s*([\d,]+(?:\.\d{1,2})?)/i) ||
+        notes.match(/\$\s*([\d,]+(?:\.\d{1,2})?)\s*CAD/i);
+      const amt = amtMatch ? parseFloat(amtMatch[1].replace(/,/g, '')) : 0;
+      if (Number.isFinite(amt) && amt > 0) {
+        approvedTotalCad += amt;
+        approvedCount += 1;
+        const hrsHit = notes.match(/(\d{1,3}(?:\.\d{1,2})?)\s*hrs?\s*@/i);
+        snippets.push('$' + amt.toFixed(2) + (hrsHit ? (' (' + hrsHit[1] + 'h)') : ''));
+      }
+    }
+
+    return {
+      approvedCount,
+      approvedTotalCad: Number(approvedTotalCad.toFixed(2)),
+      summaryLine: approvedCount > 0
+        ? ('$' + approvedTotalCad.toFixed(2) + ' CAD across ' + approvedCount + ' bill(s) [' + snippets.slice(0, 3).join(', ') + ']')
+        : null
+    };
+  } catch (err) {
+    return { approvedCount: 0, approvedTotalCad: 0, summaryLine: null };
+  }
+}
+
+CONFIG.getWorkerWeekToDateApprovedPayoutSummary = getWorkerWeekToDateApprovedPayoutSummary;
 
 async function archivePayrollPdfToSupabase(config, pdfBuffer, fileName) {
   const supaUrl = String(config?.supabase?.url || process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
@@ -9443,10 +12189,16 @@ function buildSubcontractorSelfBillingVoucher({
     voucherCard
   };
 }
+// === END OF CHUNK 12 OF 18 ===
+// === START OF CHUNK 13 OF 18 ===
+// ====================================================================
+// 4A-PAY-2. STAGED QBO BILL CARDS, WTD TALLY, 15M DEDUP, 3-BUTTON REIMBURSE-NOW & /PENDING SWEEPER
+// ====================================================================
 
 /**
- * Stages a Worker's Court Install / Half-Court Draw (or fallback Weekly Hours) submission,
- * refreshes live Airtable HST & staged receipts via `finance.js`, logs a reboot-proof
+ * Stages a Worker's Court Install / Turf Install / Half-Court Draw / Compound Claim / Weekly Hours
+ * submission, enforces `[Hourly Only]` & small-dollar hardware receipt guardrails, merges 15-minute
+ * duplicate retries, appends Week-to-Date already-approved payout tallies, logs a reboot-proof
  * `Daily Assignments` row, and sends the `Approve Voucher / Hold` card to the Payroll pill.
  */
 async function stagePayrollPillApprovalSubmission(config, {
@@ -9457,6 +12209,8 @@ async function stagePayrollPillApprovalSubmission(config, {
   submissionKind = 'COURT_INSTALL',
   hoursClaimed = null,
   installUnits = null,
+  turfUnits = null,
+  courtUnits = null,
   matchedSite = null,
   rawTranscript = ''
 }) {
@@ -9464,7 +12218,7 @@ async function stagePayrollPillApprovalSubmission(config, {
   try {
     pruneExpiredPayrollSubmissions();
 
-    // Pull fresh Workers from Airtable so HST Number & rates are never stale
+    // 1. Live Airtable Worker Refresh so HST Number, Pay Tier, Turf Rate, Flat Court Rate & Hourly Rate are never stale
     const liveWorkers = (finance && typeof finance.fetchLiveWorkersPool === 'function')
       ? await finance.fetchLiveWorkersPool(cfg, memoryCache.workers || [])
       : await getCachedWorkers(true);
@@ -9476,7 +12230,6 @@ async function stagePayrollPillApprovalSubmission(config, {
     const wf = freshWorker?.fields || {};
     const workerName = String(wf['Full Name'] || callerIdentity?.name || 'Field Operative').trim();
     const vendorName = String(wf['QBO Vendor Name'] || workerName).trim();
-    const workerLanguage = String(wf['Language'] || 'English').trim();
     const rawHst = wf['HST Number'] || null;
 
     const cleanWorkerPhone = String(
@@ -9488,7 +12241,54 @@ async function stagePayrollPillApprovalSubmission(config, {
       ''
     ).replace(/\D/g, '');
     const normWorkerPhone = cleanWorkerPhone.length === 10 ? ('1' + cleanWorkerPhone) : cleanWorkerPhone;
+    const replyLang = resolveCallerReplyLanguage(normWorkerPhone, freshWorker, CONFIG.detectTypedMessageLanguageIso(rawTranscript));
 
+    // 2. Enforce Payment-Question & Small-Dollar Out-of-Pocket Receipt Guardrail (Item #18)
+    const guardCheck = inspectPayrollMessageGuardrails(rawTranscript, normWorkerPhone);
+    if (guardCheck.blocked) {
+      console.log('[Payroll Guardrail] Blocked false court/bill staging for ' + workerName + ' (' + guardCheck.kind + '): "' + String(rawTranscript || '').slice(0, 140) + '"');
+
+      if (guardCheck.kind === 'OUT_OF_POCKET_RECEIPT_CLARIFICATION') {
+        const recentRcpt = guardCheck.recentReceiptContext;
+        if (recentRcpt && recentRcpt.assignmentId) {
+          try {
+            const recs = await fetchAllAirtableRecords(airtableSchemaCache.assignmentsTable, ('RECORD_ID()=\'' + recentRcpt.assignmentId + '\''));
+            if (recs.length > 0) {
+              const prevNotes = String(recs[0].fields?.['Notes'] || '');
+              const noteAdd = ('[OUT-OF-POCKET CLARIFICATION ' + new Date().toISOString() + '] ' + workerName + ': "' + String(rawTranscript || '').slice(0, 220) + '"');
+              await airtableWriteWithAutoDrop('Daily Assignments', {
+                'Notes': prevNotes ? (prevNotes + '\n' + noteAdd) : noteAdd
+              }, recentRcpt.assignmentId);
+            }
+          } catch (e) {}
+
+          let linkedReply =
+            '🧾 *Receipt Clarification Logged:* Attached your note (`"' + String(rawTranscript || '').slice(0, 110) + '"`) to your staged receipt' +
+            (recentRcpt.refId ? (' `#' + recentRcpt.refId + '`') : '') +
+            ' — Payroll can approve *Reimburse (Friday)* or *⚡ Reimburse Now* directly.';
+          if (replyLang !== 'en') linkedReply = await translateTextToTargetLanguage(linkedReply, replyLang);
+          await whatsapp.sendWhatsAppMessage(cfg, dispatchTarget, linkedReply);
+          return null;
+        }
+
+        const amtBadge = guardCheck.claimedReceiptAmount ? (' ($' + Number(guardCheck.claimedReceiptAmount).toFixed(2) + ')') : '';
+        let promptPhotoMsg =
+          '📸 *Out-of-Pocket Receipt Needed' + amtBadge + ':* Snap and send a clear photo of the store receipt/invoice right here in WhatsApp so Titan can stage your 100% reimbursement (or *⚡ Reimburse Now* for large purchases).';
+        if (replyLang !== 'en') promptPhotoMsg = await translateTextToTargetLanguage(promptPhotoMsg, replyLang);
+        await whatsapp.sendWhatsAppMessage(cfg, dispatchTarget, promptPhotoMsg);
+        return null;
+      }
+
+      let questionReply =
+        '💬 *Payroll Note:* Approved payouts settle via *Interac e-Transfer*. To submit your time for this week, send your total hours worked (e.g., *"I worked 35 hours this week"*)' +
+        (isWorkerHourlyOnlyTier(freshWorker) ? '.' : ' or completed court/turf scope (e.g., *"1 turf on Trounce Court 1"*).');
+      if (replyLang !== 'en') questionReply = await translateTextToTargetLanguage(questionReply, replyLang);
+      await whatsapp.sendWhatsAppMessage(cfg, dispatchTarget, questionReply);
+      return null;
+    }
+
+    // 3. Enforce `[Hourly Only]` Scope Guard (Item #2 — Kevon protection)
+    const hourlyOnlyWorker = isWorkerHourlyOnlyTier(freshWorker);
     const hourlyRate = parseCurrencyNumber(wf['Hourly Rate']) || 25;
     const flatCourtRate = parseCurrencyNumber(wf['Flat Court Rate']);
     const turfRate = parseCurrencyNumber(wf['Turf Rate']);
@@ -9496,57 +12296,154 @@ async function stagePayrollPillApprovalSubmission(config, {
     const siteLabel = matchedSite ? getSiteDisplayName(matchedSite) : 'Week Field Operations';
     const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
 
+    // Re-parse transcript for compound / turf / court / hours components so Turf Rate is ALWAYS checked before Flat Court Rate
+    const compoundParsed = parseCompoundSubcontractorClaim(rawTranscript, freshWorker);
+    if (hourlyOnlyWorker && submissionKind !== 'HOURS' && (!Number.isFinite(hoursClaimed) || hoursClaimed <= 0)) {
+      if (!compoundParsed || compoundParsed.isHourlyOnlyMismatch || !(compoundParsed.hoursUnits > 0)) {
+        let hourlyPrompt =
+          '⏱️ *Hourly Rate Profile (`$' + hourlyRate.toFixed(2) + '/hr`):* Please reply with the exact number of hours you worked this week (for example: *"I worked 35 hours"*).';
+        if (replyLang !== 'en') hourlyPrompt = await translateTextToTargetLanguage(hourlyPrompt, replyLang);
+        await whatsapp.sendWhatsAppMessage(cfg, dispatchTarget, hourlyPrompt);
+        return null;
+      }
+    }
+
     let computedSubtotal = 0;
     let rateBasisText = '';
     let descriptionText = '';
     let amountNeedsManualQuote = false;
 
-    const explicitDollarMatch = String(rawTranscript || '').match(/\$\s*(\d{2,5}(?:\.\d{1,2})?)/);
+    const resolvedHours = (Number.isFinite(hoursClaimed) && hoursClaimed > 0)
+      ? Number(hoursClaimed)
+      : (compoundParsed?.hoursUnits > 0 ? Number(compoundParsed.hoursUnits) : 0);
+
+    const resolvedTurfUnits = (Number.isFinite(turfUnits) && turfUnits > 0)
+      ? Number(turfUnits)
+      : (compoundParsed?.turfUnits > 0 ? Number(compoundParsed.turfUnits) : 0);
+
+    let resolvedCourtUnits = (Number.isFinite(courtUnits) && courtUnits > 0)
+      ? Number(courtUnits)
+      : (compoundParsed?.courtUnits > 0 ? Number(compoundParsed.courtUnits) : 0);
+
+    if (resolvedCourtUnits === 0 && resolvedTurfUnits === 0 && resolvedHours === 0 && Number.isFinite(installUnits) && installUnits > 0) {
+      if (/\bturfs?\b/i.test(String(rawTranscript || ''))) {
+        // Explicit turf mention -> credit Turf Rate first, NEVER Flat Court Rate!
+        return await stagePayrollPillApprovalSubmission(cfg, {
+          worker: freshWorker,
+          callerIdentity,
+          speakerPhone,
+          dispatchTarget,
+          submissionKind: 'TURF_INSTALL',
+          turfUnits: installUnits,
+          matchedSite,
+          rawTranscript
+        });
+      }
+      resolvedCourtUnits = Number(installUnits);
+    }
+
+    const explicitDollarMatch = String(rawTranscript || '').match(/\$\s*(\d{3,5}(?:\.\d{1,2})?)/);
     const explicitDollars = explicitDollarMatch ? parseFloat(explicitDollarMatch[1]) : null;
 
-    if (submissionKind === 'HOURS' && Number.isFinite(hoursClaimed) && hoursClaimed > 0) {
-      computedSubtotal = Number((hoursClaimed * hourlyRate).toFixed(2));
-      rateBasisText = (hoursClaimed + ' hrs @ $' + hourlyRate.toFixed(2) + '/hr');
-      descriptionText = ('Weekly Hours (' + todayIso + '): ' + rateBasisText);
-    } else {
-      const units = Number.isFinite(installUnits) && installUnits > 0 ? installUnits : 0.5;
-      const unitLabel = units === 0.5 ? 'Half Court Install Draw (0.5x)' : (units + ' Court Installation' + (units === 1 ? '' : 's'));
-      if (explicitDollars && explicitDollars > 0) {
-        computedSubtotal = Number(explicitDollars.toFixed(2));
-        rateBasisText = (unitLabel + ' ($' + computedSubtotal.toFixed(2) + ' CAD requested)');
+    const basisParts = [];
+    const descParts = [];
+
+    // Component A: Turf Install (Evaluated BEFORE Flat Court Rate so "1 turf" -> $800, never $2,000!)
+    if (resolvedTurfUnits > 0 && !hourlyOnlyWorker) {
+      const effectiveTurfRate = (turfRate && turfRate > 0) ? turfRate : 800;
+      const turfSub = Number((resolvedTurfUnits * effectiveTurfRate).toFixed(2));
+      computedSubtotal += turfSub;
+      basisParts.push(resolvedTurfUnits + ' turf' + (resolvedTurfUnits === 1 ? '' : 's') + ' @ $' + effectiveTurfRate.toFixed(2) + '/turf');
+      descParts.push((resolvedTurfUnits === 0.5 ? 'Half Turf Install (0.5x)' : (resolvedTurfUnits + ' Turf Install' + (resolvedTurfUnits === 1 ? '' : 's'))));
+    }
+
+    // Component B: Full / Half Court Installation
+    if (resolvedCourtUnits > 0 && !hourlyOnlyWorker) {
+      const unitLabel = resolvedCourtUnits === 0.5
+        ? 'Half Court Install Draw (0.5x)'
+        : (resolvedCourtUnits + ' Court Installation' + (resolvedCourtUnits === 1 ? '' : 's'));
+
+      if (explicitDollars && explicitDollars >= 350 && resolvedTurfUnits === 0 && resolvedHours === 0) {
+        computedSubtotal += Number(explicitDollars.toFixed(2));
+        basisParts.push(unitLabel + ' ($' + explicitDollars.toFixed(2) + ' CAD requested)');
       } else if (flatCourtRate && flatCourtRate > 0) {
-        computedSubtotal = Number((flatCourtRate * units).toFixed(2));
-        rateBasisText = (units + ' court' + (units === 1 ? '' : 's') + ' @ $' + flatCourtRate.toFixed(2) + '/court');
-      } else if (turfRate && turfRate > 0 && /turf/i.test(rawTranscript)) {
-        computedSubtotal = Number((turfRate * units).toFixed(2));
-        rateBasisText = (units + ' turf install @ $' + turfRate.toFixed(2));
+        const ctSub = Number((flatCourtRate * resolvedCourtUnits).toFixed(2));
+        computedSubtotal += ctSub;
+        basisParts.push(resolvedCourtUnits + ' court' + (resolvedCourtUnits === 1 ? '' : 's') + ' @ $' + flatCourtRate.toFixed(2) + '/court');
       } else if (payTier === 'Senior' || payTier === 'Mid' || payTier === 'Junior') {
         const tierFlat = payTier === 'Senior' ? 2000 : (payTier === 'Mid' ? 1500 : 1200);
-        computedSubtotal = Number((tierFlat * units).toFixed(2));
-        rateBasisText = (units + ' court' + (units === 1 ? '' : 's') + ' @ $' + tierFlat.toFixed(2) + '/court (' + payTier + ')');
+        const ctSub = Number((tierFlat * resolvedCourtUnits).toFixed(2));
+        computedSubtotal += ctSub;
+        basisParts.push(resolvedCourtUnits + ' court' + (resolvedCourtUnits === 1 ? '' : 's') + ' @ $' + tierFlat.toFixed(2) + '/court (' + payTier + ')');
       } else {
-        const eqHours = Number((units * 40).toFixed(1));
-        computedSubtotal = Number((eqHours * hourlyRate).toFixed(2));
-        rateBasisText = (unitLabel + ' (Est. ' + eqHours + 'h eq @ $' + hourlyRate.toFixed(2) + '/hr' + (payTier ? (' | Tier: ' + payTier) : '') + ')');
+        const eqHours = Number((resolvedCourtUnits * 40).toFixed(1));
+        const ctSub = Number((eqHours * hourlyRate).toFixed(2));
+        computedSubtotal += ctSub;
+        basisParts.push(unitLabel + ' (Est. ' + eqHours + 'h eq @ $' + hourlyRate.toFixed(2) + '/hr)');
         amountNeedsManualQuote = !wf['Hourly Rate'] && !flatCourtRate;
       }
-      descriptionText = (unitLabel + ' — ' + siteLabel);
+      descParts.push(unitLabel);
     }
 
-    // Hydrate & bundle any staged out-of-pocket receipts from Airtable / `finance.js` and compute 13% HST consistently
-    let stagedReceipts = [];
-    if (finance && typeof finance.getStagedReimbursableReceiptsForWorker === 'function') {
-      const resolvedReceipts = await finance.getStagedReimbursableReceiptsForWorker(
-        cfg,
-        freshWorker,
-        workerName,
-        normWorkerPhone
+    // Component C: Hourly Labor (Standalone Weekly Hours or Extra Compound Hours)
+    if (resolvedHours > 0) {
+      const hrsSub = Number((resolvedHours * hourlyRate).toFixed(2));
+      computedSubtotal += hrsSub;
+      basisParts.push(resolvedHours + ' hrs @ $' + hourlyRate.toFixed(2) + '/hr');
+      descParts.push(
+        (resolvedTurfUnits > 0 || resolvedCourtUnits > 0)
+          ? (resolvedHours + ' Extra Hrs')
+          : ('Weekly Hours (' + todayIso + '): ' + resolvedHours + ' hrs')
       );
-      if (Array.isArray(resolvedReceipts)) {
-        stagedReceipts = resolvedReceipts;
-      }
     }
 
+    computedSubtotal = Number(computedSubtotal.toFixed(2));
+    if (computedSubtotal <= 0) {
+      let clarifyMsg = hourlyOnlyWorker
+        ? ('⏱️ Please send your hours worked this week (e.g., *"I worked 35 hours"*).')
+        : ('📋 Please specify your completed hours, turf install, or court draw (e.g., *"35 hours this week"*, *"1 turf on Trounce Court 1"*, or *"half court draw"*).');
+      if (replyLang !== 'en') clarifyMsg = await translateTextToTargetLanguage(clarifyMsg, replyLang);
+      await whatsapp.sendWhatsAppMessage(cfg, dispatchTarget, clarifyMsg);
+      return null;
+    }
+
+    rateBasisText = basisParts.join(' + ');
+    descriptionText = (resolvedHours > 0 && resolvedTurfUnits === 0 && resolvedCourtUnits === 0)
+      ? ('Weekly Hours (' + todayIso + '): ' + rateBasisText)
+      : (descParts.join(' + ') + ' — ' + siteLabel);
+
+    // 4. 15-Minute Duplicate Subtotal Merger (Item #2 — prevents double cards when a worker re-sends the exact same claim)
+    const DEDUP_WINDOW_MS = 15 * 60 * 1000;
+    const duplicateExisting = Array.from(pendingPayrollSubmissions.values()).find(p =>
+      p.status === 'PENDING' &&
+      ((freshWorker?.id && p.workerId === freshWorker.id) || (normWorkerPhone && p.workerPhone === normWorkerPhone)) &&
+      Math.abs(Number(p.subtotalCad || 0) - computedSubtotal) < 0.01 &&
+      (Date.now() - (p.createdAtMs || 0) <= DEDUP_WINDOW_MS)
+    );
+
+    if (duplicateExisting) {
+      console.log('[Payroll 15m Dedup] Merged duplicate submission from ' + workerName + ' into existing #' + duplicateExisting.subId + ' ($' + computedSubtotal.toFixed(2) + ').');
+      let dupAck =
+        '🧾 *Already Staged (`' + duplicateExisting.subId + '`)*\nYour request (*' + duplicateExisting.descriptionText + '* — *$' + duplicateExisting.totalAmountCad.toFixed(2) + ' CAD*) is already in the Payroll approval queue.';
+      if (replyLang !== 'en') dupAck = await translateTextToTargetLanguage(dupAck, replyLang);
+      await whatsapp.sendWhatsAppMessage(cfg, dispatchTarget, dupAck);
+      return {
+        subId: duplicateExisting.subId,
+        subtotalCad: duplicateExisting.subtotalCad,
+        totalAmountCad: duplicateExisting.totalAmountCad,
+        deduplicated: true
+      };
+    }
+
+    // 5. Hydrate & bundle staged out-of-pocket Friday receipts + pull Week-to-Date already-approved payout tally (Item #26)
+    const [stagedReceiptsRaw, wtdApproved] = await Promise.all([
+      (finance && typeof finance.getStagedReimbursableReceiptsForWorker === 'function')
+        ? finance.getStagedReimbursableReceiptsForWorker(cfg, freshWorker, workerName, normWorkerPhone).catch(() => [])
+        : Promise.resolve([]),
+      getWorkerWeekToDateApprovedPayoutSummary(freshWorker, workerName)
+    ]);
+
+    const stagedReceipts = Array.isArray(stagedReceiptsRaw) ? stagedReceiptsRaw : [];
     const reimbTotal = Number(stagedReceipts.reduce((s, r) => s + (Number(r.totalAmount) || 0), 0).toFixed(2));
     const reimbDesc = stagedReceipts.length > 0
       ? ('Receipts (' + stagedReceipts.map(r => (r.vendorName + ' $' + Number(r.totalAmount || 0).toFixed(2))).join(', ') + ')')
@@ -9581,6 +12478,10 @@ async function stagePayrollPillApprovalSubmission(config, {
     const createdDa = await airtableWriteWithAutoDrop('Daily Assignments', daPayload);
     const assignmentRecordId = createdDa?.record?.id || null;
 
+    const effectiveKind = (resolvedTurfUnits > 0 && resolvedCourtUnits === 0 && resolvedHours === 0)
+      ? 'TURF_INSTALL'
+      : ((resolvedHours > 0 && resolvedTurfUnits === 0 && resolvedCourtUnits === 0) ? 'HOURS' : submissionKind);
+
     pendingPayrollSubmissions.set(subId, {
       subId,
       assignmentRecordId,
@@ -9589,14 +12490,17 @@ async function stagePayrollPillApprovalSubmission(config, {
       workerName,
       vendorName,
       workerPhone: normWorkerPhone,
-      workerLanguage,
+      workerLanguage: replyLang,
       siteId: matchedSite?.id || null,
       siteLabel,
-      submissionKind,
-      hoursClaimed,
-      installUnits,
+      submissionKind: effectiveKind,
+      hoursClaimed: resolvedHours || null,
+      installUnits: resolvedCourtUnits || resolvedTurfUnits || null,
+      turfUnits: resolvedTurfUnits || null,
+      courtUnits: resolvedCourtUnits || null,
       hourlyRate,
       flatCourtRate,
+      turfRate,
       payTier,
       subtotalCad: tax.subtotal,
       hstNumber: tax.hstNumber,
@@ -9605,6 +12509,8 @@ async function stagePayrollPillApprovalSubmission(config, {
       reimbursementDescription: reimbDesc,
       bundledReceipts: stagedReceipts,
       totalAmountCad: tax.totalAmount,
+      wtdPriorApprovedCount: wtdApproved.approvedCount || 0,
+      wtdPriorApprovedCad: wtdApproved.approvedTotalCad || 0,
       rateBasisText,
       descriptionText,
       rawTranscript: String(rawTranscript || '').slice(0, 300),
@@ -9612,12 +12518,10 @@ async function stagePayrollPillApprovalSubmission(config, {
       createdAtMs: Date.now()
     });
 
-    // Confirm staging immediately to the field worker
+    // 6. Confirm staging to the field worker in their spoken/typed language (5-language mirror)
     const workerTaxLine = tax.hasHst ? ('\n• *Ontario HST (13%):* $' + tax.hstAmount.toFixed(2) + ' CAD') : '';
     const workerReimbLine = tax.reimbursement > 0 ? ('\n• *Staged Receipts:* $' + tax.reimbursement.toFixed(2) + ' CAD') : '';
-    await whatsapp.sendWhatsAppMessage(
-      cfg,
-      dispatchTarget,
+    let workerReceiptMsg =
       '🧾 *TITAN OS | PAYROLL REQUEST SUBMITTED (`' + subId + '`)*\n' +
       '──────────────────────────────\n' +
       ('• *Operative:* ' + workerName + '\n') +
@@ -9625,24 +12529,35 @@ async function stagePayrollPillApprovalSubmission(config, {
       ('• *Basis:* ' + rateBasisText + workerTaxLine + workerReimbLine + '\n') +
       ('• *Staged Total:* *$' + tax.totalAmount.toFixed(2) + ' CAD*\n') +
       '──────────────────────────────\n' +
-      '✅ Routed to *Payroll* for approval. Once approved, your PDF Self-Billing Tax Voucher will arrive right here and your Interac e-Transfer will be queued.'
-    );
+      '✅ Routed to *Payroll* for approval. Once approved, your PDF Self-Billing Tax Voucher will arrive right here and your Interac e-Transfer will be queued.';
 
-    // Route interactive approval card strictly to holders of the `Payroll` role pill
+    if (replyLang !== 'en') {
+      workerReceiptMsg = await translateTextToTargetLanguage(workerReceiptMsg, replyLang);
+    }
+    await whatsapp.sendWhatsAppMessage(cfg, dispatchTarget, workerReceiptMsg);
+
+    // 7. Route interactive approval card strictly in English to holders of the `Payroll` role pill
     const hstCardLine = tax.hasHst
       ? ('\n🍁 *13% HST (' + tax.hstNumber + '):* $' + tax.hstAmount.toFixed(2) + ' CAD')
       : '\n🧾 *HST #:* Not Registered ($0.00 Tax)';
     const reimbCardLine = tax.reimbursement > 0
       ? ('\n🧾 *Bundled Receipts (100% Incl. HST):* $' + tax.reimbursement.toFixed(2) + ' CAD')
       : '';
+    const activeFloat = getActiveTravelFloatForWorker(freshWorker, normWorkerPhone);
+    const floatCardLine = activeFloat
+      ? ('\n💰 *Active Travel Float:* $' + activeFloat.remainingCad.toFixed(2) + ' CAD remaining _(of $' + activeFloat.initialCad.toFixed(2) + ')_')
+      : '';
+    const wtdWarningLine = wtdApproved.summaryLine
+      ? ('\n⚠️ *Already Approved Last 7d:* *' + wtdApproved.summaryLine + '*')
+      : '';
 
     const payrollCard =
       '💳 *TITAN OS | PAYROLL PILL APPROVAL (`' + subId + '`)*\n' +
       '━━━━━━━━━━━━━━━━━━━━\n' +
-      ('👤 *Operative:* *' + workerName + '* (_' + vendorName + '_)' + (payTier ? (' [' + payTier + ']') : '') + '\n') +
+      ('👤 *Operative:* *' + workerName + '* (_' + vendorName + '_)' + (payTier ? (' [' + payTier + ']') : (hourlyOnlyWorker ? ' [Hourly Only]' : '')) + '\n') +
       ('🏟️ *Court / Scope:* ' + siteLabel + '\n') +
       ('📋 *Submission:* ' + descriptionText + '\n') +
-      ('🧮 *Rate Basis:* ' + rateBasisText + hstCardLine + reimbCardLine + '\n') +
+      ('🧮 *Rate Basis:* ' + rateBasisText + hstCardLine + reimbCardLine + floatCardLine + wtdWarningLine + '\n') +
       ('💵 *Total QBO Bill & Payout:* *$' + tax.totalAmount.toFixed(2) + ' CAD*\n') +
       ('🗣️ *Message:* "' + String(rawTranscript || '').slice(0, 200) + '"\n') +
       '━━━━━━━━━━━━━━━━━━━━\n' +
@@ -9690,10 +12605,10 @@ async function stagePayrollPillApprovalSubmission(config, {
     return null;
   }
 }
-// === END OF CHUNK 10 OF 14 ===
-// === START OF CHUNK 11 OF 14 ===
+
 /**
  * Executes Payroll-pill approval with Reboot-Proof Airtable Recovery, Live HST Refresh,
+ * Multi-Draw `-2` / `-3` QBO DocNumber Suffixing (so 2nd/3rd bills in the same week never collide),
  * Reboot-Proof Receipt Bundling & Daily Assignments Closeout, `finance.createQboVendorBill`,
  * 1-Page Native PDF Tax Voucher (`finance.buildSubcontractorVoucherPdfBuffer`),
  * QBO PDF & Receipt Photo Attachment (`finance.attachFileToQboEntity`), and WhatsApp PDF Delivery.
@@ -9761,7 +12676,6 @@ async function executePayrollPillDecision(config, {
       ('⏳ Posting QBO Supplier Bill & generating 1-page PDF Tax Voucher for *' + entry.workerName + '* (`' + cleanSubId + '`)...')
     );
 
-    // 1. Live Airtable Worker Refresh (Zero stale HST misses)
     const liveWorkers = (finance && typeof finance.fetchLiveWorkersPool === 'function')
       ? await finance.fetchLiveWorkersPool(cfg, memoryCache.workers || [])
       : await getCachedWorkers(true);
@@ -9808,12 +12722,16 @@ async function executePayrollPillDecision(config, {
       ? finance.computeSubcontractorTaxBreakdown(baseSubtotal, rawHst, finalReimb)
       : { subtotal: baseSubtotal, reimbursement: finalReimb, hstNumber: null, hasHst: false, hstAmount: 0, totalAmount: Number((baseSubtotal + finalReimb).toFixed(2)) };
 
-    const mmdd = issueDate.slice(5).replace('-', '');
-    const siteSlug = String(entry.siteLabel || 'COURT').replace(/[^A-Za-z0-9]/g, '').slice(0, 8).toUpperCase() || 'COURT';
-    const nameSlug = String(entry.workerName || 'OP').replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase() || 'OP';
-    const targetDocNumber = (siteSlug + '-' + nameSlug + '-' + mmdd).slice(0, 21);
+    // Multi-Draw QBO DocNumber Suffixing (`-2`, `-3`, etc. when worker already had approved bills this week)
+    const wtdSnap = await getWorkerWeekToDateApprovedPayoutSummary(freshWorker, entry.workerName);
+    const drawSeq = (wtdSnap.approvedCount || 0) + 1;
+    const seqSuffix = drawSeq > 1 ? ('-' + drawSeq) : '';
 
-    // 2. Post Supplier Bill to QuickBooks Online AP via `finance.createQboVendorBill`
+    const mmdd = issueDate.slice(5).replace('-', '');
+    const siteSlug = String(entry.siteLabel || 'COURT').replace(/[^A-Za-z0-9]/g, '').slice(0, 7).toUpperCase() || 'COURT';
+    const nameSlug = String(entry.workerName || 'OP').replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase() || 'OP';
+    const targetDocNumber = (siteSlug + '-' + nameSlug + '-' + mmdd + seqSuffix).slice(0, 21);
+
     let qboBillId = null;
     let qboDocNumber = targetDocNumber;
     let qboAccountName = '';
@@ -9848,7 +12766,6 @@ async function executePayrollPillDecision(config, {
       console.warn('[Payroll QBO Bill Sync Fallback]:', qboErr.message);
     }
 
-    // Close out settled receipts in RAM & Airtable Daily Assignments and attach receipt images to QBO Bill
     if (activeReceipts.length > 0 && (qboBillId || qboPostedTotal > 0)) {
       for (const r of activeReceipts) {
         r.settledInBillId = qboBillId || qboDocNumber;
@@ -9899,7 +12816,6 @@ async function executePayrollPillDecision(config, {
       }
     }
 
-    // 3. Build 1-Page Native PDF Tax Voucher via `finance.buildSubcontractorVoucherPdfBuffer`
     let pdfBuffer = null;
     let signedPdfUrl = null;
     let qboPdfAttached = false;
@@ -9970,6 +12886,7 @@ async function executePayrollPillDecision(config, {
 
     entry.status = 'APPROVED';
     entry.voucherNumber = voucher.voucherNumber;
+    pendingPayrollSubmissions.delete(cleanSubId);
 
     if (entry.assignmentRecordId) {
       await airtableWriteWithAutoDrop('Daily Assignments', {
@@ -9987,9 +12904,8 @@ async function executePayrollPillDecision(config, {
       getCachedOpenAssignments(true).catch(() => {});
     }
 
-    // 4. Send 1-Page PDF Voucher directly to the Contractor (or fallback to cold template + text)
     if (normWorkerPhone) {
-      const workerCaption =
+      let workerCaption =
         '🧾 *SUBCONTRACTOR INVOICE / TAX VOUCHER (PDF)*\n' +
         '──────────────────────────────\n' +
         '📄 *Voucher #:* ' + voucher.voucherNumber + '\n' +
@@ -10000,6 +12916,11 @@ async function executePayrollPillDecision(config, {
         '💰 *Total Approved:* *$' + qboPostedTotal.toFixed(2) + ' CAD*\n' +
         '──────────────────────────────\n' +
         '_Download and save this PDF for your independent contractor tax records. Your Interac e-Transfer is queued._';
+
+      const workerLang = resolveCallerReplyLanguage(normWorkerPhone, freshWorker, null);
+      if (workerLang !== 'en') {
+        workerCaption = await translateTextToTargetLanguage(workerCaption, workerLang);
+      }
 
       if (pdfBuffer) {
         const wPdfRes = await sendPdfDocumentToWhatsAppDirect(
@@ -10028,7 +12949,6 @@ async function executePayrollPillDecision(config, {
       }
     }
 
-    // 5. Send 1-Page PDF Copy + Bank Interac e-Transfer Summary to Payroll Approver
     const approverSummary =
       '✅ *TITAN OS | PAYROLL APPROVED & QBO SYNCED*\n' +
       '──────────────────────────────\n' +
@@ -10075,6 +12995,421 @@ async function executePayrollPillDecision(config, {
     return false;
   }
 }
+
+/**
+ * 3rd-Button `⚡ Reimburse Now` Immediate Out-of-Pocket Reimbursement Engine (`REIMB_NOW_<REF>`):
+ * When an installer purchases a large item (like a replacement rotary hammer drill or emergency
+ * hardware) on their personal card and shouldn't wait until Friday:
+ * 1. Hydrates the receipt from `finance.js` (or open Airtable `Daily Assignments`).
+ * 2. Posts an immediate standalone 100% pass-through QBO Supplier Bill (`RMB-MMDD-<REF>`, `$0.00`
+ *    double-tax on top of gross receipt total).
+ * 3. Attaches BOTH the Supabase Vault receipt photo AND a 1-page CRA PDF Reimbursement Voucher
+ *    inside QuickBooks Online.
+ * 4. Marks the Airtable `Daily Assignments` row `Complete` (`[REIMBURSED_IMMEDIATELY]`) and
+ *    deletes it from the Friday staging queue so Friday payroll CANNOT double-pay it.
+ * 5. Registers durable tools (`>= $150` drill/grinder/laser) into Airtable `Equipment`.
+ * 6. Sends the PDF voucher to Executive/Payroll for instant Interac e-Transfer and notifies the
+ *    worker in their spoken language!
+ */
+async function executeImmediateReceiptReimbursement(config, {
+  expenseRef,
+  approverIdentity = null,
+  approverDispatchTarget = ''
+}) {
+  const cfg = config || CONFIG;
+  try {
+    const cleanRef = String(expenseRef || '').replace(/^#/, '').trim().toUpperCase();
+    if (!cleanRef) return false;
+
+    // Delegate to finance.js native handler if finance.js V6.5.3 exposes `handleImmediateReceiptReimbursement`
+    if (finance && typeof finance.handleImmediateReceiptReimbursement === 'function') {
+      const delegated = await finance.handleImmediateReceiptReimbursement(cfg, cleanRef, approverIdentity, approverDispatchTarget);
+      if (delegated) return true;
+    }
+
+    // Self-contained server.js execution (works seamlessly even before finance.js is updated!)
+    let receiptEntry = null;
+    if (finance && finance.pendingReceiptTriages instanceof Map) {
+      receiptEntry = finance.pendingReceiptTriages.get(cleanRef) || finance.pendingReceiptTriages.get('#' + cleanRef) || null;
+    }
+
+    const [openAssignments, liveWorkers, allSites] = await Promise.all([
+      getCachedOpenAssignments(true),
+      getCachedWorkers(true),
+      getCachedSites(false)
+    ]);
+
+    const matchingDa = (Array.isArray(openAssignments) ? openAssignments : []).find(a => {
+      const notes = String(a.fields?.['Notes'] || '');
+      return notes.includes('#' + cleanRef) || notes.includes('[' + cleanRef + ']');
+    });
+
+    if (!receiptEntry && !matchingDa) {
+      await whatsapp.sendWhatsAppMessage(
+        cfg,
+        approverDispatchTarget,
+        ('⚠️ Receipt `#' + cleanRef + '` was not found in active RAM or open `Daily Assignments` (it may already be reimbursed or routed to QBO Expenses).')
+      );
+      return true;
+    }
+
+    const daNotes = String(matchingDa?.fields?.['Notes'] || '');
+    if (/\[(?:REIMBURSED_IMMEDIATELY|RECEIPT REIMBURSED|COMPANY CARD ROUTED)/i.test(daNotes) || receiptEntry?.status === 'SETTLED') {
+      await whatsapp.sendWhatsAppMessage(
+        cfg,
+        approverDispatchTarget,
+        ('ℹ️ Receipt `#' + cleanRef + '` was already settled and closed.')
+      );
+      return true;
+    }
+
+    const wIds = Array.isArray(matchingDa?.fields?.['Worker']) ? matchingDa.fields['Worker'] : [];
+    const workerRec = receiptEntry?.workerRecord ||
+      (wIds[0] ? liveWorkers.find(w => w.id === wIds[0]) : null) ||
+      (receiptEntry?.workerName ? findMatchingWorkerByFuzzyName(liveWorkers, receiptEntry.workerName) : null);
+
+    const wf = workerRec?.fields || {};
+    const workerName = String(receiptEntry?.submitterName || receiptEntry?.workerName || wf['Full Name'] || daNotes.match(/Worker:\s*([^|\n]+)/i)?.[1] || 'Field Operative').trim();
+    const vendorName = String(wf['QBO Vendor Name'] || workerName).trim();
+    let workerPhone = String(receiptEntry?.workerPhone || wf['WhatsApp Number'] || wf['Phone E164'] || wf['Phone'] || '').replace(/\D/g, '');
+    if (workerPhone.length === 10) workerPhone = '1' + workerPhone;
+
+    const merchantName = String(
+      receiptEntry?.vendorName ||
+      receiptEntry?.merchant ||
+      daNotes.match(/(?:Merchant|at)\s*:?\s*([^|\n($]+)/i)?.[1] ||
+      'Field Supplier'
+    ).trim();
+
+    const rawAmt = receiptEntry?.totalAmount ??
+      receiptEntry?.grossTotal ??
+      (daNotes.match(/\$\s*([\d,]+(?:\.\d{1,2})?)/)?.[1] ? parseFloat(daNotes.match(/\$\s*([\d,]+(?:\.\d{1,2})?/)[1].replace(/,/g, '')) : 0);
+
+    const currencyCode = String(receiptEntry?.currencyCode || (/\bUSD\b|US\$/i.test(daNotes) ? 'USD' : 'CAD')).toUpperCase();
+    const fxRate = currencyCode === 'USD' ? (cfg.companyCards?.usdToCadFallbackRate || 1.39) : 1;
+    const grossCad = Number((Number(rawAmt || 0) * fxRate).toFixed(2));
+    const itemsSummary = String(receiptEntry?.itemsSummary || receiptEntry?.summary || daNotes.split('\n')[0] || merchantName).trim().slice(0, 180);
+    const signedReceiptUrl = receiptEntry?.signedReceiptUrl || daNotes.match(/https?:\/\/[^\s)]+/)?.[0] || null;
+
+    if (!Number.isFinite(grossCad) || grossCad <= 0) {
+      await whatsapp.sendWhatsAppMessage(cfg, approverDispatchTarget, ('⚠️ Receipt `#' + cleanRef + '` has a $0.00 amount and cannot be reimbursed.'));
+      return true;
+    }
+
+    await whatsapp.sendWhatsAppMessage(
+      cfg,
+      approverDispatchTarget,
+      ('⚡ Posting immediate 100% pass-through QBO Supplier Bill & 1-page PDF Reimbursement Voucher for *' + workerName + '* (`#' + cleanRef + '` — *$' + grossCad.toFixed(2) + ' CAD*)...')
+    );
+
+    const issueDate = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+    const mmdd = issueDate.slice(5).replace('-', '');
+    const docNumber = ('RMB-' + mmdd + '-' + cleanRef).slice(0, 21);
+    const reimbSummary = (merchantName + ' ($' + grossCad.toFixed(2) + ' CAD' + (currencyCode === 'USD' ? (' [converted from $' + Number(rawAmt).toFixed(2) + ' USD]') : '') + ' — ' + itemsSummary.slice(0, 90) + ')');
+
+    let qboBillId = null;
+    let qboDocNumber = docNumber;
+    if (finance && typeof finance.createQboVendorBill === 'function') {
+      const billRes = await finance.createQboVendorBill(cfg, {
+        vendorName,
+        workerPhone,
+        amount: grossCad,
+        subtotal: 0,
+        reimbursement: grossCad,
+        reimbursementDescription: ('Immediate Out-of-Pocket Receipt #' + cleanRef + ': ' + reimbSummary),
+        hstNumber: null,
+        hstAmount: 0,
+        description: ('Immediate Field Reimbursement #' + cleanRef + ' — ' + merchantName),
+        memo: ('Titan OS Immediate Reimbursement (#' + cleanRef + ') — ' + workerName + ' — Excluded from Friday batch'),
+        txnDate: issueDate,
+        docNumber
+      }).catch(err => ({ ok: false, error: err.message }));
+
+      if (billRes && billRes.ok) {
+        qboBillId = String(billRes.billId || '');
+        qboDocNumber = String(billRes.docNumber || docNumber);
+      }
+    }
+
+    // Attach receipt photo binary to QBO Bill
+    if (qboBillId && finance && typeof finance.attachFileToQboEntity === 'function') {
+      try {
+        let imgBuf = receiptEntry?.mediaBuffers?.[0]?.buffer || receiptEntry?.imageBuffer || null;
+        let imgMime = receiptEntry?.mediaBuffers?.[0]?.mimeType || 'image/jpeg';
+        if (!imgBuf && signedReceiptUrl) {
+          const imgRes = await fetchWithExponentialBackoff(signedReceiptUrl, {}, 1, 15000).catch(() => null);
+          if (imgRes && imgRes.ok) {
+            imgMime = String(imgRes.headers.get('content-type') || 'image/jpeg').split(';')[0].trim().toLowerCase();
+            imgBuf = Buffer.from(await imgRes.arrayBuffer());
+          }
+        }
+        if (imgBuf && imgBuf.length > 256) {
+          const ext = imgMime.includes('png') ? 'png' : 'jpg';
+          await finance.attachFileToQboEntity(cfg, 'Bill', qboBillId, imgBuf, ('ImmediateReceipt_' + cleanRef + '.' + ext), imgMime, signedReceiptUrl);
+        }
+      } catch (attErr) {
+        console.warn('[Immediate Reimb Photo Attach Warning]:', attErr.message);
+      }
+    }
+
+    // Generate & attach 1-page CRA PDF Reimbursement Voucher
+    let pdfBuffer = null;
+    let signedPdfUrl = null;
+    let qboPdfAttached = false;
+    const safeVendorSlug = vendorName.replace(/[^A-Za-z0-9]+/g, '_').slice(0, 22) || 'Contractor';
+    const pdfFileName = ('Reimbursement_' + safeVendorSlug + '_' + qboDocNumber + '.pdf');
+
+    if (finance && typeof finance.buildSubcontractorVoucherPdfBuffer === 'function') {
+      try {
+        pdfBuffer = finance.buildSubcontractorVoucherPdfBuffer({
+          docNumber: qboDocNumber,
+          billId: qboBillId || cleanRef,
+          issueDate,
+          vendorName,
+          workerName,
+          workerPhone,
+          hstNumber: null,
+          siteOrContext: ('Immediate Receipt #' + cleanRef + ' (' + merchantName + ')'),
+          description: ('100% Out-of-Pocket Expense Reimbursement — ' + merchantName),
+          rateBasis: '100% Gross Receipt Pass-Through (Incl. Merchant Tax)',
+          subtotalCad: 0,
+          hstAmountCad: 0,
+          reimbursementCad: grossCad,
+          reimbursementSummary: reimbSummary,
+          isAmended: false,
+          amountCad: grossCad
+        });
+        if (pdfBuffer) {
+          signedPdfUrl = await archivePayrollPdfToSupabase(cfg, pdfBuffer, pdfFileName);
+          if (qboBillId && typeof finance.attachFileToQboEntity === 'function') {
+            qboPdfAttached = await finance.attachFileToQboEntity(cfg, 'Bill', qboBillId, pdfBuffer, pdfFileName, 'application/pdf', signedPdfUrl);
+          }
+        }
+      } catch (pdfErr) {
+        console.warn('[Immediate Reimb PDF Warning]:', pdfErr.message);
+      }
+    }
+
+    // Auto-register durable power tools (>= $150 rotary hammer drill, grinder, laser, etc.) to Airtable `Equipment`
+    const sIds = Array.isArray(matchingDa?.fields?.['Sites']) ? matchingDa.fields['Sites'] : [];
+    const siteRec = sIds[0] ? allSites.find(s => s.id === sIds[0]) : null;
+    const toolReg = await upsertDurableToolPurchaseToEquipmentTable(cfg, {
+      assetSummary: itemsSummary,
+      merchantName,
+      grossAmountCad: grossCad,
+      purchaseDateIso: issueDate,
+      receiptPhotoUrl: signedReceiptUrl,
+      workerRecord: workerRec,
+      workerName,
+      siteRecord: siteRec
+    });
+
+    // Mark settled in RAM & Airtable so Friday payroll NEVER double-pays this receipt
+    if (receiptEntry) {
+      receiptEntry.status = 'SETTLED';
+      receiptEntry.settledInBillId = qboBillId || qboDocNumber;
+    }
+    if (finance && finance.pendingReceiptTriages instanceof Map) {
+      finance.pendingReceiptTriages.delete(cleanRef);
+      finance.pendingReceiptTriages.delete('#' + cleanRef);
+    }
+    if (matchingDa?.id) {
+      await airtableWriteWithAutoDrop('Daily Assignments', {
+        'Status': 'Complete',
+        'End Time': new Date().toISOString(),
+        'Notes': (
+          '[REIMBURSED_IMMEDIATELY ON BILL #' + qboDocNumber + '] Approved by ' + (approverIdentity?.name || 'Payroll') +
+          ' | Worker: ' + workerName + ' | Merchant: ' + merchantName +
+          ' | Total Approved: $' + grossCad.toFixed(2) + ' CAD' +
+          (qboBillId ? (' | QBO Bill ID #' + qboBillId) : '') +
+          (toolReg?.registered ? (' | Registered to Equipment: ' + toolReg.assetTitle) : '') +
+          (signedReceiptUrl ? ('\nReceipt Photo: ' + signedReceiptUrl) : '') +
+          (signedPdfUrl ? ('\nVoucher PDF: ' + signedPdfUrl) : '')
+        )
+      }, matchingDa.id).catch(() => {});
+      getCachedOpenAssignments(true).catch(() => {});
+    }
+
+    // Notify worker in their spoken language
+    if (workerPhone) {
+      const workerLang = resolveCallerReplyLanguage(workerPhone, workerRec, null);
+      let workerNotice =
+        '⚡ *IMMEDIATE REIMBURSEMENT APPROVED (`' + qboDocNumber + '`)*\n' +
+        '──────────────────────────────\n' +
+        '🏪 *Merchant:* ' + merchantName + '\n' +
+        '💰 *Approved Payout:* *$' + grossCad.toFixed(2) + ' CAD* _(100% incl. tax)_\n' +
+        '──────────────────────────────\n' +
+        '✅ Your Interac e-Transfer is queued immediately (settled outside Friday batch so you don\'t have to wait).';
+      if (workerLang !== 'en') {
+        workerNotice = await translateTextToTargetLanguage(workerNotice, workerLang);
+      }
+      if (pdfBuffer) {
+        const sentDoc = await sendPdfDocumentToWhatsAppDirect(cfg, workerPhone, pdfBuffer, pdfFileName, workerNotice, signedPdfUrl);
+        if (!sentDoc?.ok) {
+          await sendInternalOpsMessageWindowAware(cfg, workerPhone, {
+            text: workerNotice + (signedPdfUrl ? ('\n📥 *PDF Voucher:* ' + signedPdfUrl) : ''),
+            alertTitle: ('Immediate Reimbursement — $' + grossCad.toFixed(2) + ' CAD'),
+            alertDetails: (merchantName + ' (' + qboDocNumber + ') — Interac e-Transfer queued now.'),
+            requestedBy: 'Bounce Padel Payroll'
+          });
+        }
+      } else {
+        await sendInternalOpsMessageWindowAware(cfg, workerPhone, {
+          text: workerNotice,
+          alertTitle: ('Immediate Reimbursement — $' + grossCad.toFixed(2) + ' CAD'),
+          alertDetails: (merchantName + ' (' + qboDocNumber + ') — Interac e-Transfer queued now.'),
+          requestedBy: 'Bounce Padel Payroll'
+        });
+      }
+    }
+
+    const approverSummary =
+      '⚡ *TITAN OS | IMMEDIATE REIMBURSEMENT POSTED (`#' + cleanRef + '`)*\n' +
+      '──────────────────────────────\n' +
+      ('👤 *Operative:* *' + workerName + '* (_' + vendorName + '_)\n') +
+      ('🏪 *Merchant:* ' + merchantName + '\n') +
+      ('📄 *QBO Bill / Voucher:* `#' + qboDocNumber + '`' + (qboBillId ? (' (ID #' + qboBillId + ')') : '') + '\n') +
+      ('💰 *Immediate Payout:* *$' + grossCad.toFixed(2) + ' CAD*' + (currencyCode === 'USD' ? (' _($' + Number(rawAmt).toFixed(2) + ' USD)_') : '') + '\n') +
+      ('📎 *QBO Attachments:* Receipt Photo + ' + (qboPdfAttached ? '1-Page PDF Voucher' : 'Vault Link') + '\n') +
+      (toolReg?.registered ? ('🧰 *Equipment Registry:* Auto-added *' + toolReg.assetTitle + '* to Airtable `Equipment`\n') : '') +
+      '🔒 *Friday Dedup Lock:* Marked `REIMBURSED_IMMEDIATELY` (excluded from Friday payroll)\n' +
+      '──────────────────────────────\n' +
+      ('🏦 *SEND INTERAC E-TRANSFER NOW:* *$' + grossCad.toFixed(2) + ' CAD* to *' + workerName + '*' + (workerPhone ? (' (+' + workerPhone + ')') : '') + '.');
+
+    if (pdfBuffer) {
+      const aDoc = await sendPdfDocumentToWhatsAppDirect(cfg, approverDispatchTarget, pdfBuffer, pdfFileName, approverSummary, signedPdfUrl);
+      if (!aDoc?.ok) {
+        await whatsapp.sendWhatsAppMessage(cfg, approverDispatchTarget, approverSummary + (signedPdfUrl ? ('\n📥 *PDF:* ' + signedPdfUrl) : ''));
+      }
+    } else {
+      await whatsapp.sendWhatsAppMessage(cfg, approverDispatchTarget, approverSummary);
+    }
+
+    return true;
+  } catch (err) {
+    console.error('[executeImmediateReceiptReimbursement Error]:', err.message);
+    await whatsapp.sendWhatsAppMessage(cfg, approverDispatchTarget, ('⚠️ Immediate reimbursement failed: ' + err.message));
+    return false;
+  }
+}
+
+CONFIG.executeImmediateReceiptReimbursement = executeImmediateReceiptReimbursement;
+
+/**
+ * `/pending` Scrollback Orphan Sweeper:
+ * Re-surfaces all untapped Payroll Pill Approval cards (`PAYXXXX`) and untapped Receipt Triage
+ * cards (`#XXXX`) from RAM + open Airtable `Daily Assignments` over the last 7 days with fresh
+ * 1-tap interactive buttons so buried scrollback items (like Comfort Inn `#GJ4M` or A&W `#JSSQ`)
+ * are never missed before Friday payroll.
+ */
+async function buildAndSendPendingPayrollOrphansCard(config, dispatchTarget) {
+  const cfg = config || CONFIG;
+  try {
+    pruneExpiredPayrollSubmissions();
+    const openAssignments = await getCachedOpenAssignments(true);
+
+    // 1. Hydrate any open `[PAYROLL PILL STAGED #PAYXXXX]` rows not yet in RAM
+    for (const a of (Array.isArray(openAssignments) ? openAssignments : [])) {
+      const notes = String(a.fields?.['Notes'] || '');
+      const payMatch = notes.match(/\[PAYROLL PILL STAGED #(PAY[A-F0-9]{4})\]/i);
+      if (payMatch && !pendingPayrollSubmissions.has(payMatch[1].toUpperCase())) {
+        await recoverPayrollSubmissionFromAirtable(payMatch[1].toUpperCase());
+      }
+    }
+
+    const pendingBills = Array.from(pendingPayrollSubmissions.values()).filter(p => p.status === 'PENDING');
+
+    // 2. Collect open untapped expense receipts from `finance.pendingReceiptTriages` or open `Daily Assignments`
+    const openReceipts = [];
+    const seenRefs = new Set();
+
+    if (finance && finance.pendingReceiptTriages instanceof Map) {
+      for (const [k, r] of finance.pendingReceiptTriages.entries()) {
+        if (!r || r.status === 'SETTLED') continue;
+        const ref = String(r.expenseRef || k).replace(/^#/, '').toUpperCase();
+        if (!ref || seenRefs.has(ref)) continue;
+        seenRefs.add(ref);
+        openReceipts.push({
+          ref,
+          workerName: r.submitterName || r.workerName || 'Field Crew',
+          merchant: r.vendorName || r.merchant || 'Merchant',
+          amountCad: Number(r.totalAmount || r.grossTotal || 0),
+          cardLast4: r.cardLast4 || ''
+        });
+      }
+    }
+
+    for (const a of (Array.isArray(openAssignments) ? openAssignments : [])) {
+      const notes = String(a.fields?.['Notes'] || '');
+      if (/\[(?:RECEIPT REIMBURSED|REIMBURSED_IMMEDIATELY|COMPANY CARD ROUTED)/i.test(notes)) continue;
+      const rcptHit = notes.match(/\[(?:EXPENSE RECEIPT TRIAGE|RECEIPT STAGED)[^\]]*?#([A-Z0-9]{4,6})\]/i);
+      if (!rcptHit) continue;
+      const ref = rcptHit[1].toUpperCase();
+      if (seenRefs.has(ref)) continue;
+      seenRefs.add(ref);
+      const amt = notes.match(/\$\s*([\d,]+(?:\.\d{1,2})?)/)?.[1];
+      openReceipts.push({
+        ref,
+        workerName: String(notes.match(/Worker:\s*([^|\n]+)/i)?.[1] || 'Field Crew').trim(),
+        merchant: String(notes.match(/Merchant:\s*([^|\n($]+)/i)?.[1] || 'Merchant').trim(),
+        amountCad: amt ? parseFloat(amt.replace(/,/g, '')) : 0,
+        cardLast4: String(notes.match(/\*(\d{4})\b/)?.[1] || '')
+      });
+    }
+
+    if (pendingBills.length === 0 && openReceipts.length === 0) {
+      return await whatsapp.sendWhatsAppMessage(
+        cfg,
+        dispatchTarget,
+        '✅ *TITAN OS | PENDING PAYROLL & RECEIPT SWEEP*\n──────────────────────────────\nZero untapped payroll bills or receipt triage cards in scrollback — your queue is 100% clear!'
+      );
+    }
+
+    const summaryHeader =
+      '📋 *TITAN OS | UNTAPPED PAYROLL & RECEIPT QUEUE*\n' +
+      '──────────────────────────────\n' +
+      ('• *Pending Labor / Court Bills:* *' + pendingBills.length + '*\n') +
+      ('• *Untapped Expense Receipts:* *' + openReceipts.length + '*\n') +
+      '──────────────────────────────\n' +
+      '_Re-surfacing interactive cards below (newest first):_';
+    await whatsapp.sendWhatsAppMessage(cfg, dispatchTarget, summaryHeader);
+
+    for (const p of pendingBills.slice(0, 6)) {
+      const card =
+        '💳 *PENDING PAYROLL (`' + p.subId + '`)*\n' +
+        ('👤 *' + p.workerName + '* — ' + p.descriptionText + '\n') +
+        ('🧮 *Basis:* ' + p.rateBasisText + '\n') +
+        ('💵 *Total:* *$' + Number(p.totalAmountCad || p.subtotalCad || 0).toFixed(2) + ' CAD*');
+      await whatsapp.sendWhatsAppButtons(cfg, dispatchTarget, card, [
+        { id: ('PAY_APPROVE_' + p.subId), title: 'Approve Voucher' },
+        { id: ('PAY_SKIP_' + p.subId), title: 'Hold / Skip' }
+      ]);
+    }
+
+    for (const r of openReceipts.slice(0, 6)) {
+      const isBpcCard = r.cardLast4 && (cfg.companyCards?.verifiedLast4 || ['9840']).includes(r.cardLast4);
+      const cardBadge = r.cardLast4
+        ? (isBpcCard ? (' | 💳 *VERIFIED BPC VISA (*' + r.cardLast4 + ')*') : (' | Card *' + r.cardLast4))
+        : '';
+      const rCard =
+        '🧾 *UNTAPPED RECEIPT (`#' + r.ref + '`)*\n' +
+        ('👤 *' + r.workerName + '* — *' + r.merchant + '*\n') +
+        ('💵 *Gross Total:* *$' + Number(r.amountCad || 0).toFixed(2) + ' CAD*' + cardBadge);
+      await whatsapp.sendWhatsAppButtons(cfg, dispatchTarget, rCard, [
+        { id: ('RCPT_REIMB_' + r.ref), title: 'Reimburse (Friday)' },
+        { id: ('REIMB_NOW_' + r.ref), title: '⚡ Reimburse Now' },
+        { id: ('RCPT_CORP_' + r.ref), title: 'Company Card → QBO' }
+      ]);
+    }
+
+    return true;
+  } catch (err) {
+    console.error('[Pending Payroll Sweeper Error]:', err.message);
+    return await whatsapp.sendWhatsAppMessage(cfg, dispatchTarget, ('⚠️ Could not sweep pending items: ' + err.message));
+  }
+}
+
+CONFIG.buildAndSendPendingPayrollOrphansCard = buildAndSendPendingPayrollOrphansCard;
 
 function detectPayrollApprovalCommand(rawText = '') {
   const s = String(rawText || '').trim();
@@ -10151,8 +13486,11 @@ async function handleEarlyCourtPayoutRequest(config, worker, callerIdentity, req
       callerIdentity,
       speakerPhone,
       dispatchTarget,
-      submissionKind: 'COURT_INSTALL',
-      installUnits: reqObj?.installUnits || reqObj?.fraction || 0.5,
+      submissionKind: reqObj?.kind || 'COURT_INSTALL',
+      installUnits: reqObj?.installUnits || reqObj?.fraction || null,
+      turfUnits: reqObj?.turfUnits || null,
+      courtUnits: reqObj?.courtUnits || null,
+      hoursClaimed: reqObj?.hoursUnits || null,
       matchedSite,
       rawTranscript: reqObj?.rawText || ''
     });
@@ -10166,9 +13504,10 @@ CONFIG.buildSubcontractorSelfBillingVoucher = buildSubcontractorSelfBillingVouch
 CONFIG.stagePayrollPillApprovalSubmission = stagePayrollPillApprovalSubmission;
 CONFIG.executePayrollPillDecision = executePayrollPillDecision;
 CONFIG.detectPayrollApprovalCommand = detectPayrollApprovalCommand;
-
+// === END OF CHUNK 13 OF 18 ===
+            // === START OF CHUNK 14 OF 18 ===
 // ====================================================================
-// 4A-CONT. FIELD BLOCKERS, RETURNABLES, MAINT TICKETS & @MENTIONS
+// 4A-CONT. FIELD BLOCKERS, RETURNABLES, MAINT TICKETS, 20M CORRECTION AUTO-CLOSER & STRICT @MENTIONS
 // ====================================================================
 
 function detectFieldSubstrateOrBlockerReport(rawText = '') {
@@ -10200,7 +13539,7 @@ async function handleFieldBlockerOrProgressReport(
       ? triage.referenced_site_name
       : null;
     const targetSite = explicitHint
-      ? findMatchingSite(allSites, explicitHint, boundSite, lookupMaps, { speakerPhone })
+      ? findMatchingSite(allSites, explicitHint, boundSite, lookupMaps, { speakerPhone, strictExplicitOnly: true }) || boundSite
       : findMatchingSite(allSites, rawText, boundSite, lookupMaps, { speakerPhone });
 
     const englishSummary = await translateTextToEnglish(triage?.transcript_en || rawText);
@@ -10216,7 +13555,7 @@ async function handleFieldBlockerOrProgressReport(
       getCachedSites(true).catch(() => {});
     }
 
-    await broadcastAssignableTicket(config, {
+    const bcast = await broadcastAssignableTicket(config, {
       assignmentType: 'Service',
       taskCategory: 'Maintenance',
       priority: 'High',
@@ -10228,11 +13567,28 @@ async function handleFieldBlockerOrProgressReport(
       excludePhone: speakerPhone
     });
 
-    return await whatsapp.sendWhatsAppMessage(
-      config,
-      dispatchTarget,
-      ('🛑 *TITAN OS | FIELD HOLD LOGGED & BROADCAST*\n──────────────────────────────\n🏟️ *Court:* ' + (siteLabel) + '\n📝 *Hold:* "' + (englishSummary.slice(0, 260)) + '"\n──────────────────────────────\n✅ Logged to ledger and broadcast to the *Supervisor* pill.')
-    );
+    const cleanSpeaker = String(speakerPhone || '').replace(/\D/g, '');
+    if (cleanSpeaker && bcast?.assignmentId) {
+      recentWorkerMaintenanceTickets.set(cleanSpeaker, {
+        assignmentId: bcast.assignmentId,
+        kind: 'BLOCKER',
+        siteId: targetSite?.id || null,
+        siteName: siteLabel,
+        rawText: englishSummary,
+        createdAtMs: Date.now()
+      });
+    }
+
+    const replyLang = resolveCallerReplyLanguage(speakerPhone, worker, CONFIG.detectTypedMessageLanguageIso(rawText));
+    let confirmCard =
+      '🛑 *TITAN OS | FIELD HOLD LOGGED & BROADCAST*\n──────────────────────────────\n🏟️ *Court:* ' +
+      siteLabel + '\n📝 *Hold:* "' + englishSummary.slice(0, 260) +
+      '"\n──────────────────────────────\n✅ Logged to ledger and broadcast to the *Supervisor* pill.';
+    if (replyLang !== 'en') {
+      confirmCard = await translateTextToTargetLanguage(confirmCard, replyLang);
+    }
+
+    return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, confirmCard);
   } catch (err) {
     console.error('[Field Blocker Handler Error]:', err.message);
     return await whatsapp.sendWhatsAppMessage(config, dispatchTarget, ('⚠️ Failed to log field hold: ' + (err.message)));
@@ -10284,11 +13640,19 @@ async function handleReturnablesPickupFlow(triage, rawText, allSites, boundSite,
 
 async function handleMaintenanceTicketCreation(config, triage, rawText, allSites, boundSite, lookupMaps, callerIdentity, worker, speakerPhone, dispatchTarget, dM) {
   try {
+    // Guard: Do not spawn maintenance tickets from post-receipt explanations or broken-tool notes
+    if (isReceiptOrReturnSlipClarificationNotDispatch(rawText, speakerPhone)) {
+      return await dM(
+        dispatchTarget,
+        '🧾 *Receipt Clarification Noted:* Attached your note to your recent receipt — no maintenance ticket created.'
+      );
+    }
+
     const explicitHint = triage?.referenced_site_name && !/^(none|null|n\/a|unknown|unbound)$/i.test(String(triage.referenced_site_name).trim())
       ? triage.referenced_site_name
       : null;
     const targetSite = explicitHint
-      ? findMatchingSite(allSites, explicitHint, boundSite, lookupMaps, { speakerPhone })
+      ? findMatchingSite(allSites, explicitHint, boundSite, lookupMaps, { speakerPhone, strictExplicitOnly: true }) || boundSite
       : findMatchingSite(allSites, rawText, boundSite, lookupMaps, { speakerPhone });
 
     const siteName = targetSite ? getSiteDisplayName(targetSite) : 'Unbound / General Fleet';
@@ -10317,6 +13681,18 @@ async function handleMaintenanceTicketCreation(config, triage, rawText, allSites
     const createdId = writeRes?.record?.id || null;
     getCachedOpenAssignments(true).catch(() => {});
 
+    const cleanSpeaker = String(speakerPhone || '').replace(/\D/g, '');
+    if (cleanSpeaker && createdId) {
+      recentWorkerMaintenanceTickets.set(cleanSpeaker, {
+        assignmentId: createdId,
+        kind: 'MAINTENANCE',
+        siteId: targetSite?.id || null,
+        siteName,
+        rawText: englishScope,
+        createdAtMs: Date.now()
+      });
+    }
+
     if (!isOnSiteNow && createdId) {
       await broadcastAssignableTicket(config, {
         existingAssignmentId: createdId,
@@ -10332,8 +13708,8 @@ async function handleMaintenanceTicketCreation(config, triage, rawText, allSites
       });
     }
 
-    return await dM(
-      dispatchTarget,
+    const replyLang = resolveCallerReplyLanguage(speakerPhone, worker, CONFIG.detectTypedMessageLanguageIso(rawText));
+    let ticketCard =
       '🛠️ *TITAN OS | MAINTENANCE TICKET LOGGED*\n' +
       '──────────────────────────────\n' +
       ('🏟️ *Site:* ' + (siteName) + '\n') +
@@ -10341,14 +13717,136 @@ async function handleMaintenanceTicketCreation(config, triage, rawText, allSites
       ('🔧 *Scope:* ' + (englishScope.slice(0, 240)) + '\n') +
       ('📋 *Status:* ' + (isOnSiteNow ? ('In Progress (' + callerIdentity.name + ' — Auto-Started On-Site)') : 'Open (Broadcast to Supervisor Pill)') + '\n') +
       '──────────────────────────────\n' +
-      '✅ Synced to `Daily Assignments`.'
-    );
+      '✅ Synced to `Daily Assignments`.\n_Created by mistake? Reply `"Cancel ticket"` or `"Correction: ..."` within 20 minutes to auto-close._';
+    if (replyLang !== 'en') {
+      ticketCard = await translateTextToTargetLanguage(ticketCard, replyLang);
+    }
+
+    return await dM(dispatchTarget, ticketCard);
   } catch (err) {
     console.error('[Maintenance Ticket Creation Error]:', err.message);
     return await dM(dispatchTarget, ('⚠️ Failed to create maintenance ticket: ' + (err.message)));
   }
 }
 
+/**
+ * 20-Minute Stray-Ticket "Correction:" & "Cancel Ticket" Auto-Closer:
+ * When a caller sends a follow-up starting with `"Correction:"`, `"Ignore that ticket"`,
+ * `"Cancel that ticket"`, `"Disregard last ticket"`, or `"Wrong ticket"` within 20 minutes
+ * of an accidentally generated Maintenance, Logistics, or Blocker ticket:
+ * 1. Automatically marks the stray `Daily Assignments` row `Cancelled` in Airtable.
+ * 2. Purges its RAM swarm/broadcast tracker and notifies any notified peers to stand down.
+ * 3. If the message carries a replacement instruction after `"Correction:"` (e.g.
+ *    `"Correction: @alexia did you get the e-transfer?"`), returns `continueWithCleanedText`
+ *    so the router immediately executes their real intended message in the same turn!
+ */
+function detectRecentStrayTicketCorrection(rawText = '', speakerPhone = '') {
+  const s = String(rawText || '').trim();
+  if (!s || s.startsWith('/')) return null;
+
+  const cleanSpeaker = String(speakerPhone || '').replace(/\D/g, '');
+  const recent = cleanSpeaker ? recentWorkerMaintenanceTickets.get(cleanSpeaker) : null;
+  const hasFreshTicket = Boolean(recent && (Date.now() - (recent.createdAtMs || 0) <= STRAY_TICKET_CORRECTION_TTL_MS));
+
+  const correctionPrefixMatch = s.match(/^(?:correction|my\s+bad[,\s]+meant|sorry[,\s]+meant|oops[,\s]+meant)\s*[:\-–—]?\s*(.+)$/i);
+  if (correctionPrefixMatch && hasFreshTicket) {
+    return {
+      recentTicket: recent,
+      pureCancelOnly: false,
+      followUpText: String(correctionPrefixMatch[1] || '').trim()
+    };
+  }
+
+  const explicitCancelMatch =
+    /^(?:cancel|delete|close|void|ignore|disregard)\s+(?:that|the|my|last|previous)\s+(?:maintenance\s+|dispatch\s+|logistics\s+)?(?:ticket|request|run|alert|hold)\b/i.test(s) ||
+    /^(?:that\s+was\s+not\s+a\s+ticket|didn'?t\s+mean\s+to\s+(?:open|create|log)\s+a\s+ticket|wrong\s+ticket)\b/i.test(s);
+
+  if (explicitCancelMatch && hasFreshTicket) {
+    return {
+      recentTicket: recent,
+      pureCancelOnly: true,
+      followUpText: ''
+    };
+  }
+
+  return null;
+}
+
+async function autoCloseRecentStrayTicket(config, correctionObj, callerIdentity, speakerPhone, dispatchTarget) {
+  const cfg = config || CONFIG;
+  try {
+    const cleanSpeaker = String(speakerPhone || '').replace(/\D/g, '');
+    const ticket = correctionObj?.recentTicket;
+    if (!ticket?.assignmentId) return { closed: false };
+
+    recentWorkerMaintenanceTickets.delete(cleanSpeaker);
+    const assignmentId = ticket.assignmentId;
+    const nowIso = new Date().toISOString();
+
+    if (!assignmentId.startsWith('tmp_')) {
+      await airtableWriteWithAutoDrop('Daily Assignments', {
+        'Status': 'Cancelled',
+        'End Time': nowIso,
+        'Notes': (
+          '[AUTO-CLOSED STRAY TICKET ' + nowIso + '] Cancelled via 20m Correction Guard by ' +
+          (callerIdentity?.name || 'Caller') + '.\nOriginal Scope: ' + (ticket.rawText || '')
+        )
+      }, assignmentId).catch(() => {});
+      getCachedOpenAssignments(true).catch(() => {});
+    }
+
+    // Notify any peers who received the accidental broadcast to stand down
+    const bcastTracker = activeAssignmentBroadcasts.get(assignmentId);
+    const swarmTracker = activeLogisticsSwarms.get(assignmentId);
+    activeAssignmentBroadcasts.delete(assignmentId);
+    activeLogisticsSwarms.delete(assignmentId);
+
+    const peerPhones = [
+      ...(Array.isArray(bcastTracker?.targetPhones) ? bcastTracker.targetPhones : []),
+      ...(Array.isArray(swarmTracker?.targetPhones) ? swarmTracker.targetPhones : [])
+    ];
+
+    const uniquePeers = [...new Set(peerPhones)];
+    for (const peer of uniquePeers) {
+      if (peer === cleanSpeaker || peer === dispatchTarget) continue;
+      await sendInternalOpsMessageWindowAware(cfg, peer, {
+        text: ('🗑️ *Ticket Cancelled (' + (ticket.siteName || 'Field') + '):* ' + (callerIdentity?.name || 'Caller') + ' retracted accidental ticket (`"' + String(ticket.rawText || '').slice(0, 90) + '"`). Stand down.'),
+        alertTitle: ('Ticket Cancelled — ' + (ticket.siteName || 'Bounce Padel')),
+        alertDetails: ((callerIdentity?.name || 'Caller') + ' cancelled accidental ticket — stand down.'),
+        requestedBy: callerIdentity?.name || 'Titan OS'
+      }).catch(() => {});
+    }
+
+    await whatsapp.sendWhatsAppMessage(
+      cfg,
+      dispatchTarget,
+      ('🗑️ *Stray Ticket Auto-Closed:* Cancelled accidental `' + (ticket.kind || 'MAINTENANCE') + '` ticket on *' + (ticket.siteName || 'Daily Assignments') + '*.')
+    );
+
+    return {
+      closed: true,
+      continueWithCleanedText: (!correctionObj.pureCancelOnly && correctionObj.followUpText) ? correctionObj.followUpText : null
+    };
+  } catch (err) {
+    console.warn('[Stray Ticket Auto-Closer Warning]:', err.message);
+    return { closed: false };
+  }
+}
+
+CONFIG.detectRecentStrayTicketCorrection = detectRecentStrayTicketCorrection;
+CONFIG.autoCloseRecentStrayTicket = autoCloseRecentStrayTicket;
+
+/**
+ * Hardened Ambient `@mention` Router:
+ * 1. Matches `@handle` against active `Workers` FIRST using `findMatchingWorkerByFuzzyName`
+ *    (supporting exact name, >=3-char prefix `@alex` -> `Alexia`, `@ranj` -> `Ranjit`,
+ *    phonetic normalization, and Levenshtein distance <= 2 `@alecia` -> `Alexia`).
+ * 2. Falls back to `@site` ONLY with `strictExplicitOnly: true` AND only when the `@handle`
+ *    contains a court digit or matches a true distinctive venue stem (len >= 5), preventing
+ *    person-name typos from ever falling through into `Court 11` or `Mary's Padel Court`.
+ * 3. If an `@handle` matches neither a worker nor an explicit court, returns a safe 1-line
+ *    clarification prompt (`handled: true`) so the message NEVER leaks into Maintenance Ticket creation!
+ */
 async function handleAmbientMentionRouting(
   config,
   rawText,
@@ -10362,6 +13860,7 @@ async function handleAmbientMentionRouting(
   try {
     const s = String(rawText || '').trim();
     if (!s.includes('@')) return { handled: false };
+    // Ignore email addresses (e.g. name@domain.com) unless there is also a standalone @handle
     if (/[a-zA-Z0-9._+-]+@[a-zA-Z0-9._-]+\.[a-zA-Z]{2,}/.test(s) && !/(?:^|\s)@[A-Za-z0-9]/.test(s)) {
       return { handled: false };
     }
@@ -10370,20 +13869,13 @@ async function handleAmbientMentionRouting(
     if (!mentionMatch) return { handled: false };
 
     const handleRaw = mentionMatch[1].trim();
-    const handleLower = handleRaw.toLowerCase();
-    const messageBody = s.replace(mentionMatch[0], ' ').replace(/\s+/g, ' ').trim();
+    const messageBody = s.replace(mentionMatch[0], ' ').replace(/^[\s,:\-–—]+/, '').replace(/\s+/g, ' ').trim();
     if (!messageBody) return { handled: false };
 
     const botDigits = String(config?.meta?.botPhoneNumber || '12892217329').replace(/\D/g, '');
 
-    const matchedWorker = (allWorkers || []).find(w => {
-      if (!w?.fields || w.fields['Active'] === false) return false;
-      const full = String(w.fields['Full Name'] || w.fields['Name'] || '').trim().toLowerCase();
-      if (!full) return false;
-      const compact = full.replace(/\s+/g, '');
-      const first = full.split(/\s+/)[0];
-      return first === handleLower || compact === handleLower || full.startsWith(handleLower) || normalizePhoneticToken(first) === normalizePhoneticToken(handleLower);
-    });
+    // 1. Worker Resolution First (Exact, >=3-char Prefix, Phonetic, Levenshtein <= 2)
+    const matchedWorker = findMatchingWorkerByFuzzyName(allWorkers, handleRaw);
 
     if (matchedWorker) {
       let wDigits = String(
@@ -10396,7 +13888,7 @@ async function handleAmbientMentionRouting(
       if (wDigits.length === 10) wDigits = '1' + wDigits;
 
       if (wDigits && wDigits !== botDigits) {
-        const wName = matchedWorker.fields['Full Name'] || handleRaw;
+        const wName = String(matchedWorker.fields['Full Name'] || handleRaw).trim();
         await sendInternalOpsMessageWindowAware(config, wDigits, {
           text: ('📣 *DIRECT PING FROM ' + (callerIdentity.name.toUpperCase()) + '*\n──────────────────────────────\n"' + messageBody + '"'),
           alertTitle: ('Direct Message from ' + callerIdentity.name),
@@ -10408,15 +13900,30 @@ async function handleAmbientMentionRouting(
           dispatchTarget,
           ('✅ Relayed your note directly to *' + wName + '*.')
         );
-        return { handled: true };
+        return { handled: true, targetType: 'WORKER', targetName: wName };
       }
     }
 
-    const spacedHandle = handleRaw.replace(/([a-zA-Z])(\d)/g, '$1 $2').replace(/[_-]+/g, ' ');
-    const customerSites = (allSites || []).filter(
-      st => !isExecutiveOrOperationalSite(st) && !isArchivedOrLostSite(st) && Boolean(String(st.fields?.['Site Name'] || '').trim())
-    );
-    const matchedSite = findMatchingSite(customerSites, spacedHandle, null, lookupMaps);
+    // 2. Strict Explicit Court Handle Check (only if handle has digits/separators or >=5-char exact venue stem)
+    const hasCourtShape = /\d|[_-]/.test(handleRaw) || handleRaw.length >= 5;
+    let matchedSite = null;
+    if (hasCourtShape) {
+      const spacedHandle = handleRaw.replace(/([a-zA-Z])(\d)/g, '$1 $2').replace(/[_-]+/g, ' ');
+      const customerSites = (allSites || []).filter(
+        st => !isExecutiveOrOperationalSite(st) && !isArchivedOrLostSite(st) && Boolean(String(st.fields?.['Site Name'] || '').trim())
+      );
+      const candidateSite = findMatchingSite(customerSites, spacedHandle, null, lookupMaps, {
+        strictExplicitOnly: true
+      });
+      // Extra guard: verify the handle's primary letters actually appear in the matched court's display name
+      if (candidateSite) {
+        const handleAlpha = handleRaw.toLowerCase().replace(/[^a-z]/g, '');
+        const dispLower = getSiteDisplayName(candidateSite).toLowerCase().replace(/[^a-z]/g, '');
+        if (handleAlpha.length >= 4 && (dispLower.includes(handleAlpha.slice(0, 4)) || levenshteinDistance(handleAlpha, dispLower.slice(0, handleAlpha.length)) <= 1)) {
+          matchedSite = candidateSite;
+        }
+      }
+    }
 
     if (matchedSite) {
       const siteName = getSiteDisplayName(matchedSite);
@@ -10455,10 +13962,24 @@ async function handleAmbientMentionRouting(
         dispatchTarget,
         ('✅ Logged note to *' + siteName + '*' + relayLine + '.')
       );
-      return { handled: true };
+      return { handled: true, targetType: 'SITE', targetName: siteName };
     }
 
-    return { handled: false };
+    // 3. Unmatched `@handle` Safety Net: Never leak an `@mention` into Maintenance Ticket creation!
+    const rosterSample = (allWorkers || [])
+      .filter(w => w?.fields && w.fields['Active'] !== false)
+      .map(w => String(w.fields['Full Name'] || '').trim().split(/\s+/)[0])
+      .filter(Boolean)
+      .slice(0, 10)
+      .join(', ');
+
+    await whatsapp.sendWhatsAppMessage(
+      config,
+      dispatchTarget,
+      ('⚠️ Could not match `@' + handleRaw + '` to an active teammate or court (no ticket was created).\n' +
+       (rosterSample ? ('_Active teammates: ' + rosterSample + '_') : '_Check the spelling after `@` and resend._'))
+    );
+    return { handled: true, unmatchedHandle: handleRaw };
   } catch (err) {
     console.warn('[Ambient @Mention Routing Warning]:', err.message);
     return { handled: false };
@@ -10560,6 +14081,49 @@ async function trySiteNoteBackedSubscriberFlow({
   });
 }
 
+function collectKnownSiteDropdownOptions(allSites = []) {
+  const trackedFields = [
+    'Manufacturer',
+    'Model Type',
+    'Steel Color',
+    'Turf Color',
+    'Turf Supplier',
+    'Foundation Type',
+    'Workflow Mode',
+    'Site Status',
+    'Deposit Status',
+    'Court Classification'
+  ];
+  const optionSets = {};
+  for (const col of trackedFields) optionSets[col] = new Set();
+
+  for (const s of (Array.isArray(allSites) ? allSites : [])) {
+    const f = s?.fields || {};
+    for (const col of trackedFields) {
+      const val = f[col];
+      if (typeof val === 'string' && val.trim()) {
+        optionSets[col].add(val.trim());
+      }
+    }
+  }
+
+  const out = {};
+  for (const col of trackedFields) {
+    out[col] = Array.from(optionSets[col]).slice(0, 30);
+  }
+  out['Lights'] = ['Yes', 'No', 'Perimeter Lighting'];
+  return out;
+}
+
+function matchExistingOptionCaseInsensitive(rawVal, allowedList = []) {
+  const clean = String(rawVal || '').trim();
+  if (!clean) return null;
+  const hit = (Array.isArray(allowedList) ? allowedList : []).find(
+    opt => String(opt).trim().toLowerCase() === clean.toLowerCase()
+  );
+  return hit || clean;
+}
+
 async function handleDynamicSiteUpdate({
   config,
   rawText,
@@ -10578,7 +14142,7 @@ async function handleDynamicSiteUpdate({
       : null;
 
     const activeTargetSite = explicitRef
-      ? findMatchingSite(allSites, explicitRef, null, lookupMaps)
+      ? findMatchingSite(allSites, explicitRef, null, lookupMaps, { strictExplicitOnly: true })
       : findMatchingSite(allSites, txt, boundSite, lookupMaps);
 
     if (!activeTargetSite) {
@@ -10799,49 +14363,6 @@ function detectConversationalSiteCreationIntent(rawText = '') {
     /^(?:create|add|new|register|set\s*up)\s+(?:a\s+|an\s+|the\s+)?(?:new\s+)?(?:\d+\s+|one\s+|two\s+|three\s+|four\s+|five\s+|six\s+|seven\s+|eight\s+|nine\s+|ten\s+)?(?:new\s+)?(?:court\s*sites?|courts?|sites?)\b/i.test(s) ||
     /\b(?:i'?d\s+like\s+to|i\s+want\s+to|please|can\s+you|let'?s|need\s+to)\s+(?:create|add|register|set\s*up)\s+(?:a\s+|an\s+)?(?:\d+\s+|one\s+|two\s+|three\s+|four\s+|five\s+|six\s+|seven\s+|eight\s+|nine\s+|ten\s+)?(?:new\s+)?(?:court\s*sites?|courts?|sites?)\b/i.test(s)
   );
-}
-
-function collectKnownSiteDropdownOptions(allSites = []) {
-  const trackedFields = [
-    'Manufacturer',
-    'Model Type',
-    'Steel Color',
-    'Turf Color',
-    'Turf Supplier',
-    'Foundation Type',
-    'Workflow Mode',
-    'Site Status',
-    'Deposit Status',
-    'Court Classification'
-  ];
-  const optionSets = {};
-  for (const col of trackedFields) optionSets[col] = new Set();
-
-  for (const s of (Array.isArray(allSites) ? allSites : [])) {
-    const f = s?.fields || {};
-    for (const col of trackedFields) {
-      const val = f[col];
-      if (typeof val === 'string' && val.trim()) {
-        optionSets[col].add(val.trim());
-      }
-    }
-  }
-
-  const out = {};
-  for (const col of trackedFields) {
-    out[col] = Array.from(optionSets[col]).slice(0, 30);
-  }
-  out['Lights'] = ['Yes', 'No', 'Perimeter Lighting'];
-  return out;
-}
-
-function matchExistingOptionCaseInsensitive(rawVal, allowedList = []) {
-  const clean = String(rawVal || '').trim();
-  if (!clean) return null;
-  const hit = (Array.isArray(allowedList) ? allowedList : []).find(
-    opt => String(opt).trim().toLowerCase() === clean.toLowerCase()
-  );
-  return hit || clean;
 }
 
 async function handleConversationalSiteCreation({
@@ -11137,11 +14658,79 @@ async function handleConversationalSiteCreation({
     );
   }
 }
-// === END OF CHUNK 11 OF 14 ===
-// === START OF CHUNK 12 OF 14 ===
+// === END OF CHUNK 14 OF 18 ===
+// === START OF CHUNK 15 OF 18 ===
 // ====================================================================
-// 4C-1. WEBHOOK SUB-CONTROLLERS: INTERACTIVE, LOCATION PIN & MEDIA BURST
+// 4C-1. WEBHOOK SUB-CONTROLLERS: INTERACTIVE, LOCATION PIN, RECEIPT FORENSICS & MEDIA BURST
 // ====================================================================
+
+function pruneExpiredReceiptFingerprints() {
+  const now = Date.now();
+  for (const [k, v] of recentReceiptFingerprints.entries()) {
+    if (now - (v.createdAtMs || 0) > RECEIPT_FINGERPRINT_TTL_MS) {
+      recentReceiptFingerprints.delete(k);
+    }
+  }
+}
+
+/**
+ * Lightweight pre-finance forensic inspection of a receipt image buffer:
+ * Extracts merchant, city/province, gross total, currency (CAD vs. USD), strictly anchored
+ * payment card last-4 (ONLY next to VISA/MC/AMEX/DEBIT/ACCT/CARD/AUTH/CHIP/AID — never
+ * store #, invoice #, or phone digits!), hotel folio # & room #, return-slip status,
+ * and line-item summary for `$0.00` archiving, 24h folio dedup, cross-city drift, and
+ * `>= $150` durable power-tool registration.
+ */
+async function extractPreScreenReceiptForensics(config, firstItem, combinedCaptions = '') {
+  const cfg = config || CONFIG;
+  if (!cfg?.gemini?.apiKey || !firstItem) return null;
+  try {
+    const mediaPart = buildGeminiMediaPart(firstItem);
+    if (!mediaPart) return null;
+
+    const prompt =
+      'Perform strict forensic OCR on this paper or digital receipt/folio/return slip.\n' +
+      (combinedCaptions ? ('Worker Caption: "' + combinedCaptions + '"\n') : '') +
+      'Return STRICTLY JSON:\n' +
+      '{\n' +
+      '  "merchant_name": "Merchant / Hotel / Store Name",\n' +
+      '  "merchant_city": "City and Province/State if visible on header, else null",\n' +
+      '  "gross_total": 0.00,\n' +
+      '  "is_zero_or_return_slip": false,\n' +
+      '  "currency_code": "CAD",\n' +
+      '  "card_tender_last4": null,\n' +
+      '  "hotel_folio_number": null,\n' +
+      '  "hotel_room_number": null,\n' +
+      '  "txn_date_iso": null,\n' +
+      '  "items_summary": "concise summary of purchased items or room stay"\n' +
+      '}\n' +
+      'STRICT ACCOUNTING RULES:\n' +
+      '1. `card_tender_last4`: Extract 4 digits ONLY if printed on a payment card tender line explicitly anchored next to VISA, MASTERCARD, MC, AMEX, DEBIT, INTERAC, CARD, ACCT, AUTH, CHIP, or ****/XXXX. NEVER extract store numbers, phone numbers, postal codes, cashier IDs, or invoice/folio numbers into `card_tender_last4`!\n' +
+      '2. `is_zero_or_return_slip`: Set `true` if total is $0.00, negative/refund, or header says RETURN SLIP / EXCHANGE / VOID / CUSTOMER COPY $0.00.\n' +
+      '3. `currency_code`: Output "USD" ONLY if US$, USD, or a US state/ZIP address is printed; otherwise "CAD".';
+
+    const res = await callGeminiResilient(cfg, {
+      contents: [{ role: 'user', parts: [{ text: prompt }, mediaPart] }],
+      generationConfig: { temperature: 0.0, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } }
+    }, true);
+
+    if (!res || !res.ok) return null;
+    const data = await res.json();
+    const rawTxt = (data.candidates?.[0]?.content?.parts?.[0]?.text || '{}').trim();
+    const parsed = JSON.parse(stripServerJsonFences(rawTxt));
+
+    const cleanLast4 = parsed.card_tender_last4
+      ? String(parsed.card_tender_last4).replace(/\D/g, '').slice(-4)
+      : '';
+    parsed.card_tender_last4 = cleanLast4.length === 4 ? cleanLast4 : null;
+    parsed.gross_total = Number.isFinite(Number(parsed.gross_total)) ? Number(parsed.gross_total) : 0;
+    parsed.currency_code = String(parsed.currency_code || 'CAD').trim().toUpperCase() === 'USD' ? 'USD' : 'CAD';
+    return parsed;
+  } catch (err) {
+    console.warn('[Receipt Pre-Screen OCR Fallback]:', err.message);
+    return null;
+  }
+}
 
 async function handleWebhookInteractiveAction(ctx) {
   const {
@@ -11159,6 +14748,128 @@ async function handleWebhookInteractiveAction(ctx) {
   } = ctx;
 
   if (!interactiveButtonId) return false;
+
+  // 0A. 1-Tap `🔄 Wrong Court? Switch` Prompt Opener (`SWITCH_SWEEP_<KEY>`)
+  if (interactiveButtonId.startsWith('SWITCH_SWEEP_')) {
+    const sweepKey = interactiveButtonId.replace('SWITCH_SWEEP_', '').trim();
+    const cleanSpeaker = String(speakerPhone || dispatchTarget || '').replace(/\D/g, '');
+    const snap = recentLoggedSweepsByPhone.get(sweepKey) || recentLoggedSweepsByPhone.get(cleanSpeaker) || null;
+
+    const activePool = (Array.isArray(allSites) ? allSites : []).filter(s => {
+      if (isExecutiveOrOperationalSite(s) || isArchivedOrLostSite(s) || !String(s.fields?.['Site Name'] || '').trim()) return false;
+      if (snap?.siteId && s.id === snap.siteId) return false;
+      const status = String(s.fields?.['Site Status'] || '').toUpperCase();
+      return status !== 'WINTERIZED_CLOSED';
+    });
+
+    // Prioritize sibling courts at the same venue first, then active installations
+    const oldSiteObj = snap?.siteId ? allSites.find(s => s.id === snap.siteId) : null;
+    const oldVenue = oldSiteObj ? deriveVenueGroupName(oldSiteObj).toLowerCase() : '';
+    activePool.sort((a, b) => {
+      const aSib = oldVenue && deriveVenueGroupName(a).toLowerCase() === oldVenue ? 1 : 0;
+      const bSib = oldVenue && deriveVenueGroupName(b).toLowerCase() === oldVenue ? 1 : 0;
+      if (aSib !== bSib) return bSib - aSib;
+      const aInst = String(a.fields?.['Workflow Mode'] || '').toUpperCase() === 'INSTALLATION' ? 1 : 0;
+      const bInst = String(b.fields?.['Workflow Mode'] || '').toUpperCase() === 'INSTALLATION' ? 1 : 0;
+      if (aInst !== bInst) return bInst - aInst;
+      return getSiteDisplayName(a).localeCompare(getSiteDisplayName(b), undefined, { numeric: true, sensitivity: 'base' });
+    });
+
+    const topChoices = activePool.slice(0, 10);
+    if (topChoices.length === 0) {
+      await whatsapp.sendWhatsAppMessage(
+        CONFIG,
+        dispatchTarget,
+        '🏟️ Reply with *"Switch to [Court Name]"* (or drop a 📍 Location Pin at your court) and Titan will move that update immediately.'
+      );
+      return true;
+    }
+
+    const promptHdr =
+      '🔄 *Move Update From ' + (snap?.siteName || 'Current Court') + '*\n' +
+      'Select the correct court below (or reply/voice *"Switch to [Court Name]"*):';
+
+    if (topChoices.length <= 3) {
+      const btns = topChoices.map(s => ({
+        id: ('MOVE_SWEEP_TO_' + s.id + '_' + (snap?.sweepKey || '')),
+        title: formatTailPreservingCourtButtonLabel(getSiteDisplayName(s), 20)
+      }));
+      await whatsapp.sendWhatsAppButtons(CONFIG, dispatchTarget, promptHdr, btns);
+    } else {
+      const rows = topChoices.map(s => ({
+        id: ('MOVE_SWEEP_TO_' + s.id + '_' + (snap?.sweepKey || '')),
+        title: getSiteDisplayName(s),
+        fullTitle: getSiteDisplayName(s),
+        description: String(s.fields?.['Site location'] || s.fields?.['Workflow Mode'] || 'Tap to move report & bind session').slice(0, 70)
+      }));
+      await sendWhatsAppInteractiveList(CONFIG, dispatchTarget, promptHdr, 'Move To Court', rows, 'Active Courts');
+    }
+    return true;
+  }
+
+  // 0B. 1-Tap Atomic Sweep Relocation Execution (`MOVE_SWEEP_TO_<SITE_ID>_<SWEEP_KEY>`)
+  if (interactiveButtonId.startsWith('MOVE_SWEEP_TO_')) {
+    const rest = interactiveButtonId.replace('MOVE_SWEEP_TO_', '');
+    const splitIdx = rest.indexOf('_');
+    const targetSiteId = splitIdx > 0 ? rest.slice(0, splitIdx) : rest;
+    const sweepKey = splitIdx > 0 ? rest.slice(splitIdx + 1) : null;
+    const targetSite = (Array.isArray(allSites) ? allSites : []).find(s => s.id === targetSiteId);
+    if (targetSite) {
+      await relocateRecentFieldSweepToCourt({
+        config: CONFIG,
+        speakerPhone,
+        dispatchTarget,
+        targetSite,
+        sweepKey,
+        worker,
+        callerIdentity
+      });
+    } else {
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ Could not locate that target court in `Sites`.');
+    }
+    return true;
+  }
+
+  // 0C. Day-1 Ungeocoded Install Pin Survey Lock (`SURVEY_PIN_SITE_<IDX>_<SITE_ID>`)
+  if (interactiveButtonId.startsWith('SURVEY_PIN_SITE_')) {
+    const cleanPhone = String(speakerPhone || dispatchTarget || '').replace(/\D/g, '');
+    const pendingSel = pendingCourtSelections.get(cleanPhone) || pendingCourtSelections.get(speakerPhone) || null;
+    pendingCourtSelections.delete(cleanPhone);
+    pendingCourtSelections.delete(speakerPhone);
+
+    const parts = interactiveButtonId.replace('SURVEY_PIN_SITE_', '').split('_');
+    const targetSiteId = parts.length >= 2 ? parts.slice(1).join('_') : parts[0];
+    const selectedSite = (Array.isArray(allSites) ? allSites : []).find(s => s.id === targetSiteId);
+
+    if (selectedSite) {
+      const pinCoords = (pendingSel && Number.isFinite(pendingSel.surveyLat) && Number.isFinite(pendingSel.surveyLon))
+        ? { lat: pendingSel.surveyLat, lon: pendingSel.surveyLon }
+        : (whatsapp.lastDroppedCoordinates?.get(speakerPhone) || null);
+
+      if (pinCoords && Number.isFinite(pinCoords.lat) && Number.isFinite(pinCoords.lon)) {
+        const locationColName = (airtableSchemaCache.sitesFields || []).find(k => k.toLowerCase() === 'site location') || 'Site location';
+        const coordString = (pinCoords.lat.toFixed(6) + ', ' + pinCoords.lon.toFixed(6));
+        const existingLoc = String(selectedSite.fields?.[locationColName] || '').trim();
+        const prevNote = String(selectedSite.fields?.['Last Note'] || '');
+        const surveyStamp = ('[DAY-1 GPS PIN SURVEYED] ' + (callerIdentity?.name || 'Field Crew') + ' locked court slab coordinates (' + coordString + ')' + (pendingSel?.surveyAddress ? (' — ' + pendingSel.surveyAddress) : '') + '.');
+
+        const sitePatch = {
+          'Last Note': prevNote ? (surveyStamp + '\n' + prevNote.slice(0, 700)) : surveyStamp
+        };
+        if (!existingLoc) {
+          sitePatch[locationColName] = pendingSel?.surveyAddress
+            ? (pendingSel.surveyAddress + ' (' + coordString + ')')
+            : coordString;
+        }
+        memoryCache.coordinates.set(selectedSite.id, { lat: pinCoords.lat, lon: pinCoords.lon });
+        await airtableWriteWithAutoDrop('Sites', sitePatch, selectedSite.id).catch(() => {});
+        getCachedSites(true).catch(() => {});
+      }
+
+      await completeSiteBindingFlow(selectedSite, worker, callerIdentity, dispatchTarget, speakerPhone);
+    }
+    return true;
+  }
 
   // 1. Supervisor / Sales Broadcast Ticket Claim, Unclaim/Give-Back & Complete
   if (
@@ -11200,20 +14911,81 @@ async function handleWebhookInteractiveAction(ctx) {
     return true;
   }
 
-  // 3. Receipt Reimbursement Triage (Payroll Pill)
-  if (interactiveButtonId.startsWith('RCPT_ACCEPT_') || interactiveButtonId.startsWith('RCPT_COMPANY_')) {
+  // 3A. 3rd-Button Immediate Out-of-Pocket Receipt Reimbursement (`REIMB_NOW_<REF>`)
+  if (interactiveButtonId.startsWith('REIMB_NOW_') || interactiveButtonId.startsWith('RCPT_NOW_')) {
+    if (!hasPayrollAccess) {
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Access Denied. Immediate receipt reimbursement requires the *Payroll* role pill.');
+      return true;
+    }
+    const expenseRef = interactiveButtonId.replace(/^(?:REIMB_NOW_|RCPT_NOW_)/, '').trim();
+    await executeImmediateReceiptReimbursement(CONFIG, {
+      expenseRef,
+      approverIdentity: callerIdentity,
+      approverDispatchTarget: dispatchTarget
+    });
+    return true;
+  }
+
+  // 3B. Receipt Reimbursement (Friday) vs. Company Card / Pre-Funded Float -> QBO Triage (Payroll Pill)
+  if (
+    interactiveButtonId.startsWith('RCPT_ACCEPT_') ||
+    interactiveButtonId.startsWith('RCPT_REIMB_') ||
+    interactiveButtonId.startsWith('RCPT_COMPANY_') ||
+    interactiveButtonId.startsWith('RCPT_CORP_')
+  ) {
     if (!hasPayrollAccess) {
       await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '🔒 Access Denied. Receipt reimbursement triage requires the *Payroll* role pill.');
       return true;
     }
+
+    const isCorpOrFloat = interactiveButtonId.startsWith('RCPT_COMPANY_') || interactiveButtonId.startsWith('RCPT_CORP_');
+    const cleanRef = interactiveButtonId.replace(/^(?:RCPT_ACCEPT_|RCPT_REIMB_|RCPT_COMPANY_|RCPT_CORP_)/, '').trim().toUpperCase();
+    // Normalize button ID prefix so both legacy `finance.js` (`RCPT_ACCEPT_` / `RCPT_COMPANY_`) and V6.5.3 `finance.js` accept it seamlessly
+    const normalizedFinanceBtnId = isCorpOrFloat ? ('RCPT_COMPANY_' + cleanRef) : ('RCPT_ACCEPT_' + cleanRef);
+
+    // Grab staged receipt metadata before `finance.handleReceiptDecision` mutates/deletes it so we can deduct travel float if applicable
+    let stagedSnap = null;
+    if (finance && finance.pendingReceiptTriages instanceof Map) {
+      stagedSnap = finance.pendingReceiptTriages.get(cleanRef) || finance.pendingReceiptTriages.get('#' + cleanRef) || null;
+    }
+
     if (finance && typeof finance.handleReceiptDecision === 'function') {
       await finance.handleReceiptDecision(
         CONFIG,
-        interactiveButtonId,
+        normalizedFinanceBtnId,
         dispatchTarget,
         (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m),
         airtableWriteWithAutoDrop
       );
+    }
+
+    // If routed as `Company Card / Pre-Funded Float -> QBO` AND the worker did NOT use verified BPC Visa *9840
+    // while holding an active travel advance (e.g. Morris's $1,000 hotel float on personal card *4556), deduct from float!
+    if (isCorpOrFloat && stagedSnap) {
+      const card4 = String(stagedSnap.cardLast4 || '').replace(/\D/g, '').slice(-4);
+      const isVerifiedBpcVisa = card4 && (CONFIG.companyCards?.verifiedLast4 || ['9840']).includes(card4);
+      if (!isVerifiedBpcVisa) {
+        const wRec = stagedSnap.workerRecord || findMatchingWorkerByFuzzyName(allWorkers, stagedSnap.submitterName || stagedSnap.workerName || '');
+        const wPhone = stagedSnap.workerPhone || '';
+        const amtCad = Number(stagedSnap.totalAmount || stagedSnap.grossTotal || 0);
+        const drawdown = await applyReceiptDrawdownToWorkerFloat(
+          CONFIG,
+          wRec,
+          wPhone,
+          amtCad,
+          stagedSnap.vendorName || stagedSnap.merchant || 'Merchant'
+        );
+        if (drawdown) {
+          const excessLine = drawdown.excessOverFloat > 0
+            ? ('\n⚠️ *Float Exhausted:* Receipt exceeded remaining float by *$' + drawdown.excessOverFloat.toFixed(2) + ' CAD* (net difference owed to ' + drawdown.workerName + ').')
+            : '';
+          await whatsapp.sendWhatsAppMessage(
+            CONFIG,
+            dispatchTarget,
+            ('💰 *Travel Float Updated (' + drawdown.workerName + '):* Deducted *$' + drawdown.appliedToFloat.toFixed(2) + ' CAD* → Remaining Float: *$' + drawdown.remainingCad.toFixed(2) + ' CAD* _(of $' + drawdown.initialCad.toFixed(2) + ')_.' + excessLine)
+          );
+        }
+      }
     }
     return true;
   }
@@ -11423,11 +15195,12 @@ async function handleWebhookInteractiveAction(ctx) {
         );
 
         if (requesterPhone && requesterPhone !== dispatchTarget && requesterPhone !== speakerPhone) {
-          await whatsapp.sendWhatsAppMessage(
-            CONFIG,
-            requesterPhone,
-            ('🔓 *Dispatch Update:*\n*' + (callerIdentity.name) + '* released the claim on *' + (requestedItemSummary) + '* (*' + (targetSiteName) + '*) so another runner can grab it.')
-          ).catch(() => {});
+          await sendInternalOpsMessageWindowAware(CONFIG, requesterPhone, {
+            text: ('🔓 *Dispatch Update:*\n*' + (callerIdentity.name) + '* released the claim on *' + (requestedItemSummary) + '* (*' + (targetSiteName) + '*) so another runner can grab it.'),
+            alertTitle: ('Dispatch Re-Opened — ' + targetSiteName),
+            alertDetails: (callerIdentity.name + ' released claim on: ' + requestedItemSummary),
+            requestedBy: callerIdentity.name
+          }).catch(() => {});
         }
 
         if (swarmEntry && Array.isArray(swarmEntry.targetPhones)) {
@@ -11511,17 +15284,32 @@ async function handleWebhookInteractiveAction(ctx) {
         const requesterNotice = isDone
           ? ('✅ *Dispatch Completed:*\n' + (callerIdentity.name) + ' has marked your request (*' + (requestedItemSummary) + '*) for *' + (targetSiteName) + '* as Complete.')
           : ('🚚 *Dispatch Update:*\n' + (callerIdentity.name) + ' has claimed your request (*' + (requestedItemSummary) + '*) for *' + (targetSiteName) + '* and is en route.');
-        await whatsapp.sendWhatsAppMessage(CONFIG, requesterPhone, requesterNotice).catch(() => {});
+        await sendInternalOpsMessageWindowAware(CONFIG, requesterPhone, {
+          text: requesterNotice,
+          alertTitle: (isDone ? ('Dispatch Complete — ' + targetSiteName) : ('Runner En Route — ' + targetSiteName)),
+          alertDetails: (callerIdentity.name + ': ' + requestedItemSummary),
+          requestedBy: callerIdentity.name
+        }).catch(() => {});
       }
 
+      // Proactive cold-window-aware peer lock notification (Item #15 — zero 131047 bounce failures!)
       if (swarmEntry && Array.isArray(swarmEntry.targetPhones)) {
         const peerNotice = isDone
           ? ('✅ *Dispatch Completed by ' + (callerIdentity.name) + '*\n📍 *Site:* ' + (targetSiteName) + '\n📦 *Items:* "' + (requestedItemSummary) + '"')
           : ('🔒 *Dispatch Claimed by ' + (callerIdentity.name) + '*\n📍 *Site:* ' + (targetSiteName) + '\n📦 *Items:* "' + (requestedItemSummary) + '"\n_Stand down — ' + (callerIdentity.name) + ' has this run covered._');
 
+        const peerTitle = isDone
+          ? ('Dispatch Completed — ' + targetSiteName)
+          : ('Claimed by ' + callerIdentity.name + ' — ' + targetSiteName);
+
         for (const peerPhone of swarmEntry.targetPhones) {
           if (peerPhone === speakerPhone || peerPhone === dispatchTarget || peerPhone === requesterPhone) continue;
-          await whatsapp.sendWhatsAppMessage(CONFIG, peerPhone, peerNotice).catch(() => {});
+          await sendInternalOpsMessageWindowAware(CONFIG, peerPhone, {
+            text: peerNotice,
+            alertTitle: peerTitle,
+            alertDetails: (requestedItemSummary + (isDone ? ' (Complete)' : (' — Stand down, ' + callerIdentity.name + ' owns this run.'))),
+            requestedBy: callerIdentity.name
+          }).catch(() => {});
         }
       }
     } catch (e) {
@@ -11563,7 +15351,12 @@ async function handleWebhookInteractiveAction(ctx) {
       await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, ('✅ *Dispatch Claimed*\n' + (callerIdentity.name) + ' is now the owner of this ticket for ' + (targetSiteName) + '. Drive safe.' + (directionsStr)));
 
       if (requesterPhone && requesterPhone !== dispatchTarget) {
-        await whatsapp.sendWhatsAppMessage(CONFIG, requesterPhone, ('🚚 *Dispatch Update:*\n' + (callerIdentity.name) + ' has accepted your request and is en route to ' + (targetSiteName) + '.'));
+        await sendInternalOpsMessageWindowAware(CONFIG, requesterPhone, {
+          text: ('🚚 *Dispatch Update:*\n' + (callerIdentity.name) + ' has accepted your request and is en route to ' + (targetSiteName) + '.'),
+          alertTitle: ('Runner En Route — ' + targetSiteName),
+          alertDetails: (callerIdentity.name + ' claimed your dispatch request.'),
+          requestedBy: callerIdentity.name
+        });
       }
     } catch (e) {
       console.warn('[Logistics Claim Error]', e);
@@ -11604,19 +15397,30 @@ async function handleWebhookInteractiveAction(ctx) {
     return true;
   }
 
-  if (interactiveButtonId.startsWith('QBO_EMAIL_INV_')) {
+  if (interactiveButtonId.startsWith('QBO_EMAIL_INV_') || interactiveButtonId.startsWith('QBO_REMIND_INV_')) {
     if (!hasFinanceAccess) {
       await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ Access Denied. Customer invoicing and QuickBooks AR operations require Executive Leadership, Finance, or Sales roles.');
       return true;
     }
-    const invId = interactiveButtonId.replace('QBO_EMAIL_INV_', '');
-    await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⏳ Dispatching Invoice PDF via QuickBooks...');
+    const isReminder = interactiveButtonId.startsWith('QBO_REMIND_INV_');
+    const invId = interactiveButtonId.replace(/^(?:QBO_EMAIL_INV_|QBO_REMIND_INV_)/, '');
+    await whatsapp.sendWhatsAppMessage(
+      CONFIG,
+      dispatchTarget,
+      isReminder ? '⏳ Sending official QuickBooks Overdue Invoice Reminder PDF to client...' : '⏳ Dispatching Invoice PDF via QuickBooks...'
+    );
     try {
       const emailRes = await finance.sendQboTransactionEmail(CONFIG, 'invoice', invId);
       if (emailRes) {
-        await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '✅ *Invoice Dispatched:*\nOfficial QuickBooks Invoice delivered to client.');
+        await whatsapp.sendWhatsAppMessage(
+          CONFIG,
+          dispatchTarget,
+          isReminder
+            ? '✅ *AR Reminder Dispatched:*\nOfficial QuickBooks Invoice PDF re-sent directly to client email on file.'
+            : '✅ *Invoice Dispatched:*\nOfficial QuickBooks Invoice delivered to client.'
+        );
       } else {
-        await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ QuickBooks could not send invoice email.');
+        await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ QuickBooks could not send invoice email (verify `BillEmail` on the QBO Customer/Invoice).');
       }
     } catch (emailErr) {
       await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, '⚠️ Failed to send invoice email.');
@@ -11834,21 +15638,16 @@ async function handleWebhookLocationPin(ctx) {
     });
     pendingCourtSelections.set(speakerPhone, {
       candidates: candidateRecords,
+      sites: candidateRecords,
       timestamp: Date.now()
     });
 
     if (nearby.length <= 3) {
-      console.log('[Location Triage] ' + (nearby.length) + ' sites found within 800m. Dispatching interactive buttons.');
-      const buttons = nearby.map((n) => {
-        let safeTitle = getSiteDisplayName(n.site).trim();
-        if (safeTitle.length > 20) {
-          safeTitle = safeTitle.substring(0, 20).trim();
-        }
-        return {
-          id: ('BIND_SITE_' + (n.site.id)),
-          title: safeTitle
-        };
-      });
+      console.log('[Location Triage] ' + (nearby.length) + ' sites found within 800m. Dispatching tail-preserving interactive buttons.');
+      const buttons = nearby.map((n) => ({
+        id: ('BIND_SITE_' + (n.site.id)),
+        title: formatTailPreservingCourtButtonLabel(getSiteDisplayName(n.site), 20)
+      }));
       await whatsapp.sendWhatsAppButtons(CONFIG, dispatchTarget, '📍 Multiple courts detected within 800m. Select or speak your active court:', buttons);
     } else if (nearby.length <= 10) {
       console.log('[Location Triage] ' + (nearby.length) + ' sites found within 800m. Dispatching Native Interactive List Drawer.');
@@ -11888,17 +15687,33 @@ async function handleWebhookLocationPin(ctx) {
       timestamp: Date.now()
     });
 
-    const promptMsg =
-      '📍 *UNREGISTERED LOCATION DETECTED*\n' +
-      '━━━━━━━━━━━━━━━━━━━━\n' +
-      ('Coordinates: `' + (userLat.toFixed(5)) + ', ' + (userLon.toFixed(5)) + '`\n') +
-      'No Bounce Padel courts were located within 800m.\n\n' +
-      'Would you like to register this as a *NEW SITE*?\n\n' +
-      'Send a *voice note* or *text* with the site name & specs:\n' +
-      '*CREATE SITE: [Site Name]*\n' +
-      '_(e.g., CREATE SITE: Fairgrounds Yorkdale Court 1 — or voice multiple courts with specs)_';
+    // Day-1 Ungeocoded Install Pin Bootstrap (Item #25):
+    // First clear any stale cross-city court binding and surface existing ungeocoded / matching-city `Sites`
+    // as 1-tap GPS lock buttons so field crews self-survey brand-new installs in 1 tap!
+    const bootstrappedExisting = await handleUngeocodedDayOnePinBootstrap({
+      config: CONFIG,
+      lat: userLat,
+      lon: userLon,
+      allSites: currentSites,
+      worker,
+      callerIdentity,
+      speakerPhone,
+      dispatchTarget
+    });
 
-    await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, promptMsg);
+    if (!bootstrappedExisting) {
+      const promptMsg =
+        '📍 *UNREGISTERED LOCATION DETECTED*\n' +
+        '━━━━━━━━━━━━━━━━━━━━\n' +
+        ('Coordinates: `' + (userLat.toFixed(5)) + ', ' + (userLon.toFixed(5)) + '`\n') +
+        'No Bounce Padel courts were located within 800m.\n\n' +
+        'Would you like to register this as a *NEW SITE*?\n\n' +
+        'Send a *voice note* or *text* with the site name & specs:\n' +
+        '*CREATE SITE: [Site Name]*\n' +
+        '_(e.g., CREATE SITE: Fairgrounds Yorkdale Court 1 — or voice multiple courts with specs)_';
+
+      await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, promptMsg);
+    }
   }
 }
 
@@ -11985,6 +15800,7 @@ async function handleWebhookVisualMediaBurst(ctx) {
       timer: null,
       site,
       worker,
+      speakerPhone,
       dispatchTarget,
       callerIdentity
     });
@@ -12011,18 +15827,24 @@ async function handleWebhookVisualMediaBurst(ctx) {
     try {
       const hasVideo = currentBatch.items.some(i => i.type === 'video');
       const combinedCaptions = currentBatch.items.map(i => String(i.caption || '').trim()).filter(Boolean).join(' ');
-      const hasReceiptKeyword = /receipt|expense|costco|depot|gas|fuel|food|lunch|dinner|invoice|hardware|bill|store/i.test(combinedCaptions);
+      if (combinedCaptions) {
+        const capLang = CONFIG.detectTypedMessageLanguageIso(combinedCaptions);
+        if (capLang) recordCallerSpokenLanguage(speakerPhone, capLang);
+      }
+
+      const hasReceiptKeyword = /\b(receipt|return\s+slip|expense|costco|home\s*depot|canadian\s*tire|rona|gas|fuel|food|lunch|dinner|hotel|comfort\s*inn|holiday\s*inn|folio|invoice|bill)\b/i.test(combinedCaptions);
 
       let isReceipt = hasReceiptKeyword;
       let isScreenshot = false;
+      let isBrokenToolOnlyPhoto = false;
 
-      // 1. Image Triage: Paper/Digital Expense Receipt vs. External Email/Lead Screenshot vs. Court Photo
+      // 1. Image Triage: Paper/Digital Expense Receipt vs. External Email/Lead Screenshot vs. Broken Tool Photo vs. Court Photo
       if (!hasVideo && currentBatch.items.length > 0) {
         try {
           const firstImg = currentBatch.items[0];
           const checkPrompt =
-            'Determine if this image is a paper/digital financial receipt/invoice/store bill, a screenshot of an external email/lead/text message, OR a construction/padel court scene. ' +
-            'Return JSON strictly: {"is_receipt": boolean, "is_message_screenshot": boolean, "is_titan_os_self_screenshot": boolean (true if this is a screenshot of a WhatsApp chat with Titan OS itself showing Titan OS bot replies or Access Denied messages), "sender_name": "sender\'s name if visible on message screenshot, else null", "sender_email": "sender\'s email address if visible on message screenshot, else null", "cc_emails": ["any CC or secondary email addresses visible on screenshot"], "subject": "email subject if visible, else null", "ocr_text": "extracted text if message screenshot, else null"}';
+            'Determine if this image is: (A) a paper/digital financial receipt/invoice/hotel folio/store return slip, (B) a screenshot of an external email/lead/text message, (C) a close-up photo of a broken power tool/equipment (e.g. broken drill, snapped bit, damaged suction lifter) with NO padel court progress sweep, OR (D) a construction/padel court scene. ' +
+            'Return JSON strictly: {"is_receipt": boolean, "is_message_screenshot": boolean, "is_broken_tool_photo": boolean, "is_titan_os_self_screenshot": boolean (true if this is a screenshot of a WhatsApp chat with Titan OS itself showing Titan OS bot replies or Access Denied messages), "sender_name": "sender\'s name if visible on message screenshot, else null", "sender_email": "sender\'s email address if visible on message screenshot, else null", "cc_emails": ["any CC or secondary email addresses visible on screenshot"], "subject": "email subject if visible, else null", "ocr_text": "extracted text if message screenshot or broken tool description, else null"}';
 
           const imgPart = firstImg.uri
             ? { file_data: { mime_type: firstImg.mimeType, file_uri: firstImg.uri } }
@@ -12038,6 +15860,9 @@ async function handleWebhookVisualMediaBurst(ctx) {
             const rawCheckTxt = (checkData.candidates?.[0]?.content?.parts?.[0]?.text || '{}').trim();
             const parsedCheck = JSON.parse(stripServerJsonFences(rawCheckTxt));
             if (parsedCheck.is_receipt === true) isReceipt = true;
+            if (parsedCheck.is_broken_tool_photo === true && !isReceipt && currentBatch.items.length === 1) {
+              isBrokenToolOnlyPhoto = true;
+            }
 
             const extractedOcrCheck = String(parsedCheck.ocr_text || '').trim();
             const senderNameCheck = String(parsedCheck.sender_name || '').trim();
@@ -12058,6 +15883,21 @@ async function handleWebhookVisualMediaBurst(ctx) {
 
             if (parsedCheck.is_message_screenshot === true && CONFIG.gmail?.screenshotSalesFanoutEnabled !== false) {
               isScreenshot = true;
+            }
+
+            // Broken-Tool Close-Up Photo + Caption (e.g. Morris snapping broken rotary hammer drill: "Drill broke, we will buy new drill tomorrow.")
+            if (isBrokenToolOnlyPhoto || (!isReceipt && !isScreenshot && currentBatch.items.length === 1 && detectBrokenToolOrEquipmentSignal(combinedCaptions))) {
+              const toolPhotoUrl = await archiveClientMediaToSupabase(CONFIG, firstImg.buffer, firstImg.mimeType).catch(() => null);
+              await recordBrokenToolFieldSignal(CONFIG, {
+                summary: combinedCaptions || extractedOcrCheck || 'Broken field power tool photo uploaded',
+                photoUrl: toolPhotoUrl,
+                site: currentBatch.site || null,
+                worker,
+                callerIdentity,
+                speakerPhone,
+                dispatchTarget
+              });
+              return;
             }
 
             // External Inbox / Lead Screenshot -> Sales Pill Fan-Out + Outbound Email Drafting Copilot
@@ -12190,9 +16030,216 @@ async function handleWebhookVisualMediaBurst(ctx) {
         }
       }
 
-      // 2. Expense Receipt Triage -> Direct `finance.handleReceiptUpload` (OCR + Reimburse vs. Company Card + QBO Photo)
+      // 2. Expense Receipt Triage -> Pre-Finance Forensic Guards ($0.00 Return Slips, 24h Folio Dedup, Cross-City Drift, *9840 + Float + 3-Button Reimburse-Now)
       if (isReceipt && !hasVideo) {
+        pruneExpiredReceiptFingerprints();
+        const firstItem = currentBatch.items[0];
+        const sha256 = firstItem?.buffer
+          ? crypto.createHash('sha256').update(firstItem.buffer).digest('hex')
+          : null;
+
+        const preScreen = await extractPreScreenReceiptForensics(CONFIG, firstItem, combinedCaptions);
+        const replyLang = resolveCallerReplyLanguage(speakerPhone, worker, null);
+
+        // 2A. Cross-City Receipt Binding Drift Check (e.g. Comfort Inn Sherbrooke clearing stale Mary's Padel Court Ontario binding)
+        if (preScreen && (preScreen.merchant_name || preScreen.merchant_city)) {
+          await evaluateCrossCityReceiptBindingDrift({
+            config: CONFIG,
+            speakerPhone,
+            dispatchTarget,
+            merchantText: preScreen.merchant_name || '',
+            cityOrAddressHint: preScreen.merchant_city || '',
+            worker,
+            callerIdentity
+          });
+        }
+
+        // 2B. `$0.00` / Negative Return-Slip Quiet Archiver (Item #12 — Danish's Home Depot return slip)
+        if (
+          preScreen &&
+          (preScreen.is_zero_or_return_slip === true || Number(preScreen.gross_total) <= 0 || /\breturn\s+slip\b/i.test(combinedCaptions))
+          && Number(preScreen.gross_total) <= 0.01
+        ) {
+          const slipUrl = await archiveClientMediaToSupabase(CONFIG, firstItem.buffer, firstItem.mimeType).catch(() => null);
+          const todayIso = new Date().toISOString().split('T')[0];
+          const archivedRec = await airtableWriteWithAutoDrop('Daily Assignments', {
+            'Assignment Type': 'Service',
+            'Task Category': 'Payroll',
+            'Date': todayIso,
+            'Status': 'Complete',
+            'Priority': 'Normal',
+            'Worker': worker?.id ? [worker.id] : undefined,
+            'Sites': currentBatch.site?.id ? [currentBatch.site.id] : undefined,
+            'Notes': (
+              '[ARCHIVED RETURN SLIP / $0.00] ' + (callerIdentity?.name || 'Worker') + ' @ ' +
+              (preScreen.merchant_name || 'Store') + ' — Items: ' + (preScreen.items_summary || combinedCaptions || 'Return / Exchange Slip') +
+              (slipUrl ? ('\nVault: ' + slipUrl) : '')
+            )
+          });
+
+          rememberRecentMediaContext(speakerPhone, {
+            kind: 'receipt',
+            isReturnSlip: true,
+            assignmentId: archivedRec?.record?.id || null,
+            merchant: preScreen.merchant_name || 'Store',
+            amount: 0
+          });
+
+          let slipAck =
+            '🧾 *Return / $0.00 Slip Archived:* Logged your *' + (preScreen.merchant_name || 'store') + '* return slip to the audit vault (`$0.00` payout impact — no action needed).';
+          if (replyLang !== 'en') slipAck = await translateTextToTargetLanguage(slipAck, replyLang);
+          await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, slipAck);
+          return;
+        }
+
+        // 2C. 24-Hour Image Hash & Hotel Folio / Merchant+Total Deduplication + Multi-Room Hotel Flag (Item #20 — Morris's double Comfort Inn upload)
+        const cleanMerchantKey = String(preScreen?.merchant_name || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 18);
+        const amtFixed = Number(preScreen?.gross_total || 0).toFixed(2);
+        const cleanFolio = String(preScreen?.hotel_folio_number || '').trim().toLowerCase();
+        const cleanRoom = String(preScreen?.hotel_room_number || '').trim().toLowerCase();
+        const cleanWorkerKey = String(worker?.id || speakerPhone || '').trim();
+
+        const hashKey = sha256 ? ('SHA:' + sha256) : null;
+        const folioKey = (cleanFolio && cleanMerchantKey)
+          ? ('FOLIO:' + cleanMerchantKey + ':' + cleanFolio + ':' + amtFixed)
+          : null;
+        const merchAmtKey = (cleanMerchantKey && Number(amtFixed) > 0 && !cleanRoom)
+          ? ('MERCH:' + cleanWorkerKey + ':' + cleanMerchantKey + ':' + amtFixed)
+          : null;
+
+        const existingDup =
+          (hashKey && recentReceiptFingerprints.get(hashKey)) ||
+          (folioKey && recentReceiptFingerprints.get(folioKey)) ||
+          (merchAmtKey && recentReceiptFingerprints.get(merchAmtKey)) ||
+          null;
+
+        if (existingDup) {
+          console.log('[Receipt 24h Dedup] Blocked duplicate receipt upload from ' + (callerIdentity?.name || speakerPhone) + ' matching ' + (existingDup.merchant || cleanMerchantKey) + ' ($' + amtFixed + ').');
+          let dupMsg =
+            '🧾 *Duplicate Receipt Ignored:* This *' + (preScreen?.merchant_name || existingDup.merchant || 'receipt') + '* (*$' + amtFixed + '*) was already captured' +
+            (existingDup.refCode ? (' under `#' + existingDup.refCode + '`') : '') + ' — skipped duplicate staging.';
+          if (replyLang !== 'en') dupMsg = await translateTextToTargetLanguage(dupMsg, replyLang);
+          await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, dupMsg);
+          return;
+        }
+
+        // Check if worker already uploaded a DIFFERENT room folio at the same hotel today (Multi-Room Crew Stay Flag!)
+        let multiRoomCrewBadge = '';
+        if (cleanMerchantKey && cleanRoom) {
+          for (const fp of recentReceiptFingerprints.values()) {
+            if (fp.workerKey === cleanWorkerKey && fp.merchantKey === cleanMerchantKey && fp.room && fp.room !== cleanRoom) {
+              multiRoomCrewBadge = '🏨 *Multi-Room Crew Stay:* Room ' + cleanRoom.toUpperCase() + ' _(distinct from Room ' + fp.room.toUpperCase() + ')_';
+              break;
+            }
+          }
+        }
+
+        const fpEntry = {
+          workerKey: cleanWorkerKey,
+          workerName: callerIdentity?.name || 'Field Crew',
+          merchant: preScreen?.merchant_name || 'Merchant',
+          merchantKey: cleanMerchantKey,
+          amount: Number(amtFixed),
+          folio: cleanFolio || null,
+          room: cleanRoom || null,
+          sha256,
+          refCode: null,
+          createdAtMs: Date.now()
+        };
+        if (hashKey) recentReceiptFingerprints.set(hashKey, fpEntry);
+        if (folioKey) recentReceiptFingerprints.set(folioKey, fpEntry);
+        if (merchAmtKey) recentReceiptFingerprints.set(merchAmtKey, fpEntry);
+
+        // Stamp 90-second post-photo media context so follow-up voice/text ("This receipt was for shutter $45.19") binds cleanly
+        rememberRecentMediaContext(speakerPhone, {
+          kind: 'receipt',
+          merchant: preScreen?.merchant_name || 'Merchant',
+          amount: Number(preScreen?.gross_total || 0),
+          siteId: currentBatch.site?.id || null,
+          siteName: currentBatch.site ? getSiteDisplayName(currentBatch.site) : null
+        });
+
+        // Pre-compute `*9840` verified card badge, thermal-fade hint, USD warning, tool-asset badge & active travel-float line
+        const detectedLast4 = preScreen?.card_tender_last4 || null;
+        const verifiedSet = CONFIG.companyCards?.verifiedLast4 || ['9840'];
+        const fuzzyHintTarget = detectedLast4 ? (CONFIG.companyCards?.thermalFuzzyHints?.[detectedLast4] || null) : null;
+        const activeFloat = getActiveTravelFloatForWorker(worker, speakerPhone);
+        const grossOrig = Number(preScreen?.gross_total || 0);
+        const isUsd = preScreen?.currency_code === 'USD';
+        const grossCadEquiv = isUsd ? Number((grossOrig * (CONFIG.companyCards?.usdToCadFallbackRate || 1.39)).toFixed(2)) : grossOrig;
+
+        let toolAssetBadge = '';
+        if (isDurablePowerToolReceiptItem(preScreen?.items_summary || combinedCaptions, preScreen?.merchant_name || '', grossCadEquiv)) {
+          const receiptVaultForTool = await archiveClientMediaToSupabase(CONFIG, firstItem.buffer, firstItem.mimeType).catch(() => null);
+          const regOut = await upsertDurableToolPurchaseToEquipmentTable(CONFIG, {
+            assetSummary: preScreen?.items_summary || combinedCaptions || 'Field Power Tool',
+            merchantName: preScreen?.merchant_name || 'Hardware Store',
+            grossAmountCad: grossCadEquiv,
+            purchaseDateIso: preScreen?.txn_date_iso || new Date().toISOString().split('T')[0],
+            receiptPhotoUrl: receiptVaultForTool,
+            workerRecord: worker,
+            workerName: callerIdentity?.name || 'Field Crew',
+            siteRecord: currentBatch.site || null
+          });
+          if (regOut?.registered) {
+            toolAssetBadge = '🧰 *Equipment Registry:* Auto-registered `' + regOut.assetTitle + '` → QBO `Tools & Equipment`';
+          }
+        }
+
+        const extraContextBadges = [];
+        if (detectedLast4 && verifiedSet.includes(detectedLast4)) {
+          extraContextBadges.push('💳 *VERIFIED BPC COMPANY CARD (`*' + detectedLast4 + '`)* — _Tap Company Card → QBO_');
+        } else if (detectedLast4 && fuzzyHintTarget) {
+          extraContextBadges.push('🔍 *Thermal OCR Hint:* Read `*' + detectedLast4 + '` _(possible faded BPC Visa `*' + fuzzyHintTarget + '` — verify before tapping)_');
+        } else if (detectedLast4) {
+          extraContextBadges.push('💳 *Personal / Unregistered Card (`*' + detectedLast4 + '`)*');
+        }
+        if (activeFloat) {
+          const projRem = Math.max(0, Number((activeFloat.remainingCad - grossCadEquiv).toFixed(2)));
+          extraContextBadges.push('💰 *Active Travel Float:* *$' + activeFloat.remainingCad.toFixed(2) + ' CAD* remaining _(after this receipt: $' + projRem.toFixed(2) + ' if tapped Company Card / Float)_');
+        }
+        if (isUsd && grossOrig > 0) {
+          extraContextBadges.push('🇺🇸 *USD Receipt Detected:* $' + grossOrig.toFixed(2) + ' USD (~$' + grossCadEquiv.toFixed(2) + ' CAD)');
+        }
+        if (multiRoomCrewBadge) extraContextBadges.push(multiRoomCrewBadge);
+        if (toolAssetBadge) extraContextBadges.push(toolAssetBadge);
+
         if (finance && typeof finance.handleReceiptUpload === 'function') {
+          // Wrap `sendButtons` callback so outgoing Payroll receipt triage cards ALWAYS upgrade to our 3-button layout
+          // (`Reimburse (Friday)` | `⚡ Reimburse Now` | `Company Card → QBO`) + `*9840` / Travel-Float enrichment!
+          const upgradedReceiptButtonSender = async (cfg, target, bodyText, btns = []) => {
+            let enrichedBody = String(bodyText || '');
+            const refMatch =
+              enrichedBody.match(/#([A-Z0-9]{4,6})\b/) ||
+              (btns[0]?.id ? String(btns[0].id).match(/(?:RCPT_ACCEPT_|RCPT_REIMB_|RCPT_COMPANY_)([A-Z0-9]{4,6})/i) : null);
+
+            const extractedRef = refMatch ? refMatch[1].toUpperCase() : null;
+            if (extractedRef) {
+              fpEntry.refCode = extractedRef;
+              rememberRecentMediaContext(speakerPhone, {
+                kind: 'receipt',
+                refId: extractedRef,
+                merchant: preScreen?.merchant_name || 'Merchant',
+                amount: grossCadEquiv,
+                siteId: currentBatch.site?.id || null
+              });
+            }
+
+            if (extraContextBadges.length > 0 && !enrichedBody.includes('Active Travel Float:') && !enrichedBody.includes('VERIFIED BPC COMPANY CARD')) {
+              enrichedBody = enrichedBody + '\n' + extraContextBadges.join('\n');
+            }
+
+            let upgradedButtons = btns;
+            if (extractedRef) {
+              upgradedButtons = [
+                { id: ('RCPT_REIMB_' + extractedRef), title: 'Reimburse (Friday)' },
+                { id: ('REIMB_NOW_' + extractedRef), title: '⚡ Reimburse Now' },
+                { id: ('RCPT_CORP_' + extractedRef), title: 'Company Card → QBO' }
+              ];
+            }
+            return await whatsapp.sendWhatsAppButtons(cfg || CONFIG, target, enrichedBody, upgradedButtons);
+          };
+
           await finance.handleReceiptUpload(
             CONFIG,
             currentBatch,
@@ -12200,44 +16247,79 @@ async function handleWebhookVisualMediaBurst(ctx) {
             (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m),
             callerIdentity,
             airtableWriteWithAutoDrop,
-            (cfg, t, b, btns) => whatsapp.sendWhatsAppButtons(cfg || CONFIG, t, b, btns)
+            upgradedReceiptButtonSender
           );
           return;
         }
 
+        // Fallback staging if finance.handleReceiptUpload is unavailable
         for (const item of currentBatch.items) {
           const receiptUrl = await archiveClientMediaToSupabase(CONFIG, item.buffer, item.mimeType).catch(() => null);
           const todayIso = new Date().toISOString().split('T')[0];
+          const refCode = crypto.randomBytes(2).toString('hex').toUpperCase();
+          fpEntry.refCode = refCode;
+
           const rcptPayload = {
             'Assignment Type': 'Service',
             'Task Category': 'Payroll',
             'Date': todayIso,
             'Status': 'Open',
             'Priority': 'Normal',
-            'Notes': ('[EXPENSE RECEIPT STAGED] ' + (callerIdentity.name) + (site ? (' @ ' + getSiteDisplayName(site)) : '') + (item.caption ? (': "' + item.caption + '"') : '') + (receiptUrl ? ('\nReceipt: ' + receiptUrl) : ''))
+            'Notes': (
+              '[EXPENSE RECEIPT TRIAGE #' + refCode + '] Worker: ' + (callerIdentity.name) +
+              ' | Merchant: ' + (preScreen?.merchant_name || 'Merchant') +
+              ' | Gross: $' + grossCadEquiv.toFixed(2) + ' CAD' +
+              (detectedLast4 ? (' | Card *' + detectedLast4) : '') +
+              (item.caption ? ('\nCaption: "' + item.caption + '"') : '') +
+              (receiptUrl ? ('\nReceipt: ' + receiptUrl) : '')
+            )
           };
-          if (site?.id) rcptPayload['Sites'] = [site.id];
+          if (currentBatch.site?.id) rcptPayload['Sites'] = [currentBatch.site.id];
           if (worker?.id) rcptPayload['Worker'] = [worker.id];
-          await airtableWriteWithAutoDrop('Daily Assignments', rcptPayload);
+          const daCreated = await airtableWriteWithAutoDrop('Daily Assignments', rcptPayload);
+
+          rememberRecentMediaContext(speakerPhone, {
+            kind: 'receipt',
+            refId: refCode,
+            assignmentId: daCreated?.record?.id || null,
+            merchant: preScreen?.merchant_name || 'Merchant',
+            amount: grossCadEquiv
+          });
+
+          const fallbackCard =
+            '🧾 *TITAN OS | EXPENSE RECEIPT (`#' + refCode + '`)*\n' +
+            '──────────────────────────────\n' +
+            ('• *From:* *' + callerIdentity.name + '*\n') +
+            ('• *Merchant:* ' + (preScreen?.merchant_name || 'Store Receipt') + '\n') +
+            ('• *Gross Total:* *$' + grossCadEquiv.toFixed(2) + ' CAD*\n') +
+            (extraContextBadges.length > 0 ? (extraContextBadges.join('\n') + '\n') : '') +
+            (receiptUrl ? ('• *Photo:* ' + receiptUrl + '\n') : '') +
+            '──────────────────────────────';
 
           await notifyRolePillAdditive(
             CONFIG,
             allWorkers,
             ['payroll'],
-            ('🧾 *EXPENSE RECEIPT STAGED*\n• *From:* ' + (callerIdentity.name) + '\n• *Site:* ' + (site ? getSiteDisplayName(site) : 'Field Expense') + (item.caption ? ('\n• *Caption:* "' + item.caption + '"') : '') + (receiptUrl ? ('\n• *Image:* ' + receiptUrl) : '')),
+            fallbackCard,
             [],
             {
-              alertTitle: ('Receipt Staged — ' + callerIdentity.name),
-              alertDetails: (item.caption || 'Store receipt uploaded for reimbursement review'),
+              buttons: [
+                { id: ('RCPT_REIMB_' + refCode), title: 'Reimburse (Friday)' },
+                { id: ('REIMB_NOW_' + refCode), title: '⚡ Reimburse Now' },
+                { id: ('RCPT_CORP_' + refCode), title: 'Company Card → QBO' }
+              ],
+              alertTitle: ('Receipt #' + refCode + ' — ' + callerIdentity.name),
+              alertDetails: ((preScreen?.merchant_name || 'Receipt') + ' | $' + grossCadEquiv.toFixed(2) + ' CAD'),
               requestedBy: callerIdentity.name
             }
           );
 
-          await whatsapp.sendWhatsAppMessage(
-            CONFIG,
-            dispatchTarget,
-            ('🧾 *TITAN OS | RECEIPT STAGED FOR PAYROLL*\nArchived your receipt' + (site ? (' for *' + getSiteDisplayName(site) + '*') : '') + ' and routed it to *Payroll* for 100% gross reimbursement review.')
-          );
+          let workerRcptAck =
+            '🧾 *TITAN OS | RECEIPT STAGED (`#' + refCode + '`)*\nArchived your *' +
+            (preScreen?.merchant_name || 'store') + '* receipt (*$' + grossCadEquiv.toFixed(2) +
+            ' CAD*) and routed it to *Payroll*.';
+          if (replyLang !== 'en') workerRcptAck = await translateTextToTargetLanguage(workerRcptAck, replyLang);
+          await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, workerRcptAck);
         }
         return;
       }
@@ -12271,6 +16353,10 @@ async function handleWebhookVisualMediaBurst(ctx) {
           .filter(Boolean);
 
         const spokenCheck = await extractVideoVisualAndSpokenIntent(CONFIG, videoItem, registeredNames, currentBatch.site);
+        if (spokenCheck?.detected_language_iso) {
+          recordCallerSpokenLanguage(speakerPhone, spokenCheck.detected_language_iso);
+        }
+
         if (spokenCheck && spokenCheck.has_spoken_voice && spokenCheck.spoken_transcript_en) {
           const vText = String(spokenCheck.spoken_transcript_en).trim();
 
@@ -12290,21 +16376,10 @@ async function handleWebhookVisualMediaBurst(ctx) {
             if (kitDone) return;
           }
 
-          if (spokenCheck.command_intent === 'PAYROLL_SUBMISSION') {
+          // Only divert to pure payroll/command handlers if `shows_physical_court_framing` is FALSE (`is_pure_command_query === true`)
+          if (spokenCheck.command_intent === 'PAYROLL_SUBMISSION' && spokenCheck.shows_physical_court_framing !== true) {
             const vHours = extractDeterministicWeeklyHours(vText);
             if (vHours !== null) {
-              if (finance && typeof finance.stageWeeklyHoursPayout === 'function' && worker) {
-                const stagedPdf = await finance.stageWeeklyHoursPayout(CONFIG, {
-                  worker,
-                  reportedHours: vHours,
-                  rawMessage: vText,
-                  executivePhone: CONFIG.meta.targetVerifiedPhone,
-                  workerDispatchTarget: dispatchTarget,
-                  sendWhatsAppMessage: (t, m) => whatsapp.sendWhatsAppMessage(CONFIG, t, m),
-                  sendWhatsAppButtons: (cfg, t, b, btns) => whatsapp.sendWhatsAppButtons(cfg || CONFIG, t, b, btns)
-                });
-                if (stagedPdf) return;
-              }
               await handleWeeklyHoursSubmission(
                 CONFIG,
                 worker,
@@ -12317,7 +16392,7 @@ async function handleWebhookVisualMediaBurst(ctx) {
               );
               return;
             }
-            const vDraw = detectNaturalWorkerPayoutRequest(vText, hasFinanceAccess);
+            const vDraw = detectNaturalWorkerPayoutRequest(vText, hasFinanceAccess, worker);
             if (vDraw) {
               await handleEarlyCourtPayoutRequest(
                 CONFIG,
@@ -12385,26 +16460,41 @@ async function handleWebhookVisualMediaBurst(ctx) {
             }
           }
 
-          // If unbound, check whether the spoken audio inside the video explicitly named the court
-          if (!currentBatch.site && (spokenCheck.referenced_site_name || vText)) {
+          // Spoken court name inside video overrides or binds court session (strictExplicitOnly prevents false "Mary's Padel Court" drift)
+          if (spokenCheck.referenced_site_name) {
             const inferredSite = findMatchingSite(
               allSites,
-              spokenCheck.referenced_site_name || vText,
+              spokenCheck.referenced_site_name,
               null,
               lookupMaps,
-              { speakerPhone }
+              { speakerPhone, strictExplicitOnly: true }
             );
             if (inferredSite) {
               currentBatch.site = inferredSite;
               hydrateUserSiteMap(speakerPhone, inferredSite.id);
             }
+          } else if (!currentBatch.site && vText) {
+            const inferredFromSpeech = findMatchingSite(
+              allSites,
+              vText,
+              null,
+              lookupMaps,
+              { speakerPhone, strictExplicitOnly: true }
+            );
+            if (inferredFromSpeech) {
+              currentBatch.site = inferredFromSpeech;
+              hydrateUserSiteMap(speakerPhone, inferredFromSpeech.id);
+            }
           }
         }
       }
 
-      // 4. If still unbound, check caption for an explicit court name or JFab supplier crate upload before buffering for Be Water recovery
-      if (!currentBatch.site && combinedCaptions) {
-        const captionSite = findMatchingSite(allSites, combinedCaptions, null, lookupMaps, { speakerPhone });
+      // 4. Check caption for an explicit court name (even if currently bound to an older site, explicit caption court wins!)
+      if (combinedCaptions) {
+        const captionSite = findMatchingSite(allSites, combinedCaptions, null, lookupMaps, {
+          speakerPhone,
+          strictExplicitOnly: true
+        });
         if (captionSite) {
           currentBatch.site = captionSite;
           hydrateUserSiteMap(speakerPhone, captionSite.id);
@@ -12434,15 +16524,16 @@ async function handleWebhookVisualMediaBurst(ctx) {
           timestamp: Date.now()
         });
 
-        await whatsapp.sendWhatsAppMessage(
-          CONFIG,
-          dispatchTarget,
-          ('📍 *Media Buffered (' + (currentBatch.items.length) + ' file' + (currentBatch.items.length === 1 ? '' : 's') + ')*\nDrop a *Location Pin* (or reply with the *Court Name*) within 10 minutes and Titan OS will automatically apply this upload to that court.')
-        );
+        const workerLang = resolveCallerReplyLanguage(speakerPhone, worker, null);
+        let bufferPrompt =
+          '📍 *Media Buffered (' + (currentBatch.items.length) + ' file' + (currentBatch.items.length === 1 ? '' : 's') + ')*\nDrop a *Location Pin* (or reply with the *Court Name*) within 10 minutes and Titan OS will automatically apply this upload to that court.';
+        if (workerLang !== 'en') bufferPrompt = await translateTextToTargetLanguage(bufferPrompt, workerLang);
+
+        await whatsapp.sendWhatsAppMessage(CONFIG, dispatchTarget, bufferPrompt);
         return;
       }
 
-      // 5. Execute Bound Forensic Media Sweep & Asymmetric Joy Cannon
+      // 5. Execute Bound Forensic Media Sweep, Asymmetric Joy Cannon (QC fr-CA aware), Executive Preview & 1-Tap Wrong-Court Switch Button
       await runForensicMediaBatch(currentBatch);
     } catch (batchErr) {
       console.error('[Batch Engine Error]:', batchErr.message);
@@ -12454,20 +16545,20 @@ async function handleWebhookVisualMediaBurst(ctx) {
     }
   }, 3500);
 }
-// === END OF CHUNK 12 OF 14 ===
-// === START OF CHUNK 13 OF 14 ===
+// === END OF CHUNK 15 OF 18 ===
+// === START OF CHUNK 16 OF 18 ===
 // ====================================================================
 // 4C-2. VOICE & TEXT CONVERSATIONAL ROUTER (ZERO-UI "BE WATER" CORE)
 // ====================================================================
 
 /**
- * Broad "Be Water" worker self-payout detector.
- * Catches natural field phrasing ("I'd like payment for Trounce Court 3",
- * "Send me installation payment for Trounce Court 3", "installation money",
- * "pay me for...", "half share", "full install draw") so registered Workers
- * route cleanly to the Payroll pill instead of hitting Finance AR Access Denied.
+ * Broad "Be Water" worker self-payout detector (V6.5.3 Turf-First, Compound & Guardrail Aware).
+ * Catches natural field phrasing ("I'd like payment for Trounce Court 3", "1 turf on Courtside 1",
+ * "1 court install + 1 turf + 12 hours", "half share", "pago de instalación") while enforcing
+ * `inspectPayrollMessageGuardrails` (never firing on "$45.19 shutter" or "E-Transfer?") and
+ * `[Hourly Only]` contractor scope protection.
  */
-function detectNaturalWorkerPayoutRequest(rawText = '', hasFinanceAccess = false) {
+function detectNaturalWorkerPayoutRequest(rawText = '', hasFinanceAccess = false, workerRecord = null, speakerPhone = '') {
   try {
     const s = String(rawText || '').trim();
     if (!s || s.startsWith('/')) return null;
@@ -12479,15 +16570,29 @@ function detectNaturalWorkerPayoutRequest(rawText = '', hasFinanceAccess = false
       return null;
     }
 
+    // Check payment-question & small-dollar out-of-pocket receipt guardrails first
+    const guard = inspectPayrollMessageGuardrails(s, speakerPhone);
+    if (guard.blocked) {
+      return null;
+    }
+
+    // Check Turf-first, bare-number & compound subcontractor parser
+    if (typeof parseCompoundSubcontractorClaim === 'function') {
+      const compoundMatch = parseCompoundSubcontractorClaim(s, workerRecord);
+      if (compoundMatch && !compoundMatch.isHourlyOnlyMismatch && compoundMatch.kind !== 'HOURS') {
+        return compoundMatch;
+      }
+    }
+
     if (typeof extractEarlyCourtPayoutRequest === 'function') {
-      const baseMatch = extractEarlyCourtPayoutRequest(s);
+      const baseMatch = extractEarlyCourtPayoutRequest(s, workerRecord);
       if (baseMatch) return baseMatch;
     }
 
     const isPersonalOrInstallPayAsk =
-      /\b(?:send\s+me|give\s+me|can\s+(?:i|you)\s+(?:get|have|send\s+me)|i'?d\s+like|i\s+would\s+like|i\s+need|requesting|asking\s+for|pay\s+me|get\s+paid)\b.*\b(?:payment|pay|payout|money|draw|advance|share|install(?:ation)?\s+(?:money|pay|payment|payout|draw))\b/i.test(s) ||
-      /\b(?:install(?:ation)?\s+(?:payment|money|payout|pay|draw)|court\s+(?:payment|money|payout|pay)|my\s+(?:pay|payment|payout|draw|money))\b/i.test(s) ||
-      /\b(?:pago\s+de\s+instalaci[oó]n|necesito\s+mi\s+pago|medio\s+pago|pago\s+por\s+(?:la\s+)?(?:cancha|pista|instalaci[oó]n))\b/i.test(s);
+      /\b(?:send\s+me|give\s+me|can\s+(?:i|you)\s+(?:get|have|send\s+me)|i'?d\s+like|i\s+would\s+like|i\s+need|requesting|asking\s+for|pay\s+me|get\s+paid)\b.*\b(?:payment|pay|payout|money|draw|advance|share|turf|install(?:ation)?\s+(?:money|pay|payment|payout|draw))\b/i.test(s) ||
+      /\b(?:install(?:ation)?\s+(?:payment|money|payout|pay|draw)|turf\s+(?:payment|money|payout|pay|draw)|court\s+(?:payment|money|payout|pay)|my\s+(?:pay|payment|payout|draw|money))\b/i.test(s) ||
+      /\b(?:pago\s+de\s+(?:instalaci[oó]n|c[eé]sped)|necesito\s+mi\s+pago|medio\s+pago|pago\s+por\s+(?:la\s+)?(?:cancha|pista|instalaci[oó]n)|paiement\s+(?:d'installation|pour\s+le\s+terrain)|malipo\s+ya\s+uwanja)\b/i.test(s);
 
     if (!isPersonalOrInstallPayAsk) return null;
 
@@ -12498,30 +16603,110 @@ function detectNaturalWorkerPayoutRequest(rawText = '', hasFinanceAccess = false
       return null;
     }
 
-    const isHalf = /\b(?:half|50%|0\.5|partial|medio|mitad)\b/i.test(s);
-    const wordMap = { one: 1, two: 2, three: 3, four: 4, five: 5 };
-    const multiMatch = s.match(/\b(one|two|three|four|five|[1-5])\s+(?:full\s+)?(?:court\s+)?install(?:ation)?s?\b/i);
+    // Never force an `[Hourly Only]` operative into a 1 Court Installation draw
+    if (workerRecord && isWorkerHourlyOnlyTier(workerRecord)) {
+      return null;
+    }
 
-    let installUnits = 1;
-    let kind = 'FULL_COURT_INSTALL';
+    const mentionsTurf = /\b(?:turfs?|c[eé]sped|gazon)\b/i.test(s);
+    const isHalf = /\b(?:half|50%|0\.5|partial|medio|mitad|moiti[eé])\b/i.test(s);
+    const wordMap = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+    const multiMatch = s.match(/\b(one|two|three|four|five|[1-5])\s+(?:full\s+)?(?:(?:court|turf)\s+)?install(?:ation)?s?\b/i);
+
+    let units = 1;
     if (isHalf) {
-      installUnits = 0.5;
-      kind = 'HALF_COURT_DRAW';
+      units = 0.5;
     } else if (multiMatch && multiMatch[1]) {
       const tok = String(multiMatch[1]).toLowerCase();
-      installUnits = wordMap[tok] || Number(tok) || 1;
-      kind = installUnits === 1 ? 'FULL_COURT_INSTALL' : ('MULTI_COURT_INSTALL_' + installUnits);
+      units = wordMap[tok] || Number(tok) || 1;
+    }
+
+    if (mentionsTurf) {
+      return {
+        rawText: s,
+        kind: 'TURF_INSTALL',
+        turfUnits: units,
+        courtUnits: 0,
+        hoursUnits: 0,
+        installUnits: units,
+        fraction: units
+      };
     }
 
     return {
       rawText: s,
-      kind,
-      installUnits,
-      fraction: installUnits
+      kind: isHalf ? 'HALF_COURT_DRAW' : (units === 1 ? 'FULL_COURT_INSTALL' : ('MULTI_COURT_INSTALL_' + units)),
+      courtUnits: units,
+      turfUnits: 0,
+      hoursUnits: 0,
+      installUnits: units,
+      fraction: units
     };
   } catch (err) {
     console.warn('[Natural Worker Payout Detector Warning]:', err.message);
     return null;
+  }
+}
+
+/**
+ * Surfaces up to 3 actionable 1-tap `📨 Send AR Reminder` buttons (`QBO_REMIND_INV_<ID>`)
+ * right beneath `/ar` & overdue-invoice queries so Executive Leadership / Finance / Sales
+ * can nudge overdue QuickBooks invoices in a single WhatsApp tap.
+ */
+async function attachOneTapOverdueArReminderButtons(config, dispatchTarget, customerHint = '') {
+  try {
+    if (!finance || typeof finance.qboApiRequest !== 'function') return;
+    const todayIso = new Date().toISOString().split('T')[0];
+    const query = "select Id, DocNumber, CustomerRef, Balance, DueDate, BillEmail from Invoice where Balance > '0' orderby DueDate asc MAXRESULTS 25";
+    const qboRes = await finance.qboApiRequest(config, query).catch(() => null);
+    const openInvs = Array.isArray(qboRes?.QueryResponse?.Invoice) ? qboRes.QueryResponse.Invoice : [];
+    if (openInvs.length === 0) return;
+
+    const cleanHint = String(customerHint || '').trim().toLowerCase();
+    const filtered = openInvs.filter(inv => {
+      if (!inv?.Id) return false;
+      const custName = String(inv?.CustomerRef?.name || '').toLowerCase();
+      if (cleanHint && cleanHint.length >= 3 && !/^(none|null|all|ar|overdue)$/i.test(cleanHint)) {
+        if (!custName.includes(cleanHint)) return false;
+      }
+      return true;
+    });
+
+    // Prefer genuinely past-due invoices with an email on file, falling back to oldest open balances
+    const overdueFirst = filtered.sort((a, b) => {
+      const aOver = a.DueDate && a.DueDate < todayIso ? 1 : 0;
+      const bOver = b.DueDate && b.DueDate < todayIso ? 1 : 0;
+      if (aOver !== bOver) return bOver - aOver;
+      return Number(b.Balance || 0) - Number(a.Balance || 0);
+    });
+
+    const topRemindable = overdueFirst.slice(0, 3);
+    if (topRemindable.length === 0) return;
+
+    const lines = topRemindable.map(inv => {
+      const doc = inv.DocNumber || inv.Id;
+      const cust = String(inv.CustomerRef?.name || 'Client').trim();
+      const bal = Number(inv.Balance || 0).toFixed(2);
+      const due = inv.DueDate ? (' • Due ' + inv.DueDate) : '';
+      return ('• *#' + doc + '* — ' + cust + ': *$' + bal + ' CAD*' + due);
+    });
+
+    const btns = topRemindable.map(inv => {
+      const doc = String(inv.DocNumber || inv.Id).trim();
+      return {
+        id: ('QBO_REMIND_INV_' + inv.Id),
+        title: ('Remind #' + doc).slice(0, 20)
+      };
+    });
+
+    await whatsapp.sendWhatsAppButtons(
+      config,
+      dispatchTarget,
+      ('📨 *1-Tap QuickBooks AR Reminders:*\n' + lines.join('\n') + '\n_Tap below to re-send the official QuickBooks Invoice PDF directly to the client:_'),
+      btns
+    ).catch(() => {});
+  } catch (err) {
+    console.warn('[AR 1-Tap Reminder Helper Warning]:', err.message);
   }
 }
 
@@ -12556,13 +16741,15 @@ async function routeFinanceQboActionToModule({
     return await finance.amendSubcontractorBillHst(config, txt, dispatchTarget, dM);
   }
 
-  // 2. AR / Aging / Overdue Balances Lookup
+  // 2. AR / Aging / Overdue Balances Lookup + 1-Tap Invoice Reminder Buttons
   if (
-    /\b(?:ar\b|aging|overdue|past\s+due|who\s+owes|unpaid\s+invoices?|open\s+balances?|accounts?\s+receivable)\b/i.test(lower) &&
+    (/^\/ar\b/i.test(txt) || /\b(?:ar\b|aging|overdue|past\s+due|who\s+owes|unpaid\s+invoices?|open\s+balances?|accounts?\s+receivable)\b/i.test(lower)) &&
     finance &&
     typeof finance.handleARLookup === 'function'
   ) {
-    return await finance.handleARLookup(config, dispatchTarget, dM, callerIdentity, nlpPayload);
+    const arRes = await finance.handleARLookup(config, dispatchTarget, dM, callerIdentity, nlpPayload);
+    await attachOneTapOverdueArReminderButtons(config, dispatchTarget, nlpPayload.qbo_customer_name || '');
+    return arRes;
   }
 
   // 3. Subcontractor / Project Change-Order
@@ -12625,19 +16812,32 @@ async function routeFinanceQboActionToModule({
 
   // Fallback to live AR lookup if general QBO status was asked
   if (finance && typeof finance.handleARLookup === 'function') {
-    return await finance.handleARLookup(config, dispatchTarget, dM, callerIdentity, nlpPayload);
+    const fallbackAr = await finance.handleARLookup(config, dispatchTarget, dM, callerIdentity, nlpPayload);
+    await attachOneTapOverdueArReminderButtons(config, dispatchTarget, nlpPayload.qbo_customer_name || '');
+    return fallbackAr;
   }
 
   return await dM(dispatchTarget, '💼 Specify whether you want an *AR Aging* lookup, *Estimate*, *Invoice*, *Progress Draw*, or *Change Order*.');
 }
 
-async function transcribeInboundAudioNote(config, audioBuffer, mimeType = 'audio/ogg') {
+/**
+ * Audio-First 5-Language Voice Note Transcriber (Item #13):
+ * Extracts BOTH the clean English operational transcript AND the actual spoken language ISO
+ * (`['en', 'es', 'fr', 'sw', 'hi']`) directly from the caller's voice waveform — never guessing
+ * language from worker names or static Airtable `Workers -> Language` tags.
+ */
+async function transcribeInboundAudioNote(config, audioBuffer, mimeType = 'audio/ogg', speakerPhone = '') {
   if (!config?.gemini?.apiKey || !audioBuffer || audioBuffer.length === 0) return '';
   try {
     const prompt =
-      'Transcribe this WhatsApp voice note from a Bounce Padel team member into clean, accurate English text. ' +
-      'Preserve exact court names (e.g., Trounce Court 3, Courtside 1, Fairgrounds Leaside), worker names (e.g., Ranjeet, Ranjit, Edison, Jorly, Morris, Rob), numbers, hours, kit codes (e.g., KIT-01), rent details, and dollar amounts. ' +
-      'Output ONLY the verbatim English transcript with no preamble or quotes.';
+      'Listen to this WhatsApp voice note from a Bounce Padel team member.\n' +
+      '1. Detect the ACTUAL language spoken in the audio waveform as `detected_language_iso` — strictly one of ["en", "es", "fr", "sw", "hi"]. Default to "en" if English or unclear.\n' +
+      '2. Translate/transcribe the message into clean, accurate English in `transcript_en`, preserving exact court names (e.g., Trounce Court 3, Courtside 1, Fairgrounds Leaside, Sherbrooke, Carpell), worker names (e.g., Ranjit, Edison, Jorly, Morris, Rob, Alexia, Danish, Kevon), numbers, hours, kit codes (e.g., KIT-01), rent details, and dollar amounts.\n' +
+      'Return STRICTLY JSON:\n' +
+      '{\n' +
+      '  "detected_language_iso": "en",\n' +
+      '  "transcript_en": "clean English transcript"\n' +
+      '}';
 
     const res = await callGeminiResilient(config, {
       contents: [{
@@ -12647,12 +16847,22 @@ async function transcribeInboundAudioNote(config, audioBuffer, mimeType = 'audio
           { inline_data: { mime_type: mimeType || 'audio/ogg', data: audioBuffer.toString('base64') } }
         ]
       }],
-      generationConfig: { temperature: 0.0, thinkingConfig: { thinkingBudget: 0 } }
+      generationConfig: { temperature: 0.0, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } }
     }, true);
 
     if (res && res.ok) {
       const data = await res.json();
-      return String(data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+      const rawOut = String(data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+      try {
+        const parsed = JSON.parse(stripServerJsonFences(rawOut));
+        const langIso = CONFIG.normalizeWorkerLanguageIso(parsed.detected_language_iso, 'en');
+        if (speakerPhone) {
+          recordCallerSpokenLanguage(speakerPhone, langIso);
+        }
+        return String(parsed.transcript_en || '').trim();
+      } catch (jsonParseFallback) {
+        return stripServerJsonFences(rawOut);
+      }
     }
   } catch (err) {
     console.warn('[Voice Note Transcription Error]:', err.message);
@@ -12679,33 +16889,37 @@ async function runUnifiedConversationalTriage(config, rawText, allSites = [], bo
       'Registered Courts: ' + JSON.stringify(activeSiteNames) + '\n' +
       'Inbound Message: "' + String(rawText).trim() + '"\n\n' +
       'Classify the primary intent into EXACTLY ONE of:\n' +
-      '- PAYROLL_SUBMISSION (a field worker, installer, welder, or subcontractor requesting personal payment, installation money, a half or full court draw, pay advance, or submitting weekly hours for Payroll approval — NEVER classify a worker asking to be paid as QBO_FINANCE_ACTION)\n' +
+      '- PAYROLL_SUBMISSION (a field worker, installer, welder, or subcontractor explicitly submitting completed weekly hours, turf install units, or a half/full court draw for Payroll approval — NEVER classify payment-method questions like "E-Transfer?", hypothetical rate equations, or small store hardware receipt clarifications like "$45.19 shutter" as PAYROLL_SUBMISSION or QBO_FINANCE_ACTION!)\n' +
       '- RENT_PAYMENT (reporting, logging, or confirming monthly rent payment via e-transfer or cash)\n' +
       '- NAVIGATION_QUERY (asking for directions, address, GPS, map link to a court)\n' +
       '- COURT_SPECS_QUERY (asking for specs, steel color, turf color/supplier, lights, model, foundation, status, or details of a specific court)\n' +
       '- LEDGER_QUERY (counting courts, pipeline/deposit reports, returnables/A-frames/crates tracking, open tickets, worker/contact lookups)\n' +
       '- READINESS_QUERY (asking if a court is ready to mobilize / readiness matrix)\n' +
       '- ORACLE_ENGINEERING_QUERY (technical construction/installation/torque/concrete/glass/turf/mesh/lighting/blueprint/spec questions)\n' +
-      '- LOGISTICS_DISPATCH (requesting tools, hardware, bolts, silicone, sand, materials, or a fabrication defect replacement delivered to a site)\n' +
+      '- LOGISTICS_DISPATCH (requesting physical delivery of tools, hardware, bolts, silicone, sand, materials, or a fabrication defect replacement to a site — NEVER classify explanations of a store receipt or return slip as LOGISTICS_DISPATCH!)\n' +
+      '- BROKEN_TOOL_REPORT (reporting that a drill, hammer drill, grinder, laser, suction lifter, or field tool broke / died / needs replacement)\n' +
       '- RETURNABLES_PICKUP (reporting A-frames or steel crates picked up / retrieved from a site)\n' +
-      '- MAINTENANCE_TICKET (reporting or scheduling a court maintenance/service visit or repair)\n' +
+      '- MAINTENANCE_TICKET (reporting or scheduling a court maintenance/service visit)\n' +
       '- SUPPLIER_STEEL_DISPATCH (driver taking raw court steel to JFab / paint shop)\n' +
       '- SUPPLIER_CRATE_READY (JFab / paint shop reporting painted steel crate ready for pickup or missing galvanized parts)\n' +
       '- INVENTORY_QUERY (checking warehouse stock, BOM inventory, or logging physical inventory count)\n' +
-      '- EQUIPMENT_QUERY (locating or logging trailers, glass lifters, forklifts, power brooms, or serialized fleet assets)\n' +
+      '- EQUIPMENT_QUERY (locating or logging trailers, glass lifters, forklifts, power brooms, drills, or serialized fleet assets)\n' +
       '- QBO_FINANCE_ACTION (executive/sales/finance creating, amending, or emailing customer QuickBooks estimates, customer invoices, change orders, or AR aging)\n' +
       '- FIELD_BLOCKER (reporting a physical substrate, concrete slab, rebar, or site blocker hold)\n' +
-      '- DYNAMIC_SITE_UPDATE (updating a specific spec/column on a court record like steel color, turf supplier, deposit status, lights, or foundation type)\n' +
-      '- PASSIVE_CHITCHAT (greetings, acknowledgments, general commentary, or team pulse notes requiring no ledger mutation)\n\n' +
+      '- DYNAMIC_SITE_UPDATE (updating a specific spec/column on a court record like steel color, turf supplier, deposit status, lights, year installed, or foundation type)\n' +
+      '- PASSIVE_CHITCHAT (greetings, acknowledgments, receipt notes, payment-method questions, or team pulse notes requiring no ledger mutation)\n\n' +
+      'CRITICAL GROUNDING RULE: For `referenced_site_name`, output ONLY an EXACT string from Registered Courts above if clearly referenced, otherwise `null`. NEVER invent or guess phonetic words (like "algheuser") that are not in Registered Courts!\n\n' +
       'Return STRICTLY JSON:\n' +
       '{\n' +
       '  "intent": "INTENT_NAME",\n' +
       '  "transcript_en": "clean English version of the message",\n' +
-      '  "referenced_site_name": "exact matching court name from Registered Courts if mentioned, else null",\n' +
+      '  "referenced_site_name": null,\n' +
       '  "scheduled_date": "YYYY-MM-DD if a future date is mentioned, else null",\n' +
       '  "structured_payload": {\n' +
       '    "hours_claimed": null,\n' +
       '    "install_units": null,\n' +
+      '    "turf_units": null,\n' +
+      '    "item": null,\n' +
       '    "customer_name": null,\n' +
       '    "estimate_number": null,\n' +
       '    "percentage": null,\n' +
@@ -12757,6 +16971,14 @@ async function handleWebhookVoiceAndText(ctx) {
   let rawText = String(message.text?.body || '').trim();
   let audioBuffer = null;
   let audioMimeType = null;
+
+  // Detect typed message language immediately (if non-audio) so 1:1 replies mirror the worker's actual typed language
+  if (!isAudioMsg && rawText) {
+    const typedLang = CONFIG.detectTypedMessageLanguageIso(rawText);
+    if (typedLang) {
+      recordCallerSpokenLanguage(speakerPhone, typedLang);
+    }
+  }
 
   if (isAudioMsg) {
     const audioObj = message[message.type];
@@ -12812,17 +17034,30 @@ async function handleWebhookVoiceAndText(ctx) {
     );
   }
 
-  // Transcribe voice note now so all downstream zero-UI handlers work identically on voice & text
+  // Transcribe voice note now (recording spoken language ISO directly from waveform)
   if (isAudioMsg) {
-    rawText = await transcribeInboundAudioNote(CONFIG, audioBuffer, audioMimeType);
+    rawText = await transcribeInboundAudioNote(CONFIG, audioBuffer, audioMimeType, speakerPhone);
     if (!rawText) {
       return await dM(dispatchTarget, '⚠️ Could not transcribe that voice note clearly. Please try again.');
     }
-    console.log('[Voice Ingress] ' + (callerIdentity.name) + ': "' + rawText.slice(0, 180) + '"');
+    console.log('[Voice Ingress] ' + (callerIdentity.name) + ' [' + resolveCallerReplyLanguage(speakerPhone, worker, null) + ']: "' + rawText.slice(0, 180) + '"');
   }
 
   if (!rawText) return;
-  const trimmed = rawText.trim();
+  let trimmed = rawText.trim();
+
+  // 2B. 20-Minute Stray-Ticket "Correction:" / "Cancel Ticket" Auto-Closer (Item #10)
+  const strayCorrection = detectRecentStrayTicketCorrection(trimmed, speakerPhone);
+  if (strayCorrection) {
+    const closeOut = await autoCloseRecentStrayTicket(CONFIG, strayCorrection, callerIdentity, speakerPhone, dispatchTarget);
+    if (closeOut.closed) {
+      if (!closeOut.continueWithCleanedText) {
+        return;
+      }
+      trimmed = closeOut.continueWithCleanedText.trim();
+    }
+  }
+
   const lower = trimmed.toLowerCase();
 
   // 3. Locked (Ready-to-Send) Email Draft Follow-Up
@@ -12838,32 +17073,117 @@ async function handleWebhookVoiceAndText(ctx) {
     }
   }
 
-  // 4. Pending Multi-Court Location Selection (Number or Name Reply After Pin Drop)
-  const pendingSelection = pendingCourtSelections.get(speakerPhone);
+  // 4. Pending Multi-Court Location Selection (Supports Full Conversational Voice Sentences > 45 chars — Item #7!)
+  const cleanSpeaker = String(speakerPhone || dispatchTarget || '').replace(/\D/g, '');
+  const pendingSelection = pendingCourtSelections.get(speakerPhone) || pendingCourtSelections.get(cleanSpeaker) || null;
   if (pendingSelection && (Date.now() - pendingSelection.timestamp <= MULTI_COURT_SELECT_TTL_MS)) {
-    const candidates = Array.isArray(pendingSelection.candidates) ? pendingSelection.candidates : [];
-    const numOnlyMatch = trimmed.match(/^(?:court\s*#?\s*)?(\d{1,2})$/i);
-    let chosenSite = null;
-    if (numOnlyMatch) {
-      const idx = parseInt(numOnlyMatch[1], 10) - 1;
-      if (candidates[idx]) chosenSite = candidates[idx];
-    }
-    if (!chosenSite && candidates.length > 0 && trimmed.length <= 45) {
-      chosenSite = findMatchingSite(candidates, trimmed, null, lookupMaps, { speakerPhone });
-    }
-    if (chosenSite) {
-      pendingCourtSelections.delete(speakerPhone);
-      return await completeSiteBindingFlow(chosenSite, worker, callerIdentity, dispatchTarget, speakerPhone);
+    const candidates = Array.isArray(pendingSelection.candidates)
+      ? pendingSelection.candidates
+      : (Array.isArray(pendingSelection.sites) ? pendingSelection.sites : []);
+
+    const isLikelyUnrelatedCommand =
+      trimmed.startsWith('/') ||
+      trimmed.endsWith('?') ||
+      /\b(?:hours\s+this\s+week|i\s+worked\s+\d+|approve\s+pay|create\s+estimate|who\s+owes)\b/i.test(trimmed);
+
+    if (!isLikelyUnrelatedCommand && candidates.length > 0) {
+      const numOnlyMatch =
+        trimmed.match(/^(?:option\s*#?\s*|number\s*#?\s*|#\s*)?(\d{1,2})[.]?$/i) ||
+        trimmed.match(/\b(?:option|number)\s*(\d{1,2})\b/i);
+
+      let chosenSite = null;
+      if (numOnlyMatch) {
+        const idx = parseInt(numOnlyMatch[1], 10) - 1;
+        if (candidates[idx]) chosenSite = candidates[idx];
+      }
+
+      // Match spoken court index (e.g. "I'm working over on Court 4 today") against candidates first
+      if (!chosenSite) {
+        const spokenCtNum = trimmed.match(/\b(?:court|ct|pista|cancha|terrain)\s*#?\s*(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\b/i);
+        if (spokenCtNum) {
+          const wordToDigit = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10' };
+          const targetNum = wordToDigit[spokenCtNum[1].toLowerCase()] || spokenCtNum[1];
+          const numHits = candidates.filter(c => {
+            const disp = getSiteDisplayName(c).toLowerCase();
+            const cMatch = disp.match(/\b(?:court|ct)\s*#?\s*(\d{1,2})\b/i) || disp.match(END_NUM_RX);
+            return cMatch && cMatch[1] === targetNum;
+          });
+          if (numHits.length === 1) {
+            chosenSite = numHits[0];
+          }
+        }
+      }
+
+      if (!chosenSite && trimmed.length <= 240) {
+        chosenSite = findMatchingSite(candidates, trimmed, null, lookupMaps, {
+          speakerPhone,
+          strictExplicitOnly: true
+        });
+      }
+
+      if (chosenSite) {
+        pendingCourtSelections.delete(speakerPhone);
+        pendingCourtSelections.delete(cleanSpeaker);
+
+        // If this pending selection came from a Day-1 ungeocoded pin drop, lock the GPS coordinates into Airtable `Sites` too!
+        if (Number.isFinite(pendingSelection.surveyLat) && Number.isFinite(pendingSelection.surveyLon)) {
+          const locationColName = (airtableSchemaCache.sitesFields || []).find(k => k.toLowerCase() === 'site location') || 'Site location';
+          const coordStr = pendingSelection.surveyLat.toFixed(6) + ', ' + pendingSelection.surveyLon.toFixed(6);
+          const existingLoc = String(chosenSite.fields?.[locationColName] || '').trim();
+          const prevNote = String(chosenSite.fields?.['Last Note'] || '');
+          const stamp = ('[DAY-1 GPS PIN SURVEYED] ' + (callerIdentity?.name || 'Field Crew') + ' locked coordinates (' + coordStr + ').');
+          const patch = { 'Last Note': prevNote ? (stamp + '\n' + prevNote.slice(0, 700)) : stamp };
+          if (!existingLoc) {
+            patch[locationColName] = pendingSelection.surveyAddress ? (pendingSelection.surveyAddress + ' (' + coordStr + ')') : coordStr;
+          }
+          memoryCache.coordinates.set(chosenSite.id, { lat: pendingSelection.surveyLat, lon: pendingSelection.surveyLon });
+          await airtableWriteWithAutoDrop('Sites', patch, chosenSite.id).catch(() => {});
+          getCachedSites(true).catch(() => {});
+        }
+
+        return await completeSiteBindingFlow(chosenSite, worker, callerIdentity, dispatchTarget, speakerPhone);
+      }
     }
   } else if (pendingSelection) {
     pendingCourtSelections.delete(speakerPhone);
+    pendingCourtSelections.delete(cleanSpeaker);
   }
 
-  // 5. Pending Unbound Media Recovery (User Replied With Court Name After Buffered Photo/Video)
+  // 4B. Conversational "Switch to [Court Name]" / "Wrong court, move to [Court Name]" Field Sweep Mover
+  const switchSweepMatch = trimmed.match(/^(?:wrong\s+court[,\s:-]*|move\s+(?:that|this|update|report|video|sweep)\s+to\s+|switch\s+(?:court\s+)?to\s+|cambiar\s+a\s+|changer\s+pour\s+)(.+)$/i);
+  if (switchSweepMatch && switchSweepMatch[1]) {
+    const targetCourtQuery = switchSweepMatch[1].trim();
+    const recentSweep = recentLoggedSweepsByPhone.get(cleanSpeaker);
+    const hasRecentSweep = Boolean(recentSweep && (Date.now() - (recentSweep.updatedAtMs || 0) <= RECENT_SWEEP_SWITCH_TTL_MS));
+
+    if (hasRecentSweep || !hasSupervisorAccess) {
+      const targetSite = findMatchingSite(allSites, targetCourtQuery, null, lookupMaps, {
+        speakerPhone,
+        strictExplicitOnly: true
+      });
+      if (targetSite) {
+        await relocateRecentFieldSweepToCourt({
+          config: CONFIG,
+          speakerPhone,
+          dispatchTarget,
+          targetSite,
+          sweepKey: recentSweep?.sweepKey || null,
+          worker,
+          callerIdentity
+        });
+        return;
+      }
+    }
+  }
+
+  // 5. Pending Unbound Media Recovery (User Replied With Court Name After Buffered Photo/Video — up to 180 chars for voice!)
   const pendingMedia = pendingUnboundMediaBatches.get(speakerPhone);
   if (pendingMedia && (Date.now() - pendingMedia.timestamp <= UNBOUND_MEDIA_TTL_MS)) {
-    if (trimmed.length <= 65 && !trimmed.startsWith('/') && !trimmed.endsWith('?')) {
-      const recoverySite = findMatchingSite(allSites, trimmed, null, lookupMaps, { speakerPhone });
+    if (trimmed.length <= 180 && !trimmed.startsWith('/') && !trimmed.endsWith('?')) {
+      const recoverySite = findMatchingSite(allSites, trimmed, null, lookupMaps, {
+        speakerPhone,
+        strictExplicitOnly: true
+      });
       if (recoverySite) {
         hydrateUserSiteMap(speakerPhone, recoverySite.id);
         return await replayPendingUnboundMediaBatch(speakerPhone, recoverySite, dispatchTarget);
@@ -12923,7 +17243,7 @@ async function handleWebhookVoiceAndText(ctx) {
     return await dM(dispatchTarget, '🔓 *Checked Out*\nCleared your active court binding. Drop a 📍 Location Pin when you arrive at your next site.');
   }
 
-  if (/^(?:\/(?:checkin|bind)|check\s*me\s*in\s*to|check\s*in\s*to|check\s*into|switch\s+to\s+court)\b/i.test(trimmed)) {
+  if (/^(?:\/(?:checkin|bind)|check\s*me\s*in\s*to|check\s*in\s*to|check\s*into)\b/i.test(trimmed)) {
     return await handleRemoteSiteCheckIn(
       trimmed,
       allSites,
@@ -12934,6 +17254,46 @@ async function handleWebhookVoiceAndText(ctx) {
       speakerPhone,
       hasSupervisorAccess
     );
+  }
+
+  // `/pending` Scrollback Orphan Payroll & Receipt Sweeper
+  if (/^(?:\/pending\b|show\s+pending\s+(?:payroll|receipts?|bills?)|pending\s+(?:payroll|receipts?))$/i.test(trimmed)) {
+    if (!hasPayrollAccess) {
+      return await dM(dispatchTarget, '🔒 Viewing and approving pending payroll & receipt cards requires the *Payroll* role pill.');
+    }
+    return await buildAndSendPendingPayrollOrphansCard(CONFIG, dispatchTarget);
+  }
+
+  // `/advance` / Travel-Float Ledger Command
+  const advanceCmd = detectTravelAdvanceCommand(trimmed);
+  if (advanceCmd) {
+    if (!hasPayrollAccess && !isMasterAdmin) {
+      return await dM(dispatchTarget, '🔒 Recording or inspecting travel advances requires the *Payroll* or *Executive Leadership* role pill.');
+    }
+    const handledAdv = await handleTravelAdvanceCommand({
+      config: CONFIG,
+      advanceIntent: advanceCmd,
+      allWorkers,
+      callerIdentity,
+      dispatchTarget
+    });
+    if (handledAdv) return;
+  }
+
+  // `/ar` Direct Slash Command (with 1-Tap Overdue Invoice Reminder Buttons)
+  if (/^\/ar\b/i.test(trimmed)) {
+    if (!hasFinanceAccess) {
+      return await dM(dispatchTarget, '⚠️ Access Denied. QuickBooks AR Aging lookups require *Executive Leadership*, *Finance*, or *Sales* access.');
+    }
+    return await routeFinanceQboActionToModule({
+      config: CONFIG,
+      rawText: trimmed.replace(/^\/ar\s*/i, '') || 'AR Aging overdue balances',
+      triage: null,
+      callerIdentity,
+      dispatchTarget,
+      dM,
+      sendButtonsWithConfig
+    });
   }
 
   if (/^\/?(?:amend-hst|fix-hst|add-hst)\b/i.test(trimmed)) {
@@ -12968,19 +17328,29 @@ async function handleWebhookVoiceAndText(ctx) {
     return await dM(dispatchTarget, pulse);
   }
 
+  // `/refresh` -> Flushes Sites, Workers, Contacts, Assignments, Inventory, Equipment AND Oracle Blueprints!
   if (/^\/refresh\b/i.test(trimmed)) {
-    await Promise.all([
+    const [ , , , , , invList, equipList ] = await Promise.all([
       getCachedSites(true),
       getCachedWorkers(true),
       getCachedContacts(true),
       getCachedOpenAssignments(true),
-      syncOracleDocs(true)
+      syncOracleDocs(true),
+      (inventory && typeof inventory.refreshInventoryCache === 'function')
+        ? inventory.refreshInventoryCache(CONFIG, true).catch(() => [])
+        : Promise.resolve([]),
+      (inventory && typeof inventory.refreshEquipmentCache === 'function')
+        ? inventory.refreshEquipmentCache(CONFIG, true).catch(() => [])
+        : Promise.resolve([])
     ]);
     return await dM(
       dispatchTarget,
-      '🔄 *TITAN OS | RAM & ORACLE REFRESHED*\n• Sites: ' + (memoryCache.sites?.length || 0) +
+      '🔄 *TITAN OS | RAM, INVENTORY & ORACLE REFRESHED*\n' +
+      '• Sites: ' + (memoryCache.sites?.length || 0) +
       ' | Workers: ' + (memoryCache.workers?.length || 0) +
       ' | Contacts: ' + (memoryCache.contacts?.length || 0) +
+      '\n• Inventory SKUs: ' + (Array.isArray(invList) ? invList.length : 'Synced') +
+      ' | Equipment Assets: ' + (Array.isArray(equipList) ? equipList.length : 'Synced') +
       '\n• Oracle Blueprints Active: ' + getActiveOracleURIs().length
     );
   }
@@ -13020,7 +17390,48 @@ async function handleWebhookVoiceAndText(ctx) {
 
   // 9. HIGH-PRIORITY DETERMINISTIC HANDLERS (RUN BEFORE GEMINI TRIAGE & SITE UPDATES)
 
-  // 9A-0. Zero-UI Conversational Rent Payment Workflow ($800 E-Transfer / Cash -> QBO SalesReceipt + PDF Voucher)
+  // 9A-00. First-Touch Daily Outdoor Psychrometric Check on Active Bound Court (3h RAM cached)
+  if (site && !isExecutiveOrOperationalSite(site)) {
+    ensureFirstTouchDailyWeatherTripwire(site, callerIdentity?.name || 'Field Crew', dispatchTarget, speakerPhone).catch(() => {});
+  }
+
+  // 9A-0. 90-Second Post-Photo Receipt Clarification Interceptor (Prevents post-receipt notes from turning into Court Bills or Dispatch Runs!)
+  if (isReceiptOrReturnSlipClarificationNotDispatch(trimmed, speakerPhone)) {
+    const freshMedia = getFreshMediaContextForPhone(speakerPhone, 5 * 60 * 1000);
+    if (freshMedia && freshMedia.assignmentId) {
+      try {
+        const recs = await fetchAllAirtableRecords(airtableSchemaCache.assignmentsTable, ('RECORD_ID()=\'' + freshMedia.assignmentId + '\''));
+        if (recs.length > 0) {
+          const prevNotes = String(recs[0].fields?.['Notes'] || '');
+          const noteAdd = ('[WORKER RECEIPT NOTE ' + new Date().toISOString() + '] ' + callerIdentity.name + ': "' + trimmed.slice(0, 240) + '"');
+          await airtableWriteWithAutoDrop('Daily Assignments', {
+            'Notes': prevNotes ? (prevNotes + '\n' + noteAdd) : noteAdd
+          }, freshMedia.assignmentId);
+        }
+      } catch (e) {}
+    }
+    const replyLang = resolveCallerReplyLanguage(speakerPhone, worker, null);
+    let rcptNoteAck =
+      '🧾 *Receipt Note Logged:* Attached your clarification (`"' + trimmed.slice(0, 120) + '"`) to your receipt' +
+      (freshMedia?.refId ? (' `#' + freshMedia.refId + '`') : '') + '.';
+    if (replyLang !== 'en') rcptNoteAck = await translateTextToTargetLanguage(rcptNoteAck, replyLang);
+    return await dM(dispatchTarget, rcptNoteAck);
+  }
+
+  // 9A-0B. Broken-Tool / Field Equipment Failure Detector ("Drill broke, we will buy new drill tomorrow")
+  if (detectBrokenToolOrEquipmentSignal(trimmed)) {
+    await recordBrokenToolFieldSignal(CONFIG, {
+      summary: trimmed,
+      site: site || null,
+      worker,
+      callerIdentity,
+      speakerPhone,
+      dispatchTarget
+    });
+    return;
+  }
+
+  // 9A-1. Zero-UI Conversational Rent Payment Workflow ($800 E-Transfer / Cash -> QBO SalesReceipt + PDF Voucher)
   if (
     /\brent\b/i.test(trimmed) &&
     /\b(?:paid|pay|sent|send|e-?transfer|etransfer|interac|cash|received|got|voucher|receipt|\$?\s*\d{3,4})\b/i.test(trimmed) &&
@@ -13057,21 +17468,9 @@ async function handleWebhookVoiceAndText(ctx) {
     });
   }
 
-  // 9B. Worker Weekly Hours Submission -> Native PDF Voucher Pipeline (`finance.stageWeeklyHoursPayout`)
+  // 9B. Worker Weekly Hours Submission -> Unified Payroll Pill Engine (with WTD tally + 15m dedup + PDF voucher)
   const deterministicHours = extractDeterministicWeeklyHours(trimmed);
   if (deterministicHours !== null) {
-    if (finance && typeof finance.stageWeeklyHoursPayout === 'function' && worker) {
-      const stagedPdfBatch = await finance.stageWeeklyHoursPayout(CONFIG, {
-        worker,
-        reportedHours: deterministicHours,
-        rawMessage: trimmed,
-        executivePhone: CONFIG.meta.targetVerifiedPhone,
-        workerDispatchTarget: dispatchTarget,
-        sendWhatsAppMessage: dM,
-        sendWhatsAppButtons: sendButtonsWithConfig
-      });
-      if (stagedPdfBatch) return;
-    }
     return await handleWeeklyHoursSubmission(
       CONFIG,
       worker,
@@ -13084,9 +17483,8 @@ async function handleWebhookVoiceAndText(ctx) {
     );
   }
 
-  // 9C. Natural Worker Court Payment / Half-Court / Full-Court Draw Request
-  // ("I'd like payment for Trounce Court 3", "Send me installation payment for Trounce Court 3", "half payment...")
-  const naturalWorkerPayout = detectNaturalWorkerPayoutRequest(trimmed, hasFinanceAccess);
+  // 9C. Natural Worker Turf / Court / Compound / Half-Court Draw Request
+  const naturalWorkerPayout = detectNaturalWorkerPayoutRequest(trimmed, hasFinanceAccess, worker, speakerPhone);
   if (naturalWorkerPayout) {
     return await handleEarlyCourtPayoutRequest(
       CONFIG,
@@ -13219,7 +17617,7 @@ async function handleWebhookVoiceAndText(ctx) {
   });
   if (subOutcome?.handled) return;
 
-  // 9J. Ambient @Mention Direct Relay (@FirstName or @SiteName)
+  // 9J. Ambient @Mention Direct Relay (@FirstName or @SiteName — Strict Fuzzy Guard)
   const mentionOutcome = await handleAmbientMentionRouting(
     CONFIG,
     trimmed,
@@ -13310,21 +17708,26 @@ async function handleWebhookVoiceAndText(ctx) {
       return await dM(dispatchTarget, '🏠 Rent payment noted — include the month and method (e.g., *"$800 rent e-transfer for January"*) to generate your QBO SalesReceipt and PDF voucher.');
     }
 
+    case 'BROKEN_TOOL_REPORT': {
+      await recordBrokenToolFieldSignal(CONFIG, {
+        summary: triage?.transcript_en || trimmed,
+        site: site || null,
+        worker,
+        callerIdentity,
+        speakerPhone,
+        dispatchTarget
+      });
+      return;
+    }
+
     case 'PAYROLL_SUBMISSION': {
+      // Run `stagePayrollPillApprovalSubmission` guardrails first so small-dollar hardware ("$45.19 shutter")
+      // or payment questions ("E-Transfer?") or `[Hourly Only]` workers NEVER slip through AI triage into Court Bills!
       const aiHours = Number(triage?.structured_payload?.hours_claimed);
-      if (Number.isFinite(aiHours) && aiHours > 0 && aiHours <= 115) {
-        if (finance && typeof finance.stageWeeklyHoursPayout === 'function' && worker) {
-          const stagedPdfBatch = await finance.stageWeeklyHoursPayout(CONFIG, {
-            worker,
-            reportedHours: aiHours,
-            rawMessage: triage?.transcript_en || trimmed,
-            executivePhone: CONFIG.meta.targetVerifiedPhone,
-            workerDispatchTarget: dispatchTarget,
-            sendWhatsAppMessage: dM,
-            sendWhatsAppButtons: sendButtonsWithConfig
-          });
-          if (stagedPdfBatch) return;
-        }
+      const aiTurf = Number(triage?.structured_payload?.turf_units);
+      const aiUnitsRaw = Number(triage?.structured_payload?.install_units);
+
+      if (Number.isFinite(aiHours) && aiHours > 0 && aiHours <= 115 && !(aiTurf > 0) && !(aiUnitsRaw > 0)) {
         return await handleWeeklyHoursSubmission(
           CONFIG,
           worker,
@@ -13337,11 +17740,11 @@ async function handleWebhookVoiceAndText(ctx) {
         );
       }
 
-      const aiUnitsRaw = Number(triage?.structured_payload?.install_units);
-      const isHalfHint = /\b(?:half|50%|0\.5|partial|medio)\b/i.test(trimmed);
+      const mentionsTurfFallback = /\b(?:turfs?|c[eé]sped|gazon)\b/i.test(trimmed);
+      const isHalfHint = /\b(?:half|50%|0\.5|partial|medio|moiti[eé])\b/i.test(trimmed);
       const resolvedUnits = (Number.isFinite(aiUnitsRaw) && aiUnitsRaw > 0)
         ? aiUnitsRaw
-        : (isHalfHint ? 0.5 : 1);
+        : (isHalfHint ? 0.5 : (isWorkerHourlyOnlyTier(worker) ? null : 1));
 
       return await handleEarlyCourtPayoutRequest(
         CONFIG,
@@ -13349,7 +17752,12 @@ async function handleWebhookVoiceAndText(ctx) {
         callerIdentity,
         {
           rawText: triage?.transcript_en || trimmed,
-          kind: resolvedUnits === 0.5 ? 'HALF_COURT_DRAW' : 'FULL_COURT_INSTALL',
+          kind: (aiTurf > 0 || mentionsTurfFallback)
+            ? 'TURF_INSTALL'
+            : (resolvedUnits === 0.5 ? 'HALF_COURT_DRAW' : 'FULL_COURT_INSTALL'),
+          turfUnits: (aiTurf > 0) ? aiTurf : (mentionsTurfFallback ? (resolvedUnits || 1) : 0),
+          courtUnits: (aiTurf > 0 || mentionsTurfFallback) ? 0 : (resolvedUnits || 0),
+          hoursUnits: (Number.isFinite(aiHours) && aiHours > 0) ? aiHours : 0,
           installUnits: resolvedUnits,
           fraction: resolvedUnits
         },
@@ -13376,17 +17784,18 @@ async function handleWebhookVoiceAndText(ctx) {
     }
 
     case 'ORACLE_ENGINEERING_QUERY': {
+      const replyLang = resolveCallerReplyLanguage(speakerPhone, worker, null);
+      let answer = null;
       if (oracle && typeof oracle.queryOracle === 'function') {
-        const answer = await oracle.queryOracle(CONFIG, trimmed, getActiveOracleURIs(), site);
-        if (answer) {
-          return await dM(dispatchTarget, answer);
-        }
+        answer = await oracle.queryOracle(CONFIG, trimmed, getActiveOracleURIs(), site);
+      } else if (oracle && typeof oracle.answerTechnicalQuestion === 'function') {
+        answer = await oracle.answerTechnicalQuestion(CONFIG, trimmed, getActiveOracleURIs(), site);
       }
-      if (oracle && typeof oracle.answerTechnicalQuestion === 'function') {
-        const answer = await oracle.answerTechnicalQuestion(CONFIG, trimmed, getActiveOracleURIs(), site);
-        if (answer) {
-          return await dM(dispatchTarget, answer);
-        }
+      if (answer) {
+        const localizedAnswer = replyLang !== 'en'
+          ? await translateTextToTargetLanguage(answer, replyLang)
+          : answer;
+        return await dM(dispatchTarget, localizedAnswer);
       }
       return await dM(dispatchTarget, '📘 Oracle engineering blueprints are syncing—try `/refresh` or re-ask your spec question in a moment.');
     }
@@ -13472,10 +17881,10 @@ async function handleWebhookVoiceAndText(ctx) {
     }
 
     case 'QBO_FINANCE_ACTION': {
-      // Safety net: if a non-Finance field worker is asking to get paid, route to Payroll
+      // Safety net: if a non-Finance field worker is asking about pay/reimbursements, route through guarded Payroll handler
       if (
         !hasFinanceAccess &&
-        /\b(?:pay|payment|payout|money|draw|advance|hours|install(?:ation)?|share)\b/i.test(trimmed) &&
+        /\b(?:pay|payment|payout|money|draw|advance|hours|turf|install(?:ation)?|share|receipt|invoice)\b/i.test(trimmed) &&
         !/\b(?:create\s+estimate|email\s+invoice|send\s+invoice|client\s+invoice|ar\s+aging|p\s*&\s*l)\b/i.test(trimmed)
       ) {
         const isHalfFallback = /\b(?:half|50%|0\.5|partial|medio)\b/i.test(trimmed);
@@ -13486,7 +17895,7 @@ async function handleWebhookVoiceAndText(ctx) {
           {
             rawText: triage?.transcript_en || trimmed,
             kind: isHalfFallback ? 'HALF_COURT_DRAW' : 'FULL_COURT_INSTALL',
-            installUnits: isHalfFallback ? 0.5 : 1,
+            installUnits: isHalfFallback ? 0.5 : (isWorkerHourlyOnlyTier(worker) ? null : 1),
             fraction: isHalfFallback ? 0.5 : 1
           },
           allSites,
@@ -13544,6 +17953,17 @@ async function handleWebhookVoiceAndText(ctx) {
       });
 
     default: {
+      // Check if a worker hit PASSIVE_CHITCHAT with a payment-method question or small-dollar receipt clarification
+      const passivePayGuard = inspectPayrollMessageGuardrails(trimmed, speakerPhone);
+      if (passivePayGuard.blocked && passivePayGuard.kind === 'PAYMENT_QUESTION_OR_MATH_CHAT' && !hasFinanceAccess) {
+        const replyLang = resolveCallerReplyLanguage(speakerPhone, worker, null);
+        let noteReply =
+          '💬 *Payroll Note:* Approved payouts settle via *Interac e-Transfer*. Whenever you\'re ready to submit for this week, send your total hours worked (e.g., *"I worked 35 hours"*)' +
+          (isWorkerHourlyOnlyTier(worker) ? '.' : ' or completed court/turf scope.');
+        if (replyLang !== 'en') noteReply = await translateTextToTargetLanguage(noteReply, replyLang);
+        return await dM(dispatchTarget, noteReply);
+      }
+
       if (trimmed.length >= 18 && !/^(hi|hello|hey|ok|okay|thanks|thank you|good morning|morning|sounds good|got it|copy|roger)\b/i.test(trimmed)) {
         storePassiveDarkMatterNote(
           CONFIG,
@@ -13552,14 +17972,21 @@ async function handleWebhookVoiceAndText(ctx) {
           site ? getSiteDisplayName(site) : 'Team Pulse'
         ).catch(() => {});
       }
-      const greeting = /^(hi|hello|hey|good morning|morning)\b/i.test(trimmed)
+
+      const replyLang = resolveCallerReplyLanguage(speakerPhone, worker, null);
+      let greeting = /^(hi|hello|hey|good morning|morning|hola|bonjour|habari|namaste)\b/i.test(trimmed)
         ? ('👋 Morning ' + (callerIdentity.name.split(/\s+/)[0]) + '! ' + (site ? ('Bound to *' + getSiteDisplayName(site) + '*. ') : '') + 'Send a pin, site video, kit sign-off, hours, or question anytime.')
         : ('👍 Got it, ' + (callerIdentity.name.split(/\s+/)[0]) + ' — logged to Titan Pulse.');
+
+      if (replyLang !== 'en') {
+        greeting = await translateTextToTargetLanguage(greeting, replyLang);
+      }
       return await dM(dispatchTarget, greeting);
     }
   }
 }
-
+// === END OF CHUNK 16 OF 18 ===
+// === START OF CHUNK 17 OF 18 ===
 // ====================================================================
 // 4D. NATIVE META GRAPH WEBHOOK INGRESS (POST /webhook)
 // ====================================================================
@@ -13575,6 +18002,39 @@ function verifyMetaWebhookSignatureIfConfigured(req) {
   } catch (err) {
     console.warn('[Webhook Signature Warning]:', err.message);
     return true;
+  }
+}
+
+function summarizeInboundMessageForFlightRecorder(message = {}) {
+  try {
+    const mType = String(message.type || 'unknown');
+    if (mType === 'text') {
+      return String(message.text?.body || '').slice(0, 110);
+    }
+    if (mType === 'interactive') {
+      const btnId = message.interactive?.button_reply?.id || message.interactive?.list_reply?.id || '';
+      const btnTitle = message.interactive?.button_reply?.title || message.interactive?.list_reply?.title || '';
+      return ('[' + btnId + '] ' + btnTitle).trim().slice(0, 110);
+    }
+    if (mType === 'location') {
+      const lat = message.location?.latitude;
+      const lon = message.location?.longitude;
+      return ('GPS ' + (Number.isFinite(lat) ? lat.toFixed(5) : '?') + ', ' + (Number.isFinite(lon) ? lon.toFixed(5) : '?'));
+    }
+    if (mType === 'image' || mType === 'video') {
+      const cap = String(message[mType]?.caption || '').trim();
+      return cap ? ('Caption: "' + cap.slice(0, 90) + '"') : ('Media ID ' + String(message[mType]?.id || '').slice(0, 18));
+    }
+    if (mType === 'audio' || mType === 'voice') {
+      return ('Audio ID ' + String(message[mType]?.id || '').slice(0, 18));
+    }
+    if (mType === 'contacts' || Array.isArray(message.contacts)) {
+      const count = Array.isArray(message.contacts) ? message.contacts.length : 1;
+      return (count + ' Contact Card(s)');
+    }
+    return mType;
+  } catch (e) {
+    return 'webhook_event';
   }
 }
 
@@ -13634,6 +18094,8 @@ app.post('/webhook', (req, res) => {
 
             const dispatchTarget = speakerPhone;
 
+            // Mark 24-hour customer service window warm in both server proactive cache and whatsapp.js + Supabase
+            markRecipient24hWindowWarmInServerCache(speakerPhone);
             if (whatsapp && typeof whatsapp.recordInboundWindowOpen === 'function') {
               whatsapp.recordInboundWindowOpen(CONFIG, speakerPhone).catch(() => {});
             } else if (whatsapp && typeof whatsapp.recordInboundWindowActivity === 'function') {
@@ -13663,7 +18125,14 @@ app.post('/webhook', (req, res) => {
               return norm === speakerPhone || norm.slice(-10) === speakerPhone.slice(-10);
             }) || null;
 
+            const snippetForLog = summarizeInboundMessageForFlightRecorder(message);
+
             if (!worker && speakerPhone !== CONFIG.meta.targetVerifiedPhone) {
+              const extCtx = resolveExternalSubscriberContext(speakerPhone, allSites, allContacts);
+              const extRoleTag = extCtx.matchedSites.length > 0 ? 'Subscriber' : 'External Prospect';
+              const extNameTag = extCtx.clientName ? (extCtx.clientName + ' +' + speakerPhone) : ('+' + speakerPhone);
+              recordInboundWebhookFingerprint(extNameTag, extRoleTag, message.type || 'text', snippetForLog);
+
               await handleExternalSubscriberReply(message, speakerPhone, dispatchTarget, allSites, allContacts, allWorkers);
               continue;
             }
@@ -13698,6 +18167,13 @@ app.post('/webhook', (req, res) => {
 
             const boundSiteId = await recoverPersistedSiteForWorker(allSites, worker, callerIdentity, speakerPhone, dispatchTarget);
             const site = boundSiteId ? (allSites.find(s => s.id === boundSiteId) || null) : null;
+
+            recordInboundWebhookFingerprint(
+              callerIdentity.name,
+              (rolesList[0] || (isMasterAdmin ? 'Executive Leadership' : 'Field Crew')) + (site ? (' @ ' + getSiteDisplayName(site)) : ''),
+              message.type || 'text',
+              snippetForLog
+            );
 
             const interactiveButtonId =
               message.interactive?.button_reply?.id ||
@@ -13768,10 +18244,9 @@ app.post('/webhook', (req, res) => {
     }
   });
 });
-// === END OF CHUNK 13 OF 14 ===
-// === START OF CHUNK 14 OF 14 ===
+
 // ====================================================================
-// 5. DIRECT META WABA / MAID-v25 COLD TEMPLATE ENGINE, BRIDGE & 131053 GUARD
+// 5. DIRECT META WABA / MAID-v25 COLD TEMPLATE ENGINE (PART 1: MEDIA-ID & INTROSPECTION)
 // ====================================================================
 
 const wabaTemplateCache = {
@@ -13856,7 +18331,8 @@ async function resolveBestHeroMediaForSite(config, explicitImageUrl = null, targ
 /**
  * Uploads verified >=100x100 JPEG/PNG bytes directly to Meta Graph v25.0 `/{phoneNumberId}/media`
  * WITH `messaging_account_id` in the multipart body (using deterministic `whatsapp.postRawHttpsBuffer`
- * or `fetch` fallback), guaranteeing multi-WABA System User tokens bind media to the phone-owning WABA.
+ * or `fetchWithExponentialBackoff` fallback), guaranteeing multi-WABA System User tokens bind media
+ * to the phone-owning WABA without signed-URL expiry or Error 131053 rejections.
  */
 async function uploadBufferToMetaMediaId(config, bufferOrNull, mimeType = 'image/png', filename = 'court_update.png', remoteImageUrl = null, owningWabaId = null) {
   const cfg = config || CONFIG;
@@ -13886,7 +18362,7 @@ async function uploadBufferToMetaMediaId(config, bufferOrNull, mimeType = 'image
     if (!imgBuf && isStaticHttpsHeroUrl(cleanUrl)) {
       try {
         const dlRes = await fetchWithExponentialBackoff(cleanUrl, {
-          headers: { 'User-Agent': 'TitanOS/6.5.2', 'Accept': 'image/jpeg,image/png' }
+          headers: { 'User-Agent': 'TitanOS/6.5.3', 'Accept': 'image/jpeg,image/png' }
         }, 1, 14000);
         if (dlRes && dlRes.ok) {
           const arr = await dlRes.arrayBuffer();
@@ -14087,29 +18563,54 @@ function getApprovedParsedTemplatesFromList(rawTemplates = []) {
     });
 }
 
-function buildOrderedTemplateCandidates(approvedShapes = [], preferredNames = []) {
+/**
+ * Builds ordered candidate WABA template shapes, prioritizing:
+ * 1. Exact preferred template names matching `preferredLocalePrefix` (e.g. `fr` / `fr_CA` for Quebec Joy Cannon, `en` otherwise)
+ * 2. Exact preferred template names in any introspected approved locale (so Quebec falls back cleanly to `en` wrapper if no `fr` template exists yet)
+ * 3. Other non-ops approved client templates (isolating internal `titan_ops_alert` unless `allowOpsFallback` is true)
+ */
+function buildOrderedTemplateCandidates(approvedShapes = [], preferredNames = [], opts = {}) {
   const ordered = [];
   const seen = new Set();
+  const prefLocalePrefix = String(opts.preferredLocale || 'en').trim().toLowerCase().slice(0, 2);
+  const allowOpsFallback = opts.allowOpsFallback !== false;
 
-  for (const rawPref of preferredNames) {
-    const pref = String(rawPref || '').trim().toLowerCase();
-    if (!pref) continue;
-    for (const tpl of approvedShapes) {
-      const key = tpl.name + '::' + tpl.language;
-      if (tpl.name.toLowerCase() === pref && !seen.has(key)) {
-        seen.add(key);
-        ordered.push(tpl);
-      }
-    }
-  }
-
-  for (const tpl of approvedShapes) {
-    if (tpl.category === 'AUTHENTICATION' || tpl.name === 'hello_world') continue;
+  const pushIfNew = (tpl) => {
+    if (!tpl) return;
+    if (!allowOpsFallback && tpl.name.toLowerCase() === 'titan_ops_alert') return;
     const key = tpl.name + '::' + tpl.language;
     if (!seen.has(key)) {
       seen.add(key);
       ordered.push(tpl);
     }
+  };
+
+  // Pass 1: Preferred names matching preferred locale family (e.g. `fr` / `fr_CA` for Quebec, `en` / `en_US` for ROC/US)
+  for (const rawPref of preferredNames) {
+    const pref = String(rawPref || '').trim().toLowerCase();
+    if (!pref) continue;
+    for (const tpl of approvedShapes) {
+      if (tpl.name.toLowerCase() === pref && String(tpl.language || '').toLowerCase().startsWith(prefLocalePrefix)) {
+        pushIfNew(tpl);
+      }
+    }
+  }
+
+  // Pass 2: Preferred names in any approved WABA locale (e.g. `en` template carrying French body parameters when `fr` template isn't registered yet)
+  for (const rawPref of preferredNames) {
+    const pref = String(rawPref || '').trim().toLowerCase();
+    if (!pref) continue;
+    for (const tpl of approvedShapes) {
+      if (tpl.name.toLowerCase() === pref) {
+        pushIfNew(tpl);
+      }
+    }
+  }
+
+  // Pass 3: Remaining non-auth approved templates
+  for (const tpl of approvedShapes) {
+    if (tpl.category === 'AUTHENTICATION' || tpl.name === 'hello_world') continue;
+    pushIfNew(tpl);
   }
 
   return ordered;
@@ -14129,8 +18630,8 @@ function buildBodyParametersForShape(shape, fourSlots = [], explicitParams = nul
     return shape.namedParams.map((pName, idx) => {
       const lower = String(pName || '').toLowerCase();
       let val = latestUpdate;
-      if (/project|site|court|club|venue|location|name/.test(lower)) val = courtName;
-      else if (/milestone|stage|gate|phase|task|status|alert/.test(lower) && idx <= 1) val = phaseLabel;
+      if (/project|site|court|club|venue|location|name|terrain/.test(lower)) val = courtName;
+      else if (/milestone|stage|gate|phase|task|status|alert|etape/.test(lower) && idx <= 1) val = phaseLabel;
       else if (/progress|readiness|percent|bar|request|from/.test(lower)) val = progressLabel;
       else if (/summary|detail|note|update|message|description/.test(lower)) val = latestUpdate;
       else if (idx === 0) val = courtName;
@@ -14172,9 +18673,10 @@ function buildBodyParametersForShape(shape, fourSlots = [], explicitParams = nul
 }
 
 /**
- * Core Multi-WABA Safe Template Sender:
+ * Core Multi-WABA Safe Template Sender (ENTRY #185 Strict Locale Lock):
  * Sends via Meta Graph `v25.0` WITH `messaging_account_id: wabaId` (`MAID-v25`), falling back across
- * `v22.0` + MAID and standard `v21.0`, probing `media_id` -> `image_link` and exact WABA locales (`en`, `en_US`).
+ * `v22.0` + MAID and standard `v21.0`, probing `media_id` -> `image_link` and locking strictly to the
+ * introspected `shape.language` (never probing unapproved `en_GB` / cross-locale codes that mask real errors).
  */
 async function postApprovedTemplateMaidAware(config, recipientPhone, shape, slotsObj = {}) {
   const cfg = config || CONFIG;
@@ -14242,10 +18744,10 @@ async function postApprovedTemplateMaidAware(config, recipientPhone, shape, slot
     headerVariants.push({ label: 'no_hdr', comp: null });
   }
 
-  const localeCandidates = [...new Set([
-    shape.language || 'en',
-    shape.language === 'en' ? 'en_US' : 'en'
-  ].filter(Boolean))];
+  // Strict introspected locale lock (only probes fallback `en` if shape came from a synthetic non-introspected stub)
+  const localeCandidates = shape.id
+    ? [shape.language || 'en']
+    : [...new Set([shape.language || 'en', 'en'].filter(Boolean))];
 
   const transportModes = [];
   if (wabaId) {
@@ -14380,7 +18882,6 @@ async function postApprovedTemplateMaidAware(config, recipientPhone, shape, slot
           }
 
           if (errCode === 132001 || errTxt.includes('132001')) {
-            // Try next transport mode (e.g. MAID-v22 or STD) before switching locale
             break;
           } else {
             sawNon132001Error = true;
@@ -14399,6 +18900,11 @@ async function postApprovedTemplateMaidAware(config, recipientPhone, shape, slot
 
   return { ok: false, code: lastCode, reason: lastReason };
 }
+// === END OF CHUNK 17 OF 18 ===
+// === START OF CHUNK 18 OF 18 ===
+// ====================================================================
+// 5. DIRECT META WABA / MAID-v25 COLD TEMPLATE ENGINE (PART 2: OPS & QC fr-CA JOY CANNON)
+// ====================================================================
 
 /**
  * Dispatches an approved Utility/Ops alert template directly over Meta Graph v25.0 + MAID
@@ -14427,7 +18933,10 @@ async function dispatchColdOpsAlertTemplate(config, recipientPhone, opts = {}) {
       'court_status_update'
     ].filter(Boolean);
 
-    let candidates = buildOrderedTemplateCandidates(approvedShapes, preferredNames);
+    let candidates = buildOrderedTemplateCandidates(approvedShapes, preferredNames, {
+      preferredLocale: 'en',
+      allowOpsFallback: true
+    });
     if (candidates.length === 0) {
       candidates = [{
         name: String(opts.templateName || cfg?.meta?.opsAlertTemplateName || 'titan_ops_alert').trim(),
@@ -14492,8 +19001,10 @@ async function dispatchColdOpsAlertTemplate(config, recipientPhone, opts = {}) {
 
 /**
  * Direct Cold Joy Cannon client milestone template dispatcher (`court_status_update_v2`)
- * over Meta Graph v25.0 + `messaging_account_id` (`MAID-v25`), cascading cleanly across all
- * live APPROVED WABA templates (including `titan_ops_alert` if an image template is still propagating).
+ * over Meta Graph v25.0 + `messaging_account_id` (`MAID-v25`), with automatic geospatial
+ * Quebec (`fr-CA`) French parameter & template locale negotiation so Quebec subscribers
+ * receive Québécois French outside the 24h window without leaking internal `titan_ops_alert`
+ * cards to external clients.
  */
 async function dispatchColdClientTemplate(config, recipientPhone, opts = {}) {
   const cfg = config || CONFIG;
@@ -14510,21 +19021,36 @@ async function dispatchColdClientTemplate(config, recipientPhone, opts = {}) {
       approvedShapes = getApprovedParsedTemplatesFromList(rawTemplates);
     }
 
+    const matchedSite = opts.targetSite || (
+      opts.courtName && Array.isArray(memoryCache.sites)
+        ? memoryCache.sites.find(s => getSiteDisplayName(s).toLowerCase() === String(opts.courtName).trim().toLowerCase())
+        : null
+    );
+
+    const isQcClient = Boolean(
+      opts.clientLanguage === 'fr' ||
+      (matchedSite && typeof CONFIG.isQuebecSite === 'function' && CONFIG.isQuebecSite(matchedSite))
+    );
+    const preferredLocale = isQcClient ? 'fr' : 'en';
+
     const preferredNames = [
       opts.templateName,
+      isQcClient ? cfg?.meta?.clientTemplateNameFr : null,
       cfg?.meta?.clientTemplateName,
       ACTIVE_CLIENT_TEMPLATE_NAME,
       'court_status_update_v2',
       'court_status_update',
-      'joy_cannon_update',
-      'titan_ops_alert'
+      'joy_cannon_update'
     ].filter(Boolean);
 
-    let candidates = buildOrderedTemplateCandidates(approvedShapes, preferredNames);
+    let candidates = buildOrderedTemplateCandidates(approvedShapes, preferredNames, {
+      preferredLocale,
+      allowOpsFallback: false
+    });
     if (candidates.length === 0) {
       candidates = [{
         name: String(opts.templateName || cfg?.meta?.clientTemplateName || 'court_status_update_v2').trim(),
-        language: 'en',
+        language: isQcClient ? 'fr' : 'en',
         status: 'APPROVED',
         category: 'UTILITY',
         parameterFormat: 'POSITIONAL',
@@ -14538,28 +19064,36 @@ async function dispatchColdClientTemplate(config, recipientPhone, opts = {}) {
       }];
     }
 
-    const matchedSite = opts.targetSite || (
-      opts.courtName && Array.isArray(memoryCache.sites)
-        ? memoryCache.sites.find(s => getSiteDisplayName(s).toLowerCase() === String(opts.courtName).trim().toLowerCase())
-        : null
-    );
+    let rawCourtName = String(opts.courtName || (matchedSite ? getSiteDisplayName(matchedSite) : 'Bounce Padel Court'));
+    let rawPhaseLabel = String(opts.phaseLabel || (isQcClient ? 'Étape vérifiée' : 'Maintenance Complete'));
+    let rawProgressLabel = String(opts.progressLabel || (isQcClient ? 'Prêt à jouer' : 'Ready for Play'));
+    let rawLatestUpdate = String(opts.latestUpdate || (isQcClient
+      ? 'L’étape du chantier Bounce Padel a été vérifiée sur place.'
+      : 'Scheduled court maintenance is complete and the court is ready for play.'));
 
-    const courtName = sanitizeMetaTemplateParam(opts.courtName, 'Bounce Padel Court', 110);
-    const phaseLabel = sanitizeMetaTemplateParam(opts.phaseLabel, 'Maintenance Complete', 120);
-    const progressLabel = sanitizeMetaTemplateParam(opts.progressLabel, 'Ready for Play', 100);
-    const latestUpdate = sanitizeMetaTemplateParam(opts.latestUpdate, 'Scheduled court maintenance is complete and the court is ready for play.', 400);
+    if (isQcClient && typeof translateTextToTargetLanguage === 'function') {
+      const [frPhase, frProg, frUpdate] = await Promise.all([
+        translateTextToTargetLanguage(rawPhaseLabel, 'fr', 'fr-CA').catch(() => rawPhaseLabel),
+        translateTextToTargetLanguage(rawProgressLabel, 'fr', 'fr-CA').catch(() => rawProgressLabel),
+        translateTextToTargetLanguage(rawLatestUpdate, 'fr', 'fr-CA').catch(() => rawLatestUpdate)
+      ]);
+      rawPhaseLabel = frPhase || rawPhaseLabel;
+      rawProgressLabel = frProg || rawProgressLabel;
+      rawLatestUpdate = frUpdate || rawLatestUpdate;
+    }
+
+    const courtName = sanitizeMetaTemplateParam(rawCourtName, 'Bounce Padel Court', 110);
+    const phaseLabel = sanitizeMetaTemplateParam(rawPhaseLabel, isQcClient ? 'Étape vérifiée' : 'Maintenance Complete', 120);
+    const progressLabel = sanitizeMetaTemplateParam(rawProgressLabel, isQcClient ? 'Prêt à jouer' : 'Ready for Play', 100);
+    const latestUpdate = sanitizeMetaTemplateParam(rawLatestUpdate, 'Scheduled court maintenance is complete and the court is ready for play.', 400);
 
     const failureReasons = [];
     for (const shape of candidates) {
-      const isOps3p = shape.name === 'titan_ops_alert' && shape.bodyParamCount === 3;
       const attempt = await postApprovedTemplateMaidAware(cfg, cleanPhone, shape, {
         owningWabaId: cfg?.meta?.wabaId,
         targetSite: matchedSite || null,
         heroBuffer: opts.heroBuffer || null,
         heroImageUrl: opts.heroImageUrl || opts.imageUrl || null,
-        explicitBodyParams: isOps3p
-          ? [(courtName + ' — ' + phaseLabel), latestUpdate, 'Bounce Padel']
-          : null,
         courtName,
         phaseLabel,
         progressLabel,
@@ -14610,6 +19144,9 @@ function installDirectWabaTemplateBridgeOnWhatsappModule() {
 
     const res = await dispatchColdClientTemplate(cfg || CONFIG, toTarget, {
       targetSite: matchedSite || null,
+      clientLanguage: matchedSite && typeof CONFIG.getClientBroadcastLanguageForSite === 'function'
+        ? CONFIG.getClientBroadcastLanguageForSite(matchedSite)
+        : 'en',
       heroImageUrl: headerImageUrl,
       courtName: projectName,
       phaseLabel: variablesObj?.milestoneTitle || 'Milestone Reached',
@@ -14881,10 +19418,17 @@ CONFIG.verifyWabaPhoneAlignmentDirect = verifyWabaPhoneAlignmentDirect;
 // ====================================================================
 
 app.get('/', (_req, res) => {
+  const whSnap = typeof getWebhookTelemetrySnapshot === 'function'
+    ? getWebhookTelemetrySnapshot()
+    : { totalWebhooksSinceBoot: 0, lastWebhookReceivedAtIso: null, lastWebhookSummary: 'None since boot' };
+
   res.status(200).json({
     ok: true,
     service: 'titan-os',
     version: CONFIG.version,
+    runtimeHost: CONFIG.runtimeHost,
+    bootedAtIso: CONFIG.bootedAtIso,
+    webhookTelemetry: whSnap,
     wabaBridgeActive: Boolean(whatsapp && whatsapp.__directTemplateBridgeInstalled),
     gmailAutoPollEnabled: CONFIG.gmail.autoPollEnabled,
     screenshotSalesFanoutEnabled: CONFIG.gmail.screenshotSalesFanoutEnabled,
@@ -14895,9 +19439,16 @@ app.get('/', (_req, res) => {
 });
 
 app.get('/healthz', (_req, res) => {
+  const whSnap = typeof getWebhookTelemetrySnapshot === 'function'
+    ? getWebhookTelemetrySnapshot()
+    : { totalWebhooksSinceBoot: 0, lastWebhookReceivedAtIso: null, lastWebhookSummary: 'None since boot' };
+
   res.status(200).json({
     ok: true,
     version: CONFIG.version,
+    runtimeHost: CONFIG.runtimeHost,
+    bootedAtIso: CONFIG.bootedAtIso,
+    webhookTelemetry: whSnap,
     wabaBridgeActive: Boolean(whatsapp && whatsapp.__directTemplateBridgeInstalled),
     timestamp: new Date().toISOString(),
     sites: Array.isArray(memoryCache.sites) ? memoryCache.sites.length : 0,
@@ -14934,22 +19485,30 @@ app.get('/qbo/callback', async (req, res) => {
     }
 
     const basicAuth = Buffer.from(CONFIG.qbo.clientId + ':' + CONFIG.qbo.clientSecret).toString('base64');
-    const tokenRes = await fetch('https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer', {
-      method: 'POST',
-      headers: {
-        'Accept': 'application/json',
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'Authorization': 'Basic ' + basicAuth
-      },
-      body: new URLSearchParams({
-        grant_type: 'authorization_code',
-        code,
-        redirect_uri: redirectUri
-      })
-    });
+    const tokenCtrl = new AbortController();
+    const tokenTimer = setTimeout(() => tokenCtrl.abort(), 15000);
+    let tokenRes = null;
+    try {
+      tokenRes = await fetch('https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer', {
+        method: 'POST',
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Authorization': 'Basic ' + basicAuth
+        },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: redirectUri
+        }),
+        signal: tokenCtrl.signal
+      });
+    } finally {
+      clearTimeout(tokenTimer);
+    }
 
-    if (!tokenRes.ok) {
-      const errTxt = await tokenRes.text().catch(() => '');
+    if (!tokenRes || !tokenRes.ok) {
+      const errTxt = tokenRes ? await tokenRes.text().catch(() => '') : '';
       return res.status(500).send('QuickBooks token exchange failed: ' + errTxt.slice(0, 240));
     }
 
@@ -14999,9 +19558,11 @@ process.on('uncaughtException', (err) => {
 async function bootTitanOS() {
   console.log('====================================================================');
   console.log('🎾 BOUNCE PADEL COURTS — TITAN OS ' + CONFIG.version + ' BOOTING...');
+  console.log('🌐 Host=' + (CONFIG.runtimeHost?.externalUrl || 'local/unset') + ' | Commit=' + (CONFIG.runtimeHost?.gitCommit || 'HEAD'));
   console.log('⚙️  WEB_CONCURRENCY=' + (process.env.WEB_CONCURRENCY || '1') + ' | Port=' + PORT);
+  console.log('💳 Verified BPC Card=' + (CONFIG.companyCards?.verifiedLast4 || ['9840']).map(c => '*' + c).join(', ') + ' | 5-Lang Mirror=[' + (CONFIG.supportedWorkerLanguages || ['en','es','fr','sw','hi']).join(',') + ']');
   console.log('📧 Gmail Auto-Poller: DISABLED (Screenshot -> Sales Fan-Out ACTIVE)');
-  console.log('💳 Payroll Pill Engine: ACTIVE (Worker Hours & Court Draws -> Self-Billing Vouchers)');
+  console.log('💳 Payroll Pill Engine: ACTIVE (Worker Hours, Turf & Court Draws + Reimburse-Now + PDF Vouchers)');
   console.log('====================================================================');
 
   // Install Multi-WABA v25.0 + messaging_account_id bridge BEFORE accepting webhook traffic
@@ -15027,7 +19588,7 @@ async function bootTitanOS() {
     getCachedContacts(true),
     getCachedOpenAssignments(true),
     hydrateQBOCache(),
-    syncOracleDocs(false),
+    syncOracleDocs(true), // Fresh File API upload on boot so 48h URI expiry never hits stale containers
     ensureWabaSubscribedAppsDirect(CONFIG),
     fetchApprovedWabaTemplatesDirect(CONFIG, true),
     (whatsapp && typeof whatsapp.hydrateWindowStatesFromSupabase === 'function')
@@ -15035,15 +19596,16 @@ async function bootTitanOS() {
       : Promise.resolve(),
     (finance && typeof finance.hydrateAllDurableFinanceQueues === 'function')
       ? finance.hydrateAllDurableFinanceQueues(CONFIG)
-      : Promise.resolve()
+      : Promise.resolve(),
+    hydrateActiveTravelFloatsFromAirtable(CONFIG)
   ]);
 
-  // 24-hour proactive Oracle RAG blueprint re-sync into Gemini File API
+  // 24-hour proactive Oracle RAG blueprint re-sync into Gemini File API (well under 48h URI expiration)
   setInterval(() => {
     syncOracleDocs(true).catch(err => {
       console.warn('[Oracle 24h Cron Warning]:', err.message);
     });
-  }, 24 * 60 * 60 * 1000);
+  }, CONFIG.gemini?.oracleUriRefreshTtlMs || (24 * 60 * 60 * 1000));
 
   // Scheduled operational crons (8 AM Maint Radar, Friday 4 PM Executive + 5-Day Schedule Briefing, Month-End Bookkeeping)
   startProactiveMaintenanceReminderCron();
@@ -15056,4 +19618,4 @@ async function bootTitanOS() {
 bootTitanOS().catch(err => {
   console.error('[Titan OS CRITICAL BOOT ERROR]:', err.message, err.stack || '');
 });
-// === END OF CHUNK 14 OF 14 ===
+// === END OF CHUNK 18 OF 18 ===
