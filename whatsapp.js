@@ -2991,34 +2991,36 @@ async function triageSpokenOrTextNLP(config, rawInput, activeSitesList, isAudio 
 // === END OF WHATSAPP.JS CHUNK 2 OF 3 ===
 // === START OF WHATSAPP.JS CHUNK 3 OF 3 ===
 // ====================================================================
-// 6. BLIND VISUAL FORENSICS, SUPPLIER CRATE GATE & JOY CANNON PIPELINE
+// 6. BLIND VISUAL FORENSICS, 5-CHAPTER JOY CANNON CADENCE & CRATE GATE
 // ====================================================================
+
+const siteJoyCannonChapterMap = new Map(); // Key: site.id -> highest broadcast chapter (0..5)
 
 const INDUSTRIAL_10_GATE_PROMPT = [
   'You are the Lead Forensic Construction Auditor for Bounce Padel.',
-  'Evaluate the attached field photos/videos against the 10-Gate Padel Court Installation Standard. Note that naming conventions use descriptive milestone titles rather than simple numeric completion tags to ensure absolute clarity for non-technical stakeholders.',
+  'Evaluate the attached field photos/videos and spoken audio narration against the 10-Gate Padel Court Installation Standard. Naming conventions use descriptive milestone titles for absolute clarity.',
   '',
   'Gate 0: Pre-Flight Delivery Audit & Material Inspection (Inspect offloaded freight. Verify steel bundles, wire mesh panels, 12mm tempered glass panes, turf rolls, silicone, center posts, and nets. Flag offloading damage, forklift cuts to turf, or cracked/chipped glass immediately as critical blockers).',
   'Gate 1: Concrete Foundation & Sub-base Preparation (Includes bare cement foundations, indoor warehouse floors, or pre-existing sport courts. Flag large structural cracks, uneven curing, or pooling water as blockers).',
-  'Gate 2: Perimeter Steel Frame Erection & Anchoring (Super panoramic frames lack corner posts. Credit this gate if bottom steel is complete and top steel is connected. Temporary 4x4 wooden supports holding the top steel validate this stage prior to glass).',
-  'Gate 3: Lower Perimeter Wire Mesh Installation (Credit when lower wire mesh panels, including integrated lower mesh entrance gates, are installed and straight).',
-  'Gate 4: Upper Perimeter Structural Wire Mesh Installation (Credit when upper wire mesh extension panels are installed, secured, and aligned).',
-  'Gate 5: 12mm Tempered Glass Panel Seating & Clamping (Verify glass panels are erected and connection brackets/bolts sit flush. Flag missing bolts or cracked/unsecured glass as critical blockers).',
+  'Gate 2: Perimeter Steel Frame Erection & Anchoring (Super panoramic frames lack corner posts. Credit this gate ONLY when the 360-degree bottom steel perimeter and top steel perimeter loop are connected. Temporary 4x4 wooden supports holding top steel prior to glass are normal).',
+  'Gate 3: Lower Perimeter Wire Mesh Installation (Credit ONLY when lower wire mesh panels, including integrated lower mesh entrance gates, are installed around the frame).',
+  'Gate 4: Upper Perimeter Structural Wire Mesh Installation (Credit ONLY when upper wire mesh extension panels are installed around the full perimeter—do NOT credit Gate 4 if an entire wall/side is still missing upper mesh panels).',
+  'Gate 5: 12mm Tempered Glass Panel Seating & Clamping (Credit ONLY when all perimeter 12mm tempered glass walls are erected and clamped—do NOT credit Gate 5 if the crew is only halfway through putting up glass on one or two sides. Flag missing bolts or cracked/unsecured glass as critical blockers).',
   'Gate 6: Non-Gating Structural Silicone Application (Verify structural silicone sealant along glass joints).',
-  'Gate 7: Artificial Turf Unrolling, Seaming & Adhesion (Turf arrives in 3 pre-lined rolls. Verify turf is laid, cut cleanly around the perimeter, and seams are joined).',
-  'Gate 8: Silica Sand Infill Application & Grooming (PRACTICAL FIELD TOLERANCE: Credit Gate 8 when silica sand infill is applied across the turf. Minor uneven sand swirls or light surface sand still settling into the fibers are normal on a newly sanded court—note them gently as follow-up grooming notes if noticeable, NOT as structural blockers).',
+  'Gate 7: Artificial Turf Unrolling, Seaming & Adhesion (Turf arrives in 3 pre-lined rolls. Credit when turf is laid across the entire floor, cut cleanly around the perimeter, and seams are joined).',
+  'Gate 8: Silica Sand Infill Application & Grooming (Credit Gate 8 ONLY when silica sand infill has visibly been applied/spread across the turf. Do NOT credit Gate 8 on bare unsanded turf rolls. Minor uneven sand swirls still settling into fibers on a newly sanded court are normal—note gently as follow-up grooming notes, NOT as structural blockers).',
   'Gate 9: Center Net Posts & Tensioned Net Assembly (Verify two center posts and tensioned net strung across the center).',
-  'Gate 10: Worksite Stewardship & Ready-for-Play Handover (Credit Gate 10 and set "cleanliness_passed": true when the court structure, glass, turf, and net are complete and the playing surface itself is clear of large ladders, heavy carts, or hazardous debris—even if minor perimeter staging or light sand-brushing swirls remain outside/around the apron. Set "cleanliness_passed": false ONLY if active ladders, heavy tools, open glue buckets, or large debris remain directly on the playing surface blocking play).',
+  'Gate 10: Worksite Stewardship & Ready-for-Play Handover (Credit Gate 10 and set "cleanliness_passed": true when the court structure, glass, turf, sand, and net are complete and the playing surface itself is clear of large ladders, heavy carts, or hazardous debris—even if minor perimeter staging or light sand-brushing swirls remain outside/around the apron. Set "cleanliness_passed": false ONLY if active ladders, heavy tools, open glue buckets, or large debris remain directly on the playing surface blocking play).',
   '',
   'CRITICAL RULES:',
-  '1. ADDITIVE INGESTION: Credit every gate clearly supported by visual evidence. Never punish missing angles or normal active-build staging during Gates 0-7.',
-  '2. VISUAL TRUTH OVERRIDES AUDIO FOR GATES & CLEANLINESS: Rely strictly on visual pixel evidence for gate completion and cleanliness. However, transcribe any spoken audio into "spoken_transcript", and if the speaker in a video explicitly states the court/site name they are standing at (e.g., "T10 Court 3" or "Carpell"), extract that exact spoken court name into "spoken_site_name" and detect their actual spoken language ISO in "detected_language_iso" (en, es, fr, sw, or hi).',
+  '1. ADDITIVE INGESTION WITH STAGE-COMPLETION HONESTY: Credit every completed gate supported by visual evidence without punishing normal active-build staging during Gates 0-7. HOWEVER, transcribe all spoken audio into "spoken_transcript": if the speaker explicitly states they are still in the middle of installing a specific stage (e.g., "putting up the glass on the second side", "still have to put the top mesh up on this side", "laying turf now, sanding tomorrow"), do NOT include that unfinished gate number in "verified_gates"—credit the completed prior gates and note the active stage in "summary" and "blockers_detected".',
+  '2. SPOKEN SITE & LANGUAGE EXTRACTION: If the speaker explicitly states the court/site name they are standing at (e.g., "T10 Court 3", "Courtside 2", or "Carpell"), extract that court name into "spoken_site_name" and detect their actual spoken language ISO in "detected_language_iso" (en, es, fr, sw, or hi).',
   '3. NO HALLUCINATION: Only output integers 0 through 10. Never credit Gate 7, 8, 9, or 10 if bare concrete/subfloor is visible inside the court cage.',
   '4. CLIENT HERO KEYFRAME SELECTION: If a video is attached, identify "best_frame_timestamp_sec" (integer seconds) representing the widest, sharpest, most level view of the court suitable for a client milestone photo.',
   '5. Return STRICTLY JSON:',
   '{',
   '  "highest_gate": number (0 to 10),',
-  '  "verified_gates": [number] (ONLY integers between 0 and 10 actually visible),',
+  '  "verified_gates": [number] (ONLY integers between 0 and 10 that are substantially complete),',
   '  "lighting_fixtures_visible": boolean (true ONLY if overhead LED light fixtures or perimeter LED light bars are visibly mounted on the court frame),',
   '  "cleanliness_passed": boolean,',
   '  "spoken_transcript": "string (verbatim transcript of what the speaker said in the video, or empty string if silent)",',
@@ -3026,7 +3028,7 @@ const INDUSTRIAL_10_GATE_PROMPT = [
   '  "spoken_site_name": "string or null (ONLY if speaker/audio explicitly names a specific court/site such as T10 Court 3, else null)",',
   '  "is_turf_replacement_only": boolean (true ONLY if speaker/context indicates turf replacement on an already-built existing court),',
   '  "best_frame_timestamp_sec": number (seconds into video for best wide still photo, default 2),',
-  '  "blockers_detected": ["string (genuine defects, hazards, or follow-up touch-ups)"],',
+  '  "blockers_detected": ["string (unfinished active-stage items, genuine defects, hazards, or follow-up touch-ups)"],',
   '  "field_observations": "string (concise material/hardware/friction notes for Dark Matter log)",',
   '  "summary": "string (concise, encouraging 2-sentence field summary describing the milestone achieved in target language)"',
   '}'
@@ -3129,13 +3131,17 @@ function extractPersistedCanonicalGates(site, currentSweepCanonical = []) {
   const titleToCanonical = [
     { kw: 'foundation and site readiness', gate: 1 },
     { kw: 'steel frame up', gate: 2 },
+    { kw: '360° steel frame & mesh up', gate: 3 },
     { kw: 'side mesh and upper mesh up', gate: 3 },
+    { kw: 'panoramic glass installed', gate: 4 },
     { kw: 'glass installed', gate: 4 },
     { kw: 'silicone applied', gate: 5 },
     { kw: 'lighting up', gate: 6 },
     { kw: 'perimeter lighting', gate: 6 },
+    { kw: 'turf installed & silica sand in', gate: 7 },
     { kw: 'turf installed and sand is in', gate: 7 },
     { kw: 'net posts and net are up', gate: 8 },
+    { kw: 'court complete & ready for play', gate: 8 },
     { kw: 'site is clean and ready for play', gate: 8 }
   ];
 
@@ -3161,6 +3167,91 @@ function extractPersistedCanonicalGates(site, currentSweepCanonical = []) {
   }
 
   return recovered;
+}
+
+/**
+ * 5-Chapter Installation Joy Cannon Cadence:
+ * Chapter 1: Foundation & Site Readiness Verified (Canonical Gate 1)
+ * Chapter 2: 360° Steel Frame & Mesh Up (Canonical Gates 2 + 3 — full loop + lower & upper mesh)
+ * Chapter 3: Panoramic Glass Installed (Canonical Gate 4 — all glass seated)
+ * Chapter 4: Turf Installed & Silica Sand In (Canonical Gate 7 — turf laid + sanded)
+ * Chapter 5: Court Complete & Ready for Play! (Canonical Gate 9 / isInstallationComplete)
+ */
+const JOY_CANNON_CHAPTER_TITLES = {
+  1: 'Foundation & Site Readiness Verified',
+  2: '360° Steel Frame & Mesh Up',
+  3: 'Panoramic Glass Installed',
+  4: 'Turf Installed & Silica Sand In',
+  5: 'Court Complete & Ready for Play!'
+};
+
+function resolveInstallationJoyCannonChapter(canonicalSet, isInstallationComplete = false) {
+  const safeSet = canonicalSet instanceof Set ? canonicalSet : new Set(canonicalSet || []);
+  if (isInstallationComplete || safeSet.has(9)) {
+    return { chapter: 5, title: JOY_CANNON_CHAPTER_TITLES[5] };
+  }
+  if (safeSet.has(7)) {
+    return { chapter: 4, title: JOY_CANNON_CHAPTER_TITLES[4] };
+  }
+  if (safeSet.has(4)) {
+    return { chapter: 3, title: JOY_CANNON_CHAPTER_TITLES[3] };
+  }
+  if (safeSet.has(2) && safeSet.has(3)) {
+    return { chapter: 2, title: JOY_CANNON_CHAPTER_TITLES[2] };
+  }
+  if (safeSet.has(1)) {
+    return { chapter: 1, title: JOY_CANNON_CHAPTER_TITLES[1] };
+  }
+  return { chapter: 0, title: null };
+}
+
+function getPersistedJoyCannonChapter(site, persistedBeforeSweepSet = new Set()) {
+  if (!site) return 0;
+  let maxCh = 0;
+
+  if (site.id && siteJoyCannonChapterMap.has(site.id)) {
+    maxCh = Math.max(maxCh, Number(siteJoyCannonChapterMap.get(site.id)) || 0);
+  }
+
+  const f = site.fields || {};
+  const rawNotesBlob = String(f['Notes'] || '') + '\n' + String(f['Last Note'] || '');
+  const tagMatches = [...rawNotesBlob.matchAll(/\[JC_CH:([0-5])\]/g)];
+  for (const m of tagMatches) {
+    const parsed = parseInt(m[1], 10);
+    if (Number.isFinite(parsed) && parsed > maxCh) {
+      maxCh = parsed;
+    }
+  }
+
+  const modeUpper = String(f['Workflow Mode'] || '').trim().toUpperCase();
+  const rawComp = Number(String(f['Completion %'] || '0').replace('%', '').trim());
+  const compPct = (Number.isFinite(rawComp) && rawComp > 0 && rawComp <= 1) ? rawComp * 100 : rawComp;
+  const alreadyComplete = modeUpper === 'MAINTENANCE' || (Number.isFinite(compPct) && compPct >= 100);
+
+  const inferredFromGates = resolveInstallationJoyCannonChapter(persistedBeforeSweepSet, alreadyComplete).chapter;
+  maxCh = Math.max(maxCh, inferredFromGates);
+
+  if (site.id && maxCh > 0) {
+    siteJoyCannonChapterMap.set(site.id, maxCh);
+  }
+  return maxCh;
+}
+
+function buildUpdatedSiteNotesWithChapterAndPins(existingNotesRaw, siteId, joyCannonChapter = 0) {
+  let cleaned = String(existingNotesRaw || '')
+    .replace(/\[PIN_LEDGER:[^\]]*\]/g, '')
+    .replace(/\[JC_CH:[0-5]\]/g, '')
+    .trim();
+
+  const tags = [];
+  const pinTag = siteId ? serializeSitePinLedgerTag(siteId) : '';
+  if (pinTag) tags.push(pinTag);
+  if (Number.isFinite(joyCannonChapter) && joyCannonChapter > 0) {
+    tags.push('[JC_CH:' + Math.min(5, Math.max(1, Math.round(joyCannonChapter))) + ']');
+  }
+
+  if (tags.length === 0) return cleaned;
+  return cleaned ? (cleaned + '\n' + tags.join(' ')) : tags.join(' ');
 }
 
 async function translateSummaryToEnglishForClient(config, text, workerLang = 'English') {
@@ -3491,10 +3582,15 @@ async function inspectBlindVisualGroundTruth(config, mediaItem, batchText, dispa
       const bypassNotes = '[PARTIAL SWEEP LOGGED]: \nDetected Scene: ' + (visualTruth.detected_scene || 'Unknown Hardware / Macro Shot') + '\nCaption: ' + (batchText || 'No caption provided.');
 
       if (targetedSiteOverride || site) {
+        const targetObj = targetedSiteOverride || site;
         await airtableWriteWithAutoDrop('Sites', {
           'Last Note': bypassNotes,
           'Last Intent': 'PARTIAL_MEDIA_LOG'
-        }, (targetedSiteOverride || site).id);
+        }, targetObj.id);
+        if (targetObj.fields) {
+          targetObj.fields['Last Note'] = bypassNotes;
+          targetObj.fields['Last Intent'] = 'PARTIAL_MEDIA_LOG';
+        }
       }
 
       const fallbackCard =
@@ -3774,14 +3870,6 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
     let manufacturer = site.fields['Manufacturer'] || 'Bounce Padel';
     let modelType = site.fields['Model Type'] || 'Standard';
 
-    const previousSiteSnapshot = {
-      lastNote: site.fields?.['Last Note'] || '',
-      currentGate: site.fields?.['Current Gate'] || null,
-      clearedMilestones: site.fields?.['Cleared Milestones'] || null,
-      completionPct: site.fields?.['Completion %'] ?? null,
-      latestVideoLink: site.fields?.['Latest Video Link'] || null
-    };
-
     const uploadPromises = items.map(async (item) => {
       const signedUrl = await uploadMediaToSupabaseVault(config, item);
       return { type: item.type, mimeType: item.mimeType, signedUrl, item };
@@ -3831,6 +3919,15 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       }
     }
 
+    // Capture pre-sweep snapshot AFTER any spoken site auto-switch so Wrong-Court Switch & Chapter High-Water-Mark reflect the target site!
+    const previousSiteSnapshot = {
+      lastNote: site.fields?.['Last Note'] || '',
+      currentGate: site.fields?.['Current Gate'] || null,
+      clearedMilestones: site.fields?.['Cleared Milestones'] || null,
+      completionPct: site.fields?.['Completion %'] ?? null,
+      latestVideoLink: site.fields?.['Latest Video Link'] || null
+    };
+
     const validAssets = uploadedAssets.filter(a => Boolean(a.signedUrl));
     const validLinks = validAssets.map(a => a.signedUrl);
     const primarySiteMediaUrl = validAssets.find(a => a.type === 'video')?.signedUrl || validLinks[0] || null;
@@ -3857,16 +3954,41 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
     const minorSandOrPerimeterPattern = /\b(sand\s*(?:swirl|clump|mound|brushing|infill|distribution|uneven)|minor\s*debris|packaging|apron|perimeter)\b/i;
 
     const seriousDefects = rawBlockers.filter(b => seriousHazardPattern.test(String(b || '')));
-    const hasTurfAndNetVisible = verifiedGates.includes(7) && verifiedGates.includes(9);
+    const verbatimTranscriptAndCaption = (combinedCaptions + ' ' + (audit.spoken_transcript || '')).trim();
+    const speechCheckBlob = (verbatimTranscriptAndCaption + ' ' + (audit.summary || '') + ' ' + (audit.field_observations || '')).trim();
+
+    // Deterministic Spoken Active-Stage Guard on INSTALLATION sweeps:
+    // Prevents partial mid-stage sweeps ("putting up glass on the second side", "still have to put top mesh up")
+    // from prematurely completing Canonical Gate 3 (Mesh), Canonical Gate 4 (Glass), or Canonical Gate 7 (Turf+Sand).
+    if (workflowMode === 'INSTALLATION' && verbatimTranscriptAndCaption) {
+      const glassStillInProgressSpeech =
+        /\b(putting\s+up\s+(?:the\s+)?glass|installing\s+(?:the\s+)?glass|working\s+on\s+(?:the\s+)?glass|still\s+(?:have|need)\s+(?:to\s+)?(?:put|install|finish)\s+.*glass|half\s+(?:the\s+)?glass)\b/i.test(verbatimTranscriptAndCaption) &&
+        !/\b(all\s+(?:the\s+)?glass\s+(?:is\s+)?(?:in|up|done|installed|complete)|finished\s+(?:the\s+)?glass)\b/i.test(verbatimTranscriptAndCaption);
+
+      const upperMeshStillInProgressSpeech =
+        /\b(still\s+(?:have|need)\s+to\s+put\s+(?:the\s+)?(?:top|upper)\s+mesh|(?:top|upper)\s+mesh\s+(?:still|not\s+yet|left|remaining)|putting\s+up\s+(?:the\s+)?(?:top|upper)\s+mesh)\b/i.test(verbatimTranscriptAndCaption);
+
+      const sandStillPendingSpeech =
+        /\b(no\s+sand\s+yet|haven'?t\s+sanded|before\s+sand(?:ing)?|sand(?:ing)?\s+tomorrow|still\s+(?:have|need)\s+to\s+(?:put|add|spread)\s+sand)\b/i.test(verbatimTranscriptAndCaption);
+
+      if (glassStillInProgressSpeech) {
+        verifiedGates = verifiedGates.filter(g => g !== 5);
+      }
+      if (upperMeshStillInProgressSpeech) {
+        verifiedGates = verifiedGates.filter(g => g !== 4);
+      }
+      if (sandStillPendingSpeech) {
+        verifiedGates = verifiedGates.filter(g => g !== 8);
+      }
+    }
+
+    const hasTurfSandedAndNetVisible = verifiedGates.includes(7) && verifiedGates.includes(8) && verifiedGates.includes(9);
     const onlyMinorSandBlockers =
       rawBlockers.length > 0 &&
       seriousDefects.length === 0 &&
       rawBlockers.every(b => minorSandOrPerimeterPattern.test(String(b || '')));
 
-    const verbatimTranscriptAndCaption = (combinedCaptions + ' ' + (audit.spoken_transcript || '')).trim();
-    const speechCheckBlob = (verbatimTranscriptAndCaption + ' ' + (audit.summary || '') + ' ' + (audit.field_observations || '')).trim();
-
-    // Deterministic Pre-Work Intent Lock: catches "getting ready to clean and sand", "starting maintenance", "here to clean", "about to", "going to", "before brushing"
+    // Deterministic Pre-Work Intent Lock for MAINTENANCE
     const preWorkIntentSpeech =
       Boolean(audit.is_pre_work_checkin === true) ||
       /\b(get(?:ting)?\s+ready\s+to|ready\s+to\s+(?:clean|sand|brush|broom|groom|maintain|start)|going\s+to\s+(?:clean|sand|brush|broom|groom|maintain|start)|about\s+to\s+(?:clean|sand|brush|broom|groom|maintain|start)|start(?:ing)?\s+(?:maintenance|to\s+clean|to\s+sand|to\s+brush|cleaning|sanding|brushing)|begin(?:ning)?\s+(?:maintenance|cleaning|sanding|brushing)|here\s+to\s+(?:clean|sand|brush|maintain)|will\s+(?:clean|sand|brush|broom|maintain)|before\s+(?:cleaning|sanding|brushing|maintenance)|pre[-\s]*maintenance|pre[-\s]*work)\b/i.test(speechCheckBlob);
@@ -3892,12 +4014,12 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
     const practicalCleanPassed =
       !isLockedPreWorkMaintenance &&
       seriousDefects.length === 0 &&
-      (audit.cleanliness_passed === true || (hasTurfAndNetVisible && onlyMinorSandBlockers));
+      (audit.cleanliness_passed === true || (hasTurfSandedAndNetVisible && onlyMinorSandBlockers));
 
     if (workflowMode === 'INSTALLATION') {
-      if (!practicalCleanPassed || !hasTurfAndNetVisible) {
+      if (!practicalCleanPassed || !hasTurfSandedAndNetVisible) {
         verifiedGates = verifiedGates.filter(g => g !== 10);
-      } else if (practicalCleanPassed && hasTurfAndNetVisible && !verifiedGates.includes(10)) {
+      } else if (practicalCleanPassed && hasTurfSandedAndNetVisible && !verifiedGates.includes(10)) {
         verifiedGates.push(10);
       }
     } else if (!practicalCleanPassed) {
@@ -3916,22 +4038,37 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       return true;
     });
 
-    const forensicToCanonicalMap = {
-      1: 1, 2: 2, 3: 3, 4: 3, 5: 4, 6: 5, 7: 7, 8: 7, 9: 8, 10: 9
-    };
-
-    const currentSweepCanonical = [...new Set(
-      verifiedGates.map(g => forensicToCanonicalMap[g]).filter(Boolean)
-    )];
+    // Strict Canonical Gate Mapping:
+    // - Canonical 3 ("Side mesh and upper mesh up") requires BOTH Forensic 3 (lower mesh) AND Forensic 4 (upper mesh)
+    // - Canonical 4 ("Glass installed") requires Forensic 5 (all perimeter glass walls seated)
+    // - Canonical 7 ("Turf installed and sand is in") requires BOTH Forensic 7 (turf laid) AND Forensic 8 (silica sand applied)
+    const currentSweepCanonicalSet = new Set();
+    if (verifiedGates.includes(1)) currentSweepCanonicalSet.add(1);
+    if (verifiedGates.includes(2)) currentSweepCanonicalSet.add(2);
+    if (verifiedGates.includes(3) && verifiedGates.includes(4)) currentSweepCanonicalSet.add(3);
+    if (verifiedGates.includes(5)) currentSweepCanonicalSet.add(4);
+    if (verifiedGates.includes(6)) currentSweepCanonicalSet.add(5);
+    if (verifiedGates.includes(7) && verifiedGates.includes(8)) currentSweepCanonicalSet.add(7);
+    if (verifiedGates.includes(9)) currentSweepCanonicalSet.add(8);
+    if (verifiedGates.includes(10)) currentSweepCanonicalSet.add(9);
 
     const lightsInScope = siteHasLightingScope(site);
     if (
       lightsInScope &&
-      (audit.lighting_fixtures_visible === true || /\b(?:lights?\s+(?:up|on|installed|mounted)|perimeter\s+light(?:s|ing)?\s+(?:up|installed))\b/i.test(speechCheckBlob)) &&
-      !currentSweepCanonical.includes(6)
+      (audit.lighting_fixtures_visible === true || /\b(?:lights?\s+(?:up|on|installed|mounted)|perimeter\s+light(?:s|ing)?\s+(?:up|installed))\b/i.test(speechCheckBlob))
     ) {
-      currentSweepCanonical.push(6);
+      currentSweepCanonicalSet.add(6);
     }
+
+    const currentSweepCanonical = [...currentSweepCanonicalSet];
+
+    // Snapshot pre-sweep persisted canonical gates & highest Joy Cannon Chapter ALREADY broadcast for this build
+    const persistedBeforeSweep = workflowMode === 'INSTALLATION'
+      ? extractPersistedCanonicalGates(site, [])
+      : new Set();
+    const previousJoyCannonChapter = workflowMode === 'INSTALLATION'
+      ? getPersistedJoyCannonChapter(site, persistedBeforeSweep)
+      : 0;
 
     const cumulativeSet = workflowMode === 'INSTALLATION'
       ? extractPersistedCanonicalGates(site, currentSweepCanonical)
@@ -3939,6 +4076,20 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 
     for (const cg of currentSweepCanonical) {
       if (cg >= 1 && cg <= 8) cumulativeSet.add(cg);
+    }
+
+    // If an enclosed court visibly has complete Glass (4), Turf+Sand (7), and Net (8) with zero structural mesh/frame blockers,
+    // backfill foundational structural prerequisites (1, 2, 3) so single-sweep handover audits don't stall on covered concrete.
+    if (
+      workflowMode === 'INSTALLATION' &&
+      cumulativeSet.has(4) &&
+      cumulativeSet.has(7) &&
+      cumulativeSet.has(8) &&
+      !filteredBlockers.some(b => /mesh|frame|foundation|slab/i.test(String(b || '')))
+    ) {
+      cumulativeSet.add(1);
+      cumulativeSet.add(2);
+      cumulativeSet.add(3);
     }
 
     const requiredStructuralCanonical = [1, 2, 3, 4, 7, 8];
@@ -3959,6 +4110,18 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       siteCumulativeGatesMap.set(site.id, new Set(cumulativeSet));
     }
 
+    // Evaluate 5-Chapter Joy Cannon High-Water-Mark progression
+    const newJoyCannonInfo = workflowMode === 'INSTALLATION'
+      ? resolveInstallationJoyCannonChapter(cumulativeSet, isInstallationComplete)
+      : { chapter: 0, title: null };
+
+    const shouldFireInstallationJoyCannon =
+      workflowMode === 'INSTALLATION' &&
+      newJoyCannonInfo.chapter > 0 &&
+      newJoyCannonInfo.chapter > previousJoyCannonChapter;
+
+    const effectivePersistedChapter = Math.max(previousJoyCannonChapter, newJoyCannonInfo.chapter);
+
     const canonicalProgress = (typeof config.computeSiteGateProgress === 'function' && canonicalGates.length > 0)
       ? config.computeSiteGateProgress(site, canonicalGates)
       : null;
@@ -3971,31 +4134,37 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       0: 'Pre-Flight Delivery Audit',
       1: 'Foundation and site readiness',
       2: 'Steel frame up',
-      3: 'Side mesh and upper mesh up',
-      4: 'Side mesh and upper mesh up',
-      5: 'Glass installed',
+      3: 'Lower wire mesh up',
+      4: '360° Steel Frame & Mesh Up',
+      5: 'Panoramic Glass Installed',
       6: 'Silicone applied',
-      7: 'Turf installed and sand is in',
-      8: 'Turf installed and sand is in',
+      7: 'Turf laid (awaiting silica sand)',
+      8: 'Turf Installed & Silica Sand In',
       9: 'Net posts and net are up',
-      10: 'Site is clean and ready for play!'
+      10: 'Court Complete & Ready for Play!'
     };
 
-    const latestMilestoneTitle = canonicalProgress
-      ? canonicalProgress.milestoneTitleEn
-      : (verifiedGates.length > 0 ? (fallbackMilestoneMap[highestForensicInSweep] || ('Milestone ' + highestForensicInSweep)) : 'Pre-Flight Delivery Audit');
+    const latestMilestoneTitle = shouldFireInstallationJoyCannon && newJoyCannonInfo.title
+      ? newJoyCannonInfo.title
+      : (canonicalProgress
+          ? canonicalProgress.milestoneTitleEn
+          : (verifiedGates.length > 0 ? (fallbackMilestoneMap[highestForensicInSweep] || ('Milestone ' + highestForensicInSweep)) : 'Pre-Flight Delivery Audit'));
 
     const gateLabel = workflowMode === 'MAINTENANCE'
       ? (practicalCleanPassed ? 'Maintenance Complete' : 'Maintenance in Progress')
       : (canonicalProgress ? canonicalProgress.currentGateLabel : (latestMilestoneTitle + ' (' + verifiedGates.length + '/11 Verified)'));
 
     const pinLedgerTag = serializeSitePinLedgerTag(site.id);
+    const jcChapterTag = (workflowMode === 'INSTALLATION' && effectivePersistedChapter > 0)
+      ? '[JC_CH:' + effectivePersistedChapter + ']'
+      : '';
+    const ledgerTrailTags = [pinLedgerTag, jcChapterTag].filter(Boolean).join(' ');
     const vaultFallbackTag = vaultFallbackUsed ? '\n[VAULT_FALLBACK: ' + validLinks.length + '/' + items.length + ' media signed]' : '';
     const auditNote =
       '[FORENSIC SWEEP] ' + workerName + ': ' + gateLabel + '. ' + (audit.summary || '') +
       (validLinks.length > 0 ? '\nVault: ' + validLinks.join(', ') : '') +
       vaultFallbackTag +
-      (pinLedgerTag ? '\n' + pinLedgerTag : '');
+      (ledgerTrailTags ? '\n' + ledgerTrailTags : '');
 
     const sitePatch = {
       'Last Note': auditNote,
@@ -4003,6 +4172,10 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
         ? 'INSTALLATION_COMPLETE_MAINTENANCE_FLIP'
         : (vaultFallbackUsed ? 'VAULT_FALLBACK_SWEEP' : (workflowMode === 'MAINTENANCE' ? 'MAINTENANCE_SWEEP' : 'FORENSIC_GATE_AUDIT'))
     };
+
+    if (workflowMode === 'INSTALLATION' && effectivePersistedChapter > 0) {
+      sitePatch['Notes'] = buildUpdatedSiteNotesWithChapterAndPins(site.fields?.['Notes'], site.id, effectivePersistedChapter);
+    }
 
     if (primarySiteMediaUrl) {
       sitePatch['Latest Video Link'] = primarySiteMediaUrl;
@@ -4067,6 +4240,9 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
     }
 
     await airtableWriteWithAutoDrop('Sites', sitePatch, site.id);
+    if (site.fields) {
+      Object.assign(site.fields, sitePatch);
+    }
 
     let maintenanceTransition = null;
     let matchedMaintenanceTicket = null;
@@ -4251,6 +4427,14 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       ? '\n🔄 *Lifecycle Transition:* Court automatically flipped to *Maintenance Mode*.\n'
       : '';
 
+    const nextTargetChapterNum = Math.min(5, effectivePersistedChapter + 1);
+    const nextTargetChapterTitle = JOY_CANNON_CHAPTER_TITLES[nextTargetChapterNum] || JOY_CANNON_CHAPTER_TITLES[5];
+    const joyCannonCadenceNotice = workflowMode === 'INSTALLATION'
+      ? (shouldFireInstallationJoyCannon
+          ? '\n📣 *Joy Cannon:* Broadcast *Chapter ' + newJoyCannonInfo.chapter + '/5 (' + newJoyCannonInfo.title + ')*\n'
+          : '\n🔇 *Joy Cannon Held:* Build velocity logged (next broadcast: *Chapter ' + nextTargetChapterNum + '/5 — ' + nextTargetChapterTitle + '*).\n')
+      : '';
+
     const maintSpanLine = computedMaintSpanHrs !== null
       ? '\n⏱️ *On-Site Span:* ' + computedMaintSpanHrs + ' hrs (Start -> Completion)\n'
       : '';
@@ -4284,7 +4468,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
         '📊 *Build Progress:* ' + progressBar + '\n' +
         '──────────────────────────────\n' +
         (audit.summary || 'Progress logged to digital twin.') +
-        blockersBlock + cleanWarning + completionNotice + returnablesClearedNotice;
+        joyCannonCadenceNotice + blockersBlock + cleanWarning + completionNotice + returnablesClearedNotice;
     }
 
     if (
@@ -4318,27 +4502,39 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       await sendWhatsAppMessage(config, dispatchTarget, punchCard);
     }
 
-    if (workflowMode === 'INSTALLATION' && (verifiedGates.length > 0 || canonicalGates.length > 0)) {
+    // 5-Chapter Gated Installation Joy Cannon Fan-Out (fires strictly once as each new Chapter 1..5 unlocks!)
+    if (shouldFireInstallationJoyCannon) {
+      siteJoyCannonChapterMap.set(site.id, newJoyCannonInfo.chapter);
+
       const subscriberPhones = site.fields['Subscribed Phones'] || site.fields['Subscriber Phones'] || site.fields['Client Phone'] || '';
       const englishJoySummary = await translateSummaryToEnglishForClient(
         config,
-        audit.summary || 'Construction progressing on schedule.',
+        audit.summary || 'Construction milestone verified on schedule.',
         workerLang
       );
       const templateVars = {
         projectName: siteName,
-        milestoneTitle: latestMilestoneTitle,
-        progressStr: progressBar,
+        milestoneTitle: newJoyCannonInfo.title,
+        progressStr: isInstallationComplete ? '[██████████] 100% — Ready for Play' : progressBar,
         summary: englishJoySummary
       };
+
+      console.log('[Joy Cannon 5-Chapter Gate] "' + siteName + '" unlocked Chapter ' + newJoyCannonInfo.chapter + '/5 ("' + newJoyCannonInfo.title + '", was Ch.' + previousJoyCannonChapter + '). Broadcasting...');
 
       const activeFanOutFn = (typeof module.exports?.fanOutToSubscribers === 'function')
         ? module.exports.fanOutToSubscribers
         : fanOutToSubscribers;
-      await activeFanOutFn(config, subscriberPhones, templateVars, joyCannonStillImageUrl, site, airtableWriteWithAutoDrop);
+      const fanRes = await activeFanOutFn(config, subscriberPhones, templateVars, joyCannonStillImageUrl, site, airtableWriteWithAutoDrop);
+
+      if (fanRes && (fanRes.deliveredCount + fanRes.fallbackCount) === 0 && fanRes.blockedCount > 0) {
+        // Roll back RAM high-water mark if 100% of subscriber deliveries were blocked so a retry sweep can re-fire
+        siteJoyCannonChapterMap.set(site.id, previousJoyCannonChapter);
+      }
+    } else if (workflowMode === 'INSTALLATION') {
+      console.log('[Joy Cannon 5-Chapter Gate] Held intermediate sweep on "' + siteName + '" (current Ch.' + newJoyCannonInfo.chapter + ' <= broadcast Ch.' + previousJoyCannonChapter + ').');
     }
 
-    // Only fan out Maintenance Joy Cannon when maintenanceTransition === 'COMPLETED' (never on pre-work!)
+    // Maintenance Joy Cannon fires strictly on post-work completion (never on pre-work check-in!)
     if (workflowMode === 'MAINTENANCE' && maintenanceTransition === 'COMPLETED') {
       const baseSubscribers =
         site.fields['Maintenance Subscribers'] ||
@@ -4787,6 +4983,8 @@ module.exports = {
   userActiveSiteMap,
   dailyEasterEggTracker,
   siteCumulativeGatesMap,
+  siteJoyCannonChapterMap,
+  resolveInstallationJoyCannonChapter,
   siteWorkerPinDaysMap,
   workerMaintenanceArrivalMap,
   workerWeeklyMaintHoursMap,
