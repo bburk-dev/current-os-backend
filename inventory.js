@@ -1,16 +1,20 @@
+// === START OF INVENTORY.JS CHUNK 1 OF 2 ===
 /**
- * TITAN OS V6.3.0 — HEADLESS INVENTORY, FLEET EQUIPMENT, FABRICATION INTAKE,
- * CONSUMABLE REQUESTS, BOOKKEEPING DIGEST & AUTONOMOUS BOM ENGINE
- * Module: inventory.js
+ * TITAN OS V6.5.3 — HEADLESS INVENTORY, FLEET EQUIPMENT, FABRICATION INTAKE,
+ * CONSUMABLE REQUESTS, 3-MODE LIGHTING BOM (GATES 2, 5, 6, 7), 5-LANG MIRROR,
+ * BOOKKEEPING DIGEST & V1 BPC BACKLOG ENGINE
+ * Module: inventory.js (CHUNK 1 OF 2)
  * Purpose: Isolated RAM Cache-Aside for Inventory & Serialized Fleet Equipment,
+ *          Unified Conversational Routers (`handleInventoryMessage` & `handleEquipmentMessage`),
  *          Adaptive 10-Min Pro->Flash 503 Circuit Breaker, Kit-Pack ('QTY X') vs.
- *          Loose Piece Spoken Math, Multilingual Scribe Support (English, Swahili,
- *          Spanish, Punjabi, Hindi), Role-Scoped Mutation Guards ('Central Warehouse
- *          and Inventory' for set/subtract, 'Fabrication' additive intake for welders
- *          even while hourly), Additive Unmatched/Consumable Request Logging to
- *          Daily Assignments, Deterministic Outdoor Galvanized Gate 2 BOM Depletion,
- *          Non-Blocking QBO QtyOnHand Sync via finance.js, Month-End Bookkeeping
- *          Digest (Vanessa), and V1 Fabrication Output & Funded BPC Backlog Report.
+ *          Loose Piece Spoken Math, 5-Language Scribe & Reply Mirror (en, es, fr-CA, sw, hi),
+ *          Role-Scoped Mutation Guards ('Central Warehouse and Inventory' for set/subtract,
+ *          'Fabrication' additive intake for welders even while hourly), Additive Unmatched /
+ *          Consumable Request Logging to Daily Assignments (`Sites` schema-aligned),
+ *          Deterministic Outdoor Galvanized Gate 2 + 3-Mode Gate 6 Lighting (`Yes` vs.
+ *          `Perimeter Lighting`) + Gate 5 Glass + Gate 7 Turf/Glue/Silicone BOM Depletion,
+ *          Window-Aware Low-Stock HQ Tripwire, Non-Blocking QBO QtyOnHand Sync via finance.js,
+ *          Month-End Bookkeeping Digest (Vanessa), and V1 Fabrication & Funded BPC Backlog Report.
  */
 
 let financeModule;
@@ -40,7 +44,7 @@ const ramState = {
 };
 
 // ====================================================================
-// 0. DEFENSIVE NETWORK & ADAPTIVE PRO->FLASH FAST-JSON HELPERS
+// 0. DEFENSIVE NETWORK, DISPATCH ADAPTER, 5-LANG MIRROR & PRO->FLASH HELPERS
 // ====================================================================
 
 function isProCircuitOpen() {
@@ -50,6 +54,86 @@ function isProCircuitOpen() {
 function tripProCircuit(reason) {
   proCircuitOpenUntil = Date.now() + PRO_CIRCUIT_COOLDOWN_MS;
   console.warn(`[Logistics Circuit Breaker] ⚡ Tripped gemini-2.5-pro cooldown for 10m (${reason}). Routing directly to gemini-2.5-flash.`);
+}
+
+/**
+ * Normalizes outbound WhatsApp message callback signatures across both:
+ * - `(target, text)` (`dM` from `server.js` V6.5.3)
+ * - `(config, target, text)` (`whatsapp.sendWhatsAppMessage`)
+ * and mirrors 1:1 operative replies into their active spoken/typed language (`en`, `es`, `fr`, `sw`, `hi`).
+ */
+async function dispatchLocalizedLogisticsReply(config, dispatchTarget, sendFn, rawMessage, callerIdentity = null) {
+  let finalMessage = String(rawMessage || '');
+  try {
+    const speakerPhone = String(callerIdentity?.phone || dispatchTarget || '').replace(/\D/g, '');
+    const workerRec = callerIdentity?.workerRecord || null;
+    const replyLang = typeof config?.resolveCallerReplyLanguage === 'function'
+      ? config.resolveCallerReplyLanguage(speakerPhone, workerRec, null)
+      : 'en';
+
+    if (
+      replyLang &&
+      replyLang !== 'en' &&
+      !/^en/i.test(String(replyLang)) &&
+      typeof config?.translateTextToTargetLanguage === 'function'
+    ) {
+      finalMessage = await config.translateTextToTargetLanguage(finalMessage, replyLang).catch(() => finalMessage);
+    }
+  } catch (e) {}
+
+  if (typeof sendFn === 'function') {
+    if (sendFn.length >= 3) {
+      return await sendFn(config, dispatchTarget, finalMessage);
+    }
+    return await sendFn(dispatchTarget, finalMessage);
+  }
+  if (typeof config?.sendWhatsAppMessage === 'function') {
+    return await config.sendWhatsAppMessage(dispatchTarget, finalMessage);
+  }
+  return false;
+}
+
+async function sendWindowAwareOpsAlertOrText(config, targetPhone, textBody, alertTitle = 'Inventory & Logistics Alert', alertDetails = '') {
+  const cleanPhone = String(targetPhone || '').replace(/\D/g, '');
+  if (!cleanPhone) return false;
+
+  if (typeof config?.sendInternalOpsMessageWindowAware === 'function') {
+    try {
+      await config.sendInternalOpsMessageWindowAware(config, cleanPhone, {
+        text: textBody,
+        alertTitle,
+        alertDetails: alertDetails || textBody.slice(0, 260),
+        requestedBy: 'Titan OS Inventory'
+      });
+      return true;
+    } catch (err) {
+      console.warn('[Inventory Window-Aware Alert Fallback]:', err.message);
+    }
+  }
+
+  if (config?.meta?.phoneNumberId && config?.meta?.accessToken) {
+    try {
+      const graphBase = String(config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(/\/+$/, '');
+      const res = await fetchWithRetry(`${graphBase}/${config.meta.phoneNumberId}/messages`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${config.meta.accessToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to: cleanPhone.length === 10 ? ('1' + cleanPhone) : cleanPhone,
+          type: 'text',
+          text: { body: textBody }
+        })
+      }, 1, 12000);
+      return Boolean(res && res.ok);
+    } catch (err) {
+      console.warn('[Inventory Direct Alert Warning]:', err.message);
+    }
+  }
+  return false;
 }
 
 async function fetchWithRetry(url, options = {}, retries = 2, timeoutMs = 25000) {
@@ -75,8 +159,10 @@ async function fetchWithRetry(url, options = {}, retries = 2, timeoutMs = 25000)
 }
 
 async function callGeminiLogisticsJson(config, promptText) {
-  const proUrl = `${config.gemini.endpoint}?key=${config.gemini.apiKey}`;
-  const flashUrl = `${String(config.gemini.endpoint || '').replace('gemini-2.5-pro', 'gemini-2.5-flash')}?key=${config.gemini.apiKey}`;
+  const apiKey = String(config?.gemini?.apiKey || process.env.GEMINI_API_KEY || '').trim();
+  const baseEndpoint = String(config?.gemini?.endpoint || 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent').trim();
+  const proUrl = `${baseEndpoint}?key=${apiKey}`;
+  const flashUrl = `${baseEndpoint.replace('gemini-2.5-pro', 'gemini-2.5-flash')}?key=${apiKey}`;
   const payload = {
     contents: [{ role: 'user', parts: [{ text: promptText }] }],
     generationConfig: {
@@ -147,17 +233,19 @@ async function callGeminiLogisticsJson(config, promptText) {
 // ====================================================================
 
 async function fetchAirtableTableAll(config, tableName) {
-  if (!config?.airtable?.apiKey || !config?.airtable?.baseId) return [];
-  const baseEndpoint = config.airtable.endpoint || 'https://api.airtable.com/v0';
+  const apiKey = String(config?.airtable?.apiKey || process.env.AIRTABLE_API_KEY || '').trim();
+  const baseId = String(config?.airtable?.baseId || process.env.AIRTABLE_BASE_ID || '').trim();
+  if (!apiKey || !baseId) return [];
+  const baseEndpoint = String(config?.airtable?.endpoint || 'https://api.airtable.com/v0').replace(/\/+$/, '');
   const records = [];
   let offset = null;
 
   do {
-    let url = `${baseEndpoint}/${config.airtable.baseId}/${encodeURIComponent(tableName)}?pageSize=100`;
+    let url = `${baseEndpoint}/${baseId}/${encodeURIComponent(tableName)}?pageSize=100`;
     if (offset) url += `&offset=${encodeURIComponent(offset)}`;
 
     const res = await fetchWithRetry(url, {
-      headers: { 'Authorization': `Bearer ${config.airtable.apiKey}` }
+      headers: { 'Authorization': `Bearer ${apiKey}` }
     }, 2, 15000);
 
     if (!res || !res.ok) {
@@ -191,12 +279,14 @@ async function createAirtableRecordSafe(config, tableName, fieldsPayload, airtab
   }
 
   try {
-    const baseEndpoint = config?.airtable?.endpoint || 'https://api.airtable.com/v0';
-    const url = `${baseEndpoint}/${config.airtable.baseId}/${encodeURIComponent(tableName)}`;
+    const apiKey = String(config?.airtable?.apiKey || process.env.AIRTABLE_API_KEY || '').trim();
+    const baseId = String(config?.airtable?.baseId || process.env.AIRTABLE_BASE_ID || '').trim();
+    const baseEndpoint = String(config?.airtable?.endpoint || 'https://api.airtable.com/v0').replace(/\/+$/, '');
+    const url = `${baseEndpoint}/${baseId}/${encodeURIComponent(tableName)}`;
     const res = await fetchWithRetry(url, {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${config.airtable.apiKey}`,
+        'Authorization': `Bearer ${apiKey}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({ fields: safeFields, typecast: true })
@@ -227,12 +317,14 @@ async function patchAirtableRecordSafe(config, tableName, recordId, fieldsPayloa
     return Boolean(result && result.success !== false);
   }
 
-  const baseEndpoint = config?.airtable?.endpoint || 'https://api.airtable.com/v0';
-  const url = `${baseEndpoint}/${config.airtable.baseId}/${encodeURIComponent(tableName)}/${recordId}`;
+  const apiKey = String(config?.airtable?.apiKey || process.env.AIRTABLE_API_KEY || '').trim();
+  const baseId = String(config?.airtable?.baseId || process.env.AIRTABLE_BASE_ID || '').trim();
+  const baseEndpoint = String(config?.airtable?.endpoint || 'https://api.airtable.com/v0').replace(/\/+$/, '');
+  const url = `${baseEndpoint}/${baseId}/${encodeURIComponent(tableName)}/${recordId}`;
   const res = await fetchWithRetry(url, {
     method: 'PATCH',
     headers: {
-      'Authorization': `Bearer ${config.airtable.apiKey}`,
+      'Authorization': `Bearer ${apiKey}`,
       'Content-Type': 'application/json'
     },
     body: JSON.stringify({ fields: safeFields, typecast: true })
@@ -299,7 +391,7 @@ async function getSitesLookup(config, force = false) {
       ramState.sitesLastFetched = Date.now();
     }
   } catch (err) {
-    console.warn('[Logistics Engine] Sites lookup warning:', err.message);
+      console.warn('[Logistics Engine] Sites lookup warning:', err.message);
   }
   return ramState.sites;
 }
@@ -357,16 +449,16 @@ function getWorkerRolePills(workerRecord, callerIdentity = null) {
 
 function evaluateInventoryWritePermissions(workerRecord, callerIdentity = null) {
   const pills = getWorkerRolePills(workerRecord, callerIdentity);
-  // If caller has no resolved worker record (e.g., direct verified admin webhook test), default permissive for continuity
   if (pills.length === 0 && !workerRecord) {
     return { canSetOrSubtract: true, canFabricationAdd: true, pills };
   }
   const canSetOrSubtract = pills.some(p =>
-    p === 'central warehouse and inventory' ||
-    p === 'executive leadership' ||
+    p.includes('central warehouse') ||
+    p === 'warehouse' ||
+    p.includes('executive leadership') ||
     p === 'admin'
   );
-  const canFabricationAdd = canSetOrSubtract || pills.some(p => p === 'fabrication');
+  const canFabricationAdd = canSetOrSubtract || pills.some(p => p.includes('fabrication'));
   return { canSetOrSubtract, canFabricationAdd, pills };
 }
 
@@ -416,7 +508,6 @@ function getUnitCostValue(record) {
 }
 
 function extractPackQtyFromName(skuName) {
-  // Matches "QTY 16", "QTY 800", or typo "QYT 250" in Airtable SKU names
   const m = String(skuName || '').match(/\b(?:QTY|QYT)\s*(\d+)\b/i);
   if (!m) return null;
   const packSize = parseInt(m[1], 10);
@@ -512,13 +603,13 @@ async function logUnmatchedOrSupplyRequestToLedger(
     const payload = {
       'Date': todayIso,
       'Assignment Type': 'Service',
-      'Task Category': 'Supply / Consumables',
+      'Task Category': 'Logistics',
       'Status': 'Open',
       'Priority': priority,
       'Notes': `[${tag}] ${operativeName}${siteLabel}: ${itemsRequested.join(', ')} | Raw: "${String(rawTranscript || '').slice(0, 240)}"`
     };
     if (workerRecord?.id) payload['Worker'] = [workerRecord.id];
-    if (siteRecord?.id) payload['Site'] = [siteRecord.id];
+    if (siteRecord?.id) payload['Sites'] = [siteRecord.id];
 
     return await createAirtableRecordSafe(config, 'Daily Assignments', payload, airtableWriteWithAutoDrop);
   } catch (err) {
@@ -531,10 +622,9 @@ function classifyInventoryBucket(rec) {
   const cat = String(rec.fields?.['Category'] || '').toLowerCase();
   const nameLower = getSkuName(rec).toLowerCase();
 
-  // Check item name lighting keywords BEFORE generic 'steel inventory' category (fixes Row #50 "lights" under Steel Inventory)
   if (
     cat.includes('light') ||
-    /\b(led\s+lights?|^lights$)\b/i.test(nameLower)
+    /\b(led\s+lights?|perimeter\s+light|^lights$)\b/i.test(nameLower)
   ) {
     return '💡 Lighting';
   }
@@ -552,12 +642,13 @@ function classifyInventoryBucket(rec) {
   }
   return '🧪 Consumables & Other';
 }
+
 // ====================================================================
 // 2. INVENTORY SNAPSHOT, WEEKLY COUNT RADAR, CONSUMABLE REQUESTS & MUTATIONS
 // ====================================================================
 
 async function handleSpokenInventorySnapshot(config, queryText, dispatchTarget, sendFn, callerIdentity, airtableWriteWithAutoDrop) {
-  const reply = (msg) => sendFn(config, dispatchTarget, msg);
+  const reply = (msg) => dispatchLocalizedLogisticsReply(config, dispatchTarget, sendFn, msg, callerIdentity);
 
   try {
     const items = await refreshInventoryCache(config, false);
@@ -568,7 +659,6 @@ async function handleSpokenInventorySnapshot(config, queryText, dispatchTarget, 
     const rawQ = String(queryText || '').trim();
     const qLower = rawQ.toLowerCase();
 
-    // "Be Water" Weekly Count / Low-Stock / Out-of-Stock Radar
     const isCountOrShortageRadar = /\b(uncounted|need(?:s)?\s+(?:to\s+be\s+)?count(?:ed)?|weekly\s+count|physical\s+count|missing\s+count|low\s+stock|out\s+of\s+stock|shortage|reorder|empty|zero)\b/i.test(qLower);
 
     if (isCountOrShortageRadar) {
@@ -613,9 +703,8 @@ async function handleSpokenInventorySnapshot(config, queryText, dispatchTarget, 
 
     const searchTokens = qClean
       .split(/\s+/)
-      .filter(w => w.length >= 3 && !['inventory', 'list', 'stock', 'have', 'many', 'much', 'for', 'and', 'the', 'what', 'check', 'how'].includes(w));
+      .filter(w => w.length >= 3 && !['inventory', 'list', 'stock', 'have', 'many', 'much', 'for', 'and', 'the', 'what', 'check', 'how', 'warehouse', 'yard'].includes(w));
 
-    // Focused SKU search if user asked about a specific material (e.g., "glass", "turf", "M8", "glue", "silicone", "tabs")
     if (searchTokens.length > 0) {
       const matched = items.filter(rec => {
         const hay = `${getSkuName(rec)} ${rec.fields?.['Category'] || ''}`.toLowerCase();
@@ -643,7 +732,6 @@ async function handleSpokenInventorySnapshot(config, queryText, dispatchTarget, 
       }
     }
 
-    // Grouped Master Snapshot across all SKUs
     const buckets = {
       '🪟 Glass': [],
       '🏗️ Steel & Mesh': [],
@@ -708,13 +796,13 @@ async function handleSpokenSupplyRequest(
   callerIdentity,
   airtableWriteWithAutoDrop
 ) {
-  const reply = (msg) => sendFn(config, dispatchTarget, msg);
+  const reply = (msg) => dispatchLocalizedLogisticsReply(config, dispatchTarget, sendFn, msg, callerIdentity);
   const operativeName = callerIdentity?.name || 'Operative';
 
   try {
     const cleanInput = String(rawTranscript || '').trim();
     if (!cleanInput) {
-      return await reply(`🎙️ Tell me what consumables, tools, or supplies you need (e.g., *"Need more grinding discs and metal tabs"* or *"Need blades and gas at TrounceCorp 1"*).`);
+      return await reply(`🎙️ Tell me what consumables, tools, or supplies you need (e.g., *"Need more grinding discs and metal tabs"* or *"Need blades and gas at Trounce Court 1"*).`);
     }
 
     const [workers, sites] = await Promise.all([
@@ -743,7 +831,7 @@ async function handleSpokenSupplyRequest(
       name: String(s.fields?.['Site Name'] || s.id).trim()
     }));
 
-    const prompt = `You are the Titan OS Shop & Field Supply Scribe for Bounce Padel (supports English, Swahili, Spanish, Punjabi, and Hindi).
+    const prompt = `You are the Titan OS Shop & Field Supply Scribe for Bounce Padel (supports English, Swahili, Spanish, Canadian French, Punjabi, and Hindi).
 Operative: ${operativeName}
 Message: "${cleanInput}"
 Known Sites: ${JSON.stringify(siteCatalog)}
@@ -816,7 +904,7 @@ Return STRICTLY JSON:
 }
 
 async function handleSpokenInventoryUpdate(config, rawTranscript, dispatchTarget, sendFn, callerIdentity, airtableWriteWithAutoDrop) {
-  const reply = (msg) => sendFn(config, dispatchTarget, msg);
+  const reply = (msg) => dispatchLocalizedLogisticsReply(config, dispatchTarget, sendFn, msg, callerIdentity);
   const operativeName = callerIdentity?.name || 'Operative';
 
   try {
@@ -835,7 +923,6 @@ async function handleSpokenInventoryUpdate(config, rawTranscript, dispatchTarget
       return await reply(`⚠️ Cannot update inventory: Airtable returned 0 SKUs.`);
     }
 
-    // Resolve Worker record and Role Pills upfront ("Central Warehouse and Inventory" vs "Fabrication")
     let resolvedWorkerRecord = callerIdentity?.workerRecord || null;
     if (!resolvedWorkerRecord?.id && operativeName && operativeName !== 'Operative') {
       resolvedWorkerRecord = workers.find(w =>
@@ -856,7 +943,6 @@ async function handleSpokenInventoryUpdate(config, rawTranscript, dispatchTarget
 
     await reply(`⏳ Reconciling inventory ledger (${items.length} SKUs)...`);
 
-    // Compact catalog including pack_qty metadata so Gemini handles kit-pack vs. loose piece counts cleanly
     const compactCatalog = items.map(rec => {
       const name = getSkuName(rec);
       const packQty = extractPackQtyFromName(name);
@@ -870,7 +956,7 @@ async function handleSpokenInventoryUpdate(config, rawTranscript, dispatchTarget
       return entry;
     });
 
-    const prompt = `You are the Titan OS Warehouse & Fabrication Ledger Scribe for Bounce Padel (supports English, Swahili, Spanish, Punjabi, and Hindi).
+    const prompt = `You are the Titan OS Warehouse & Fabrication Ledger Scribe for Bounce Padel (supports English, Swahili, Spanish, Canadian French, Punjabi, and Hindi).
 Operative: ${operativeName}
 Spoken/Text Update: "${cleanInput}"
 
@@ -890,7 +976,7 @@ Rules:
   - If the operative explicitly specifies individual pieces/tubes/bolts/washers/nuts that are a multiple of kit_contains_pieces (e.g., "32 tubes of clear silicone" on a QTY 16 SKU, or "4 tubs of Mapei glue" on a QTY 2 SKU), divide by kit_contains_pieces to output the kit count (e.g., 2) and explain briefly in "conversion_note" (e.g., "32 tubes = 2 kits of 16").
   - If the operative says "kits", "packs", "sets", "boxes", or just a raw number during a physical count (e.g., "Mapei glue is 16", "Silicone clear is 4"), DO NOT divide—use the exact number stated.
 4. SPOKEN WALK-THROUGH & WELDER SKUs: Pay close attention to short-name SKUs in the catalog such as "side mesh (lower mesh)", "upper mesh", "bottom steel", "top steel", "top steel galvanized", "lights", and "FAB - Base plates".
-5. Distinguish carefully between standard SKUs and "- Hurricane" SKUs (only select Hurricane if the user mentions Hurricane; note "200 WATT LED Lights - Hurricane" vs plain "lights").
+5. Distinguish carefully between standard SKUs and "- Hurricane" SKUs (only select Hurricane if the user mentions Hurricane; note "200 WATT LED Lights - Hurricane" vs plain "lights" vs perimeter LED lighting kits).
 6. For generic "12mm glass" on standard builds, prefer "INV - 12mm Glass - Super Panoramic Padel Court" unless specified otherwise.
 7. Ignore fleet trailers or glass movers (those belong in Equipment, not Inventory).
 8. Return STRICTLY JSON:
@@ -913,7 +999,6 @@ Rules:
     const supplyRequests = Array.isArray(parsed?.supply_requests) ? parsed.supply_requests.filter(Boolean) : [];
     const unmatched = Array.isArray(parsed?.unmatched_mentions) ? parsed.unmatched_mentions.filter(Boolean) : [];
 
-    // Log any consumable / tool requests additively right away
     let supplyLogged = false;
     if (supplyRequests.length > 0) {
       supplyLogged = await logUnmatchedOrSupplyRequestToLedger(config, {
@@ -928,7 +1013,6 @@ Rules:
       });
     }
 
-    // Additive Ingestion: Never drop unmapped shop slang on the floor—log to Daily Assignments as Field Intelligence
     let unmatchedLogged = false;
     if (unmatched.length > 0) {
       unmatchedLogged = await logUnmatchedOrSupplyRequestToLedger(config, {
@@ -981,9 +1065,6 @@ Rules:
       const skuLabel = getSkuName(targetRec);
       const op = String(u.operation || 'set').toLowerCase();
 
-      // Role Pill Guard:
-      // - 'set' and 'subtract' require Central Warehouse and Inventory (Bob/Morris) or Executive Leadership
-      // - 'add' is permitted for Fabrication welders AND Central Warehouse / Executive
       if ((op === 'set' || op === 'subtract') && !perms.canSetOrSubtract) {
         blockedByRoleLines.push(`${skuLabel} (${op} requires Central Warehouse and Inventory pill)`);
         continue;
@@ -1045,7 +1126,6 @@ Rules:
       }
     }
 
-    // Refresh RAM cache in background so subsequent queries reflect exact Airtable formula recalculations
     refreshInventoryCache(config, true).catch(() => {});
 
     if (appliedLines.length === 0 && blockedByRoleLines.length > 0) {
@@ -1115,12 +1195,73 @@ Rules:
   }
 }
 
+/**
+ * Unified Zero-UI Inventory Router (`handleInventoryMessage`) called by `server.js` V6.5.3:
+ * Automatically classifies whether the caller is:
+ * 1. Asking for the V1 Fabrication & Funded BPC Backlog Report
+ * 2. Requesting consumables / shop tools (`handleSpokenSupplyRequest`)
+ * 3. Reporting physical counts, welded piece intake, or stock pulls (`handleSpokenInventoryUpdate`)
+ * 4. Querying current stock levels or the Weekly Count / Shortage Radar (`handleSpokenInventorySnapshot`)
+ */
+async function handleInventoryMessage(
+  config,
+  rawText,
+  callerIdentity = null,
+  dispatchTarget = '',
+  sendFn = null,
+  airtableWriteWithAutoDrop = null
+) {
+  const txt = String(rawText || '').trim();
+  const lower = txt.toLowerCase();
+
+  if (/\b(?:fab(?:rication)?\s+report|bpc\s+backlog|weld(?:ing)?\s+pace|shop\s+output\s+report)\b/i.test(lower)) {
+    return await handleSpokenFabricationReport(config, dispatchTarget, sendFn);
+  }
+
+  if (/\b(?:bookkeeping\s+inventory|month[-\s]*end\s+inventory|inventory\s+valuation)\b/i.test(lower)) {
+    return await handleBookkeepingInventoryDigest(config, dispatchTarget, sendFn);
+  }
+
+  const isPureQuestion =
+    txt.endsWith('?') ||
+    /^(?:what|how\s+many|how\s+much|show|list|check|give\s+me|can\s+i\s+have|do\s+we\s+have|where\s+are)\b/i.test(lower) ||
+    /\b(?:inventory\s+list|stock\s+levels?|weekly\s+count|uncounted|low\s+stock|out\s+of\s+stock|shortage\s+radar)\b/i.test(lower);
+
+  if (isPureQuestion) {
+    return await handleSpokenInventorySnapshot(config, txt, dispatchTarget, sendFn, callerIdentity, airtableWriteWithAutoDrop);
+  }
+
+  const isSupplyRequest =
+    /\b(?:we\s+need|i\s+need|need\s+more|running\s+low\s+on|out\s+of\s+(?:grinding|cutting|blades?|discs?|wire|gas|gloves)|order\s+more|buy\s+more)\b/i.test(lower) &&
+    !/\b(?:counted|completed|welded|built|fabricated|added|pulled|shipped|\bis\s+\d+)\b/i.test(lower);
+
+  if (isSupplyRequest) {
+    return await handleSpokenSupplyRequest(config, txt, dispatchTarget, sendFn, callerIdentity, airtableWriteWithAutoDrop);
+  }
+
+  const hasMutationSignal =
+    /\b(?:completed|welded|built|fabricated|added|received|used|pulled|shipped|consumed|counted|set\s+to)\b/i.test(lower) ||
+    /\b(?:is\s+at|is|are|=)\s*\d+\b/i.test(lower) ||
+    /\b\d+\s+(?:upper\s+mesh|lower\s+mesh|side\s+mesh|top\s+steel|bottom\s+steel|base\s+plates?|panes?|rolls?|kits?|lights?|tubes?|tubs?)\b/i.test(lower);
+
+  if (hasMutationSignal) {
+    return await handleSpokenInventoryUpdate(config, txt, dispatchTarget, sendFn, callerIdentity, airtableWriteWithAutoDrop);
+  }
+
+  return await handleSpokenInventorySnapshot(config, txt, dispatchTarget, sendFn, callerIdentity, airtableWriteWithAutoDrop);
+}
+
+async function handleInventoryQuery(config, rawText, dispatchTarget, sendFn) {
+  return await handleSpokenInventorySnapshot(config, rawText, dispatchTarget, sendFn, null, config?.airtableWriteWithAutoDrop || null);
+}
+// === END OF INVENTORY.JS CHUNK 1 OF 2 ===
+// === START OF INVENTORY.JS CHUNK 2 OF 2 ===
 // ====================================================================
-// 3. FLEET EQUIPMENT TRACKER & LINKED-RECORD RELOCATION ENGINE
+// 3. FLEET EQUIPMENT TRACKER, UNIFIED ROUTER & LINKED-RECORD RELOCATION ENGINE
 // ====================================================================
 
 async function handleSpokenEquipmentQuery(config, queryText, dispatchTarget, sendFn, callerIdentity, airtableWriteWithAutoDrop) {
-  const reply = (msg) => sendFn(config, dispatchTarget, msg);
+  const reply = (msg) => dispatchLocalizedLogisticsReply(config, dispatchTarget, sendFn, msg, callerIdentity);
 
   try {
     const [assets, sites, workers] = await Promise.all([
@@ -1142,7 +1283,30 @@ async function handleSpokenEquipmentQuery(config, queryText, dispatchTarget, sen
     // Check A-Frames / Steel Crates still stranded on sites from Sites ledger ("Be Water" bonus visibility for iNOC / Logistics)
     const sitesWithAFrames = sites.filter(s => String(s.fields?.['A-Frames On Site'] || '').toLowerCase() === 'yes' && !s.fields?.['A-Frames Retrieved']);
 
-    const lines = assets.map(asset => {
+    const qClean = String(queryText || '')
+      .toLowerCase()
+      .replace(/^(where\s+is|where\s+are|locate|find|show\s+me|check|list|what|our|the|fleet|equipment|assets?|tools?)\b/gi, '')
+      .replace(/[?!.,]/g, ' ')
+      .trim();
+
+    const filterTokens = qClean
+      .split(/\s+/)
+      .filter(t => t.length >= 3 && !['where', 'equipment', 'fleet', 'asset', 'assets', 'list', 'located', 'the', 'all'].includes(t));
+
+    let displayAssets = assets;
+    if (filterTokens.length > 0) {
+      const filtered = assets.filter(asset => {
+        const f = asset.fields || {};
+        const name = String(f['Asset Name'] || f['Name'] || '').toLowerCase();
+        const note = String(f['Last Note'] || f['Notes'] || '').toLowerCase();
+        return filterTokens.some(tok => name.includes(tok) || note.includes(tok));
+      });
+      if (filtered.length > 0 && filtered.length < assets.length) {
+        displayAssets = filtered;
+      }
+    }
+
+    const lines = displayAssets.map(asset => {
       const f = asset.fields || {};
       const name = String(f['Asset Name'] || f['Name'] || asset.id).trim();
       const locLinks = Array.isArray(f['Current Location']) ? f['Current Location'] : [];
@@ -1155,36 +1319,45 @@ async function handleSpokenEquipmentQuery(config, queryText, dispatchTarget, sen
         ? ` _(by ${updLinks.map(id => workerNameById.get(id) || id).join(', ')})_`
         : '';
 
-      return `• *${name}:* 📍 ${resolvedLoc}${updatedBy}`;
+      const statusVal = String(f['Status'] || f['Condition'] || '').trim();
+      const statusTag = statusVal && /broken|out\s+of\s+service|needs\s+service/i.test(statusVal)
+        ? ` 🔴 _[${statusVal}]_`
+        : '';
+
+      return `• *${name}:* 📍 ${resolvedLoc}${updatedBy}${statusTag}`;
     });
 
-    const aFrameSection = sitesWithAFrames.length > 0
+    const aFrameSection = (filterTokens.length === 0 && sitesWithAFrames.length > 0)
       ? `\n🏗️ *UNRETRIEVED A-FRAMES ON SITES (${sitesWithAFrames.length}):*\n` +
         sitesWithAFrames.slice(0, 10).map(s => `• *${s.fields?.['Site Name'] || s.id}*`).join('\n')
       : '';
 
+    const headerSuffix = displayAssets.length !== assets.length
+      ? `${displayAssets.length} of ${assets.length} Assets`
+      : `${assets.length} Assets`;
+
     const card =
-      `🚜 *TITAN OS | FLEET EQUIPMENT (${assets.length} Assets)*\n` +
+      `🚜 *TITAN OS | FLEET EQUIPMENT (${headerSuffix})*\n` +
       `──────────────────────────────\n` +
       `${lines.join('\n')}${aFrameSection}\n` +
       `──────────────────────────────\n` +
       `_Voice relocations naturally: "Black install trailer is at Courtside 1, flatbed trailer is at Factory."_`;
 
-    return await reply(card);
+    return await reply(card.slice(0, 4000));
   } catch (err) {
     console.error('[Equipment Query Error]:', err.message);
     return await reply(`⚠️ Could not load equipment ledger: ${err.message}`);
   }
 }
 
-async function handleSpokenEquipmentUpdate(config, rawTranscript, dispatchTarget, sendFn, callerIdentity, airtableWriteWithAutoDrop) {
-  const reply = (msg) => sendFn(config, dispatchTarget, msg);
+async function handleSpokenEquipmentUpdate(config, rawTranscript, dispatchTarget, sendFn, callerIdentity, airtableWriteWithAutoDrop, boundSite = null) {
+  const reply = (msg) => dispatchLocalizedLogisticsReply(config, dispatchTarget, sendFn, msg, callerIdentity);
   const operativeName = callerIdentity?.name || 'Operative';
 
   try {
     const cleanInput = String(rawTranscript || '').trim();
     if (!cleanInput) {
-      return await reply(`🎙️ Please specify which trailer or glass mover moved and to which site.`);
+      return await reply(`🎙️ Please specify which trailer, glass lifter, or tool moved and to which site.`);
     }
 
     const [assets, sites, workers] = await Promise.all([
@@ -1207,12 +1380,18 @@ async function handleSpokenEquipmentUpdate(config, rawTranscript, dispatchTarget
       id: s.id,
       name: String(s.fields?.['Site Name'] || s.id).trim()
     }));
+    const boundSiteHint = boundSite?.id
+      ? `Active Bound Court for Operative: "${String(boundSite.fields?.['Site Name'] || boundSite.id).trim()}" (id: ${boundSite.id})`
+      : 'Active Bound Court: None';
 
-    const prompt = `You are the Titan OS Fleet Equipment Coordinator.
+    const prompt = `You are the Titan OS Fleet Equipment Coordinator (supports English, Swahili, Spanish, Canadian French, Punjabi, and Hindi).
 Operative: ${operativeName}
+${boundSiteHint}
 Input: "${cleanInput}"
 
-Match each relocated asset to the Equipment Catalog and its destination to the Sites Catalog (note: "Factory" is in Sites Catalog if registered; if user says "yard" or "unassigned" and no Yard site exists, match "Factory" if available or set site_id to null).
+Match each relocated asset (trailer, glass mover/lifter, forklift, power broom, drill, laser level) to the Equipment Catalog and its destination to the Sites Catalog.
+- Note: "Factory" is in Sites Catalog if registered; if user says "yard", "shop", or "unassigned" and no Yard site exists, match "Factory" if available or set site_id to null.
+- If the operative says they brought an asset "here" or "on-site" without naming another site, bind it to Active Bound Court if one is active.
 
 Equipment Catalog:
 ${JSON.stringify(assetCatalog)}
@@ -1236,10 +1415,9 @@ Return STRICTLY JSON:
     const relocations = Array.isArray(parsed?.relocations) ? parsed.relocations : [];
 
     if (relocations.length === 0) {
-      return await reply(`⚠️ Could not match any serialized trailer or glass mover in: *"${cleanInput}"*`);
+      return await reply(`⚠️ Could not match any serialized trailer, glass mover, or fleet tool in: *"${cleanInput}"*`);
     }
 
-    // Resolve Worker record ID for linked 'Last Updated By' field
     let workerId = callerIdentity?.workerRecord?.id || callerIdentity?.id || null;
     if (!workerId && workers.length > 0) {
       const matchedWorker = workers.find(w =>
@@ -1251,7 +1429,8 @@ Return STRICTLY JSON:
     const summaryLines = [];
 
     for (const rel of relocations) {
-      const assetRec = assets.find(a => a.id === rel.asset_id);
+      const assetRec = assets.find(a => a.id === rel.asset_id) ||
+                       assets.find(a => String(a.fields?.['Asset Name'] || a.fields?.['Name'] || '').trim().toLowerCase() === String(rel.asset_name || '').trim().toLowerCase());
       if (!assetRec) continue;
 
       let resolvedSite = rel.site_id ? sites.find(s => s.id === rel.site_id) : null;
@@ -1261,6 +1440,9 @@ Return STRICTLY JSON:
         if (!resolvedSite && (destLower === 'yard' || destLower === 'shop' || destLower === 'warehouse')) {
           resolvedSite = sites.find(s => String(s.fields?.['Site Name'] || '').trim().toLowerCase() === 'factory') || null;
         }
+        if (!resolvedSite && (destLower === 'here' || destLower === 'on site' || destLower === 'on-site') && boundSite?.id) {
+          resolvedSite = boundSite;
+        }
       }
 
       const destLabel = resolvedSite
@@ -1268,7 +1450,7 @@ Return STRICTLY JSON:
         : (rel.destination_label || 'Yard');
 
       const patch = {
-        'Last Note': `[RELOCATED] Moved to ${destLabel} by ${operativeName} (${new Date().toLocaleDateString('en-CA')})`
+        'Last Note': `[RELOCATED] Moved to ${destLabel} by ${operativeName} (${new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' })})`
       };
 
       if (workerId) {
@@ -1282,7 +1464,7 @@ Return STRICTLY JSON:
 
       const ok = await patchAirtableRecordSafe(config, 'Equipment', assetRec.id, patch, airtableWriteWithAutoDrop);
       if (ok) {
-        summaryLines.push(`• *${String(assetRec.fields?.['Asset Name'] || rel.asset_name).trim()}:* 📍 ${destLabel}`);
+        summaryLines.push(`• *${String(assetRec.fields?.['Asset Name'] || assetRec.fields?.['Name'] || rel.asset_name).trim()}:* 📍 ${destLabel}`);
       }
     }
 
@@ -1306,8 +1488,54 @@ Return STRICTLY JSON:
     return await reply(`⚠️ Equipment update interrupted: ${err.message}`);
   }
 }
+
+/**
+ * Unified Zero-UI Equipment Router (`handleEquipmentMessage`) called by `server.js` V6.5.3:
+ * Signature: `(config, rawText, boundSite, callerIdentity, dispatchTarget, sendFn, airtableWriteWithAutoDrop)`
+ */
+async function handleEquipmentMessage(
+  config,
+  rawText,
+  boundSite = null,
+  callerIdentity = null,
+  dispatchTarget = '',
+  sendFn = null,
+  airtableWriteWithAutoDrop = null
+) {
+  const txt = String(rawText || '').trim();
+  const lower = txt.toLowerCase();
+
+  const isPureQuestion =
+    txt.endsWith('?') ||
+    /^(?:where\s+is|where\s+are|who\s+has|locate|find|show|list|check|what\s+equipment|fleet\s+status)\b/i.test(lower);
+
+  const hasRelocationVerb =
+    /\b(?:is\s+at|are\s+at|moved\s+to|taking\s+.*\s+to|dropped\s+.*\s+at|parked\s+at|left\s+.*\s+at|brought\s+.*\s+(?:to|here)|back\s+at\s+(?:the\s+)?(?:factory|yard|shop))\b/i.test(lower);
+
+  if (!isPureQuestion && hasRelocationVerb) {
+    const enrichedIdentity = callerIdentity
+      ? { ...callerIdentity, activeSite: boundSite || callerIdentity.activeSite || null }
+      : (boundSite ? { name: 'Operative', activeSite: boundSite } : null);
+    return await handleSpokenEquipmentUpdate(
+      config,
+      txt,
+      dispatchTarget,
+      sendFn,
+      enrichedIdentity,
+      airtableWriteWithAutoDrop,
+      boundSite
+    );
+  }
+
+  return await handleSpokenEquipmentQuery(config, txt, dispatchTarget, sendFn, callerIdentity, airtableWriteWithAutoDrop);
+}
+
+async function handleEquipmentQuery(config, rawText, dispatchTarget, sendFn) {
+  return await handleSpokenEquipmentQuery(config, rawText, dispatchTarget, sendFn, null, config?.airtableWriteWithAutoDrop || null);
+}
+
 // ====================================================================
-// 4. AUTONOMOUS STRUCTURAL GATE BOM DEPLETION (GATES 2, 5, 7 — IDEMPOTENT)
+// 4. AUTONOMOUS STRUCTURAL GATE BOM DEPLETION (GATES 2, 5, 6, 7 — IDEMPOTENT)
 // ====================================================================
 
 function resolveBestTurfSkuForSite(items, turfColor, turfSupplier) {
@@ -1346,27 +1574,86 @@ function resolveBestTurfSkuForSite(items, turfColor, turfSupplier) {
   return sorted[0] || null;
 }
 
+/**
+ * 3-Mode Lighting SKU Resolver (`No` vs. `Yes` vs. `Perimeter Lighting`):
+ * - `Perimeter Lighting`: Matches dedicated perimeter LED lighting kit SKU first.
+ * - `Yes` (Hurricane court): Matches `200 WATT LED Lights - Hurricane` (or Hurricane LED SKU).
+ * - `Yes` (Standard/Indoor/Outdoor court): Matches standard `lights` / `LED Lights` SKU (excluding Hurricane).
+ */
+function resolveBestLightingSkuForSite(items, lightsFieldVal, isHurricane = false) {
+  const rawMode = String(lightsFieldVal || '').trim().toLowerCase();
+  if (!rawMode || rawMode === 'no' || rawMode === 'none' || rawMode === 'false') {
+    return null;
+  }
+
+  const isPerimeterMode = rawMode.includes('perimeter');
+  const lightCandidates = items.filter(r => {
+    const n = getSkuName(r).toLowerCase();
+    const cat = String(r.fields?.['Category'] || '').toLowerCase();
+    if (n.includes('light post')) return false; // Exclude structural steel light posts from electrical fixture BOM
+    return cat.includes('light') || /\b(?:led\s+lights?|perimeter\s+(?:led\s+)?light(?:s|ing)?|^lights$)\b/i.test(n);
+  });
+
+  if (lightCandidates.length === 0) return null;
+
+  if (isPerimeterMode) {
+    const perimHit = lightCandidates.find(r => /perimeter/i.test(getSkuName(r)));
+    if (perimHit) return perimHit;
+    return null; // Do NOT deduct standard 4-post floodlights if a court is configured for Perimeter Lighting and no Perimeter SKU exists
+  }
+
+  if (isHurricane) {
+    const hurrHit = lightCandidates.find(r => /hurricane/i.test(getSkuName(r)));
+    if (hurrHit) return hurrHit;
+  }
+
+  const stdCandidates = lightCandidates.filter(r => {
+    const n = getSkuName(r).toLowerCase();
+    return !n.includes('hurricane') && !n.includes('perimeter');
+  });
+
+  if (stdCandidates.length === 0) return null;
+  const exactLights = stdCandidates.find(r => getSkuName(r).toLowerCase() === 'lights');
+  if (exactLights && !isSkuUncounted(exactLights)) return exactLights;
+
+  stdCandidates.sort((a, b) => getQtyOnHandValue(b) - getQtyOnHandValue(a));
+  return stdCandidates[0] || null;
+}
+
 async function processMilestoneBOMDeduction(config, siteRecord, gateNumber) {
   try {
     const gNum = Number(gateNumber);
-    if (!siteRecord?.id || ![2, 5, 7].includes(gNum)) return false;
+    if (!siteRecord?.id || ![2, 5, 6, 7].includes(gNum)) return false;
 
     const dedupKey = `${siteRecord.id}_GATE_${gNum}`;
     if (bomDeductionLedger.has(dedupKey)) return false;
+
+    const lightsFieldVal = String(siteRecord.fields?.['Lights'] || siteRecord.fields?.['Light'] || '').trim();
+    const lightsLower = lightsFieldVal.toLowerCase();
+    const hasLightingScope = lightsLower === 'yes' || lightsLower.includes('perimeter');
+
+    // Skip Gate 6 BOM completely if court has `Lights = "No"` or blank
+    if (gNum === 6 && !hasLightingScope) {
+      return false;
+    }
 
     // Guard against repeated deductions if Current Gate or Cleared Milestones already passed this stage prior to reboot
     const existingGateStr = String(siteRecord.fields?.['Current Gate'] || '').toLowerCase();
     const clearedMilestonesStr = String(siteRecord.fields?.['Cleared Milestones'] || '').toLowerCase();
 
-    if (gNum === 2 && (/steel frame|side mesh|glass installed|turf installed|net posts|ready for play/i.test(existingGateStr) || clearedMilestonesStr.includes('gate 2'))) {
+    if (gNum === 2 && (/steel frame|side mesh|glass installed|lighting up|perimeter lighting|turf installed|net posts|ready for play/i.test(existingGateStr) || /\bgate\s*2\b/.test(clearedMilestonesStr))) {
       bomDeductionLedger.add(dedupKey);
       return false;
     }
-    if (gNum === 5 && (/glass installed|turf installed|net posts|ready for play/i.test(existingGateStr) || clearedMilestonesStr.includes('gate 5'))) {
+    if (gNum === 5 && (/glass installed|silicone applied|lighting up|perimeter lighting|turf installed|net posts|ready for play/i.test(existingGateStr) || /\bgate\s*(?:4|5)\b/.test(clearedMilestonesStr))) {
       bomDeductionLedger.add(dedupKey);
       return false;
     }
-    if (gNum === 7 && (/turf installed|net posts|ready for play/i.test(existingGateStr) || clearedMilestonesStr.includes('gate 7'))) {
+    if (gNum === 6 && (/lighting up|perimeter lighting|turf installed|net posts|ready for play/i.test(existingGateStr) || /\bgate\s*6\b/.test(clearedMilestonesStr))) {
+      bomDeductionLedger.add(dedupKey);
+      return false;
+    }
+    if (gNum === 7 && (/turf installed|net posts|ready for play/i.test(existingGateStr) || /\bgate\s*7\b/.test(clearedMilestonesStr))) {
       bomDeductionLedger.add(dedupKey);
       return false;
     }
@@ -1390,8 +1677,6 @@ async function processMilestoneBOMDeduction(config, siteRecord, gateNumber) {
     const targetsToDeduct = [];
 
     if (gNum === 2 && isBpcManufactured && !isHurricane) {
-      // Gate 2 ("Be Water" Outdoor Rule): Any BPC Outdoor Super Panoramic court uses galvanized top steel.
-      // Deduct galvanized top steel if tracked as a discrete component AND/OR standard steel kit if stocked.
       if (isOutdoorBpc && !isSingles) {
         const galvTopRec = items.find(r => {
           const n = getSkuName(r).toLowerCase();
@@ -1403,7 +1688,6 @@ async function processMilestoneBOMDeduction(config, siteRecord, gateNumber) {
           const stdGalvBom = Number(galvTopRec.fields?.['Standard BOM Qty'] || 1);
           targetsToDeduct.push({ rec: galvTopRec, deduct: stdGalvBom * totalCourts });
 
-          // If using split top/bottom steel components instead of a unified kit, pair bottom steel cleanly
           if (bottomSteelRec && !isSkuUncounted(bottomSteelRec) && getQtyOnHandValue(bottomSteelRec) > 0) {
             const stdBottomBom = Number(bottomSteelRec.fields?.['Standard BOM Qty'] || 1);
             targetsToDeduct.push({ rec: bottomSteelRec, deduct: stdBottomBom * totalCourts });
@@ -1416,7 +1700,6 @@ async function processMilestoneBOMDeduction(config, siteRecord, gateNumber) {
           }
         }
       } else {
-        // Indoor BPC or Singles BPC court
         const steelKitRec = items.find(r => {
           const n = getSkuName(r).toLowerCase();
           return isSingles
@@ -1429,7 +1712,6 @@ async function processMilestoneBOMDeduction(config, siteRecord, gateNumber) {
         }
       }
     } else if (gNum === 5 && isBpcManufactured) {
-      // Gate 5: 12mm Glass kit per court
       const glassRec = items.find(r => {
         const n = getSkuName(r).toLowerCase();
         return isHurricane
@@ -1440,8 +1722,15 @@ async function processMilestoneBOMDeduction(config, siteRecord, gateNumber) {
         const stdBom = Number(glassRec.fields?.['Standard BOM Qty'] || 1);
         targetsToDeduct.push({ rec: glassRec, deduct: stdBom * totalCourts });
       }
+    } else if (gNum === 6 && hasLightingScope) {
+      // Gate 6 (3-Mode Conditional Lighting BOM): Deduct Perimeter LED Kit or Standard LED Fixture Set
+      const lightRec = resolveBestLightingSkuForSite(items, lightsFieldVal, isHurricane);
+      if (lightRec && !isSkuUncounted(lightRec)) {
+        const isLooseLampCount = getSkuName(lightRec).toLowerCase() === 'lights' && getQtyOnHandValue(lightRec) >= 8 && !lightRec.fields?.['Standard BOM Qty'];
+        const stdBom = Number(lightRec.fields?.['Standard BOM Qty'] || (isLooseLampCount ? 8 : 1));
+        targetsToDeduct.push({ rec: lightRec, deduct: stdBom * totalCourts });
+      }
     } else if (gNum === 7) {
-      // Gate 7: Supplier-matched Turf kit + 1 kit Mapei 2k PU Glue + 1 kit Clear Silicone
       const turfRec = resolveBestTurfSkuForSite(items, turfColor, turfSupplier);
       if (turfRec && !isSkuUncounted(turfRec)) {
         const stdBom = Number(turfRec.fields?.['Standard BOM Qty'] || 1);
@@ -1480,34 +1769,26 @@ async function processMilestoneBOMDeduction(config, siteRecord, gateNumber) {
       }
     }
 
-    // Proactive Zero-UI Reorder Alert to HQ when autonomous BOM depletion hits critical 0-1 stock
-    if (depletedAlerts.length > 0 && config?.meta?.targetVerifiedPhone && config?.meta?.phoneNumberId) {
-      try {
-        const alertBody =
-          `🔴 *TITAN OS | BOM REORDER TRIPWIRE*\n` +
-          `──────────────────────────────\n` +
-          `🏟️ *Triggered By:* ${siteName} (Milestone ${gNum}${isOutdoorBpc ? ' — Outdoor Galvanized' : ''})\n` +
-          `${depletedAlerts.join('\n')}\n` +
-          `──────────────────────────────\n` +
-          `_Yard stock hit critical threshold after autonomous BOM deduction._`;
+    // Proactive Window-Aware Zero-UI Reorder Alert to HQ when autonomous BOM depletion hits critical 0-1 stock
+    if (depletedAlerts.length > 0 && config?.meta?.targetVerifiedPhone) {
+      const modeNote = gNum === 6
+        ? ` — ${lightsLower.includes('perimeter') ? 'Perimeter Lighting' : 'LED Lighting'}`
+        : (isOutdoorBpc ? ' — Outdoor Galvanized' : '');
+      const alertBody =
+        `🔴 *TITAN OS | BOM REORDER TRIPWIRE*\n` +
+        `──────────────────────────────\n` +
+        `🏟️ *Triggered By:* ${siteName} (Milestone ${gNum}${modeNote})\n` +
+        `${depletedAlerts.join('\n')}\n` +
+        `──────────────────────────────\n` +
+        `_Yard stock hit critical threshold after autonomous BOM deduction._`;
 
-        await fetchWithRetry(`${config.meta.graphApiUrl}/${config.meta.phoneNumberId}/messages`, {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${config.meta.accessToken}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            messaging_product: 'whatsapp',
-            recipient_type: 'individual',
-            to: String(config.meta.targetVerifiedPhone).replace(/\D/g, ''),
-            type: 'text',
-            text: { body: alertBody }
-          })
-        }, 1, 10000);
-      } catch (alertErr) {
-        console.warn('[BOM Reorder Alert] Skipped:', alertErr.message);
-      }
+      await sendWindowAwareOpsAlertOrText(
+        config,
+        config.meta.targetVerifiedPhone,
+        alertBody,
+        `BOM Reorder Tripwire — ${siteName}`,
+        depletedAlerts.join(' | ').replace(/[*_]/g, '')
+      );
     }
 
     return true;
@@ -1526,20 +1807,28 @@ function isFundedUnstartedOrActiveBpcSite(siteRec) {
   const mfg = String(f['Manufacturer'] || '').trim().toLowerCase();
   if (!mfg || (mfg !== 'bpc' && !mfg.includes('bounce'))) return false;
 
+  const siteStatus = String(f['Site Status'] || '').trim().toUpperCase();
+  if (siteStatus === 'ARCHIVED' || siteStatus === 'LOST' || siteStatus === 'CANCELLED') {
+    return false;
+  }
+
   const deposit = String(f['Deposit Status'] || '').trim().toLowerCase();
-  const isFunded = deposit.includes('50% deposit') || deposit.includes('paid in full');
+  const isFunded =
+    deposit.includes('50% deposit') ||
+    deposit.includes('deposit received') ||
+    deposit.includes('paid in full');
   if (!isFunded) return false;
 
-  const siteStatus = String(f['Site Status'] || '').trim().toUpperCase();
   const workflowMode = String(f['Workflow Mode'] || '').trim().toUpperCase();
-  const completionPct = Number(String(f['Completion %'] || '0').replace('%', '').trim());
+  const rawComp = Number(String(f['Completion %'] || '0').replace('%', '').trim());
+  const normalizedPct = (Number.isFinite(rawComp) && rawComp > 0 && rawComp <= 1) ? rawComp * 100 : rawComp;
 
   if (
     siteStatus === 'OPEN_FOR_PLAY' ||
     siteStatus === 'WINTERIZED_CLOSED' ||
     siteStatus === 'UNDER_MAINTENANCE' ||
     workflowMode === 'MAINTENANCE' ||
-    (Number.isFinite(completionPct) && completionPct >= 100)
+    (Number.isFinite(normalizedPct) && normalizedPct >= 100)
   ) {
     return false;
   }
@@ -1560,9 +1849,7 @@ async function buildFabricationAndBacklogReport(config, options = {}) {
     const weeklyCapacityCourts = Math.max(0.5, Number(options.weeklyCapacityCourts || 1));
     const annualBenchmarkCourts = Math.max(1, Number(options.annualBenchmarkCourts || 52));
 
-    // Aggregate fabricated pieces logged over the last 7 days from Daily Assignments
     const pieceTallies = new Map();
-    const recentFabLogs = [];
 
     for (const rec of assignments) {
       const f = rec?.fields || {};
@@ -1573,9 +1860,6 @@ async function buildFabricationAndBacklogReport(config, options = {}) {
       const parsedMs = dateStr ? Date.parse(`${dateStr}T12:00:00Z`) : NaN;
       if (Number.isFinite(parsedMs) && parsedMs < sevenDaysAgoMs) continue;
 
-      recentFabLogs.push({ date: dateStr || 'Recent', notes });
-
-      // Parse segments like "2x side mesh (lower mesh)" or "1x top steel"
       const bodyPart = notes.split(':').slice(1).join(':');
       const regex = /(\d+(?:\.\d+)?)x\s+([^|@(\n]+)/g;
       let match;
@@ -1588,7 +1872,6 @@ async function buildFabricationAndBacklogReport(config, options = {}) {
       }
     }
 
-    // Current finished BPC structural sub-assemblies on hand in Inventory
     const keyShopSkus = ['upper mesh', 'side mesh (lower mesh)', 'top steel', 'top steel galvanized', 'bottom steel', 'fab - base plates', 'inv - super panoramic padel court steel kit'];
     const shopStockLines = [];
     let fullCourtEquivalentThisWeek = 0;
@@ -1602,7 +1885,6 @@ async function buildFabricationAndBacklogReport(config, options = {}) {
       }
     }
 
-    // Estimate court-equivalent pace from completed top/bottom steel or full steel kits logged this week
     let topBuiltThisWeek = 0;
     let bottomBuiltThisWeek = 0;
     let kitsBuiltThisWeek = 0;
@@ -1623,9 +1905,8 @@ async function buildFabricationAndBacklogReport(config, options = {}) {
 
     const annualizedPace = Math.round(fullCourtEquivalentThisWeek * 52);
 
-    // Funded unstarted / in-flight BPC courts from Sites (excludes non-BPC third-party courts)
     const fundedBpcSites = sites.filter(isFundedUnstartedOrActiveBpcSite);
-    let halfDepositCourts = 0;
+    let depositClearedCourts = 0;
     let paidInFullCourts = 0;
     let outdoorGalvanizedNeeded = 0;
 
@@ -1634,12 +1915,12 @@ async function buildFabricationAndBacklogReport(config, options = {}) {
       const cCount = Math.max(1, Number(f['Total Courts'] || 1));
       const dep = String(f['Deposit Status'] || '').toLowerCase();
       const model = String(f['Model Type'] || '').toLowerCase();
-      if (dep.includes('50% deposit')) halfDepositCourts += cCount;
-      else if (dep.includes('paid in full')) paidInFullCourts += cCount;
+      if (dep.includes('paid in full')) paidInFullCourts += cCount;
+      else depositClearedCourts += cCount;
       if (model.includes('outdoor')) outdoorGalvanizedNeeded += cCount;
     }
 
-    const totalFundedBacklogCourts = halfDepositCourts + paidInFullCourts;
+    const totalFundedBacklogCourts = depositClearedCourts + paidInFullCourts;
     const weeksAtBenchmarkCap = Number((totalFundedBacklogCourts / weeklyCapacityCourts).toFixed(1));
     const weeksAtCurrentPace = fullCourtEquivalentThisWeek > 0
       ? `${Number((totalFundedBacklogCourts / fullCourtEquivalentThisWeek).toFixed(1))} wks @ current 7d pace`
@@ -1657,7 +1938,6 @@ async function buildFabricationAndBacklogReport(config, options = {}) {
       ? Array.from(pieceTallies.entries()).map(([k, v]) => `• *${k}:* +${v} built (7d)`).join('\n')
       : `• _No [FABRICATION PIECE LOG] entries recorded in the last 7 days._`;
 
-    // Open shop/field consumable requests so Executive sees bottlenecks immediately
     const openSupplyReqs = assignments.filter(r => {
       const f = r?.fields || {};
       return String(f['Status'] || '').toLowerCase() === 'open' &&
@@ -1676,7 +1956,7 @@ async function buildFabricationAndBacklogReport(config, options = {}) {
       `📈 *Est. Court Run-Rate:* ~${fullCourtEquivalentThisWeek} court-eq/wk (~${annualizedPace}/yr)\n` +
       `${volumeSignal}\n\n` +
       `💰 *FUNDED BPC PIPELINE (${totalFundedBacklogCourts} Courts — Excludes 3rd-Party):*\n` +
-      `• *50% Deposit Received:* ${halfDepositCourts} court(s)\n` +
+      `• *50% / Deposit Received:* ${depositClearedCourts} court(s)\n` +
       `• *Paid in Full:* ${paidInFullCourts} court(s)\n` +
       `• *Outdoor BPC (Require Galvanized Steel):* ${outdoorGalvanizedNeeded} court(s)\n` +
       `• *Backlog Clearance:* ${weeksAtCurrentPace}\n\n` +
@@ -1693,7 +1973,7 @@ async function buildFabricationAndBacklogReport(config, options = {}) {
 
 async function handleSpokenFabricationReport(config, dispatchTarget, sendFn) {
   const reportText = await buildFabricationAndBacklogReport(config);
-  return await sendFn(config, dispatchTarget, reportText);
+  return await dispatchLocalizedLogisticsReply(config, dispatchTarget, sendFn, reportText, null);
 }
 
 async function buildBookkeepingInventoryDigest(config) {
@@ -1763,16 +2043,20 @@ async function buildBookkeepingInventoryDigest(config) {
 
 async function handleBookkeepingInventoryDigest(config, dispatchTarget, sendFn) {
   const digest = await buildBookkeepingInventoryDigest(config);
-  return await sendFn(config, dispatchTarget, digest);
+  return await dispatchLocalizedLogisticsReply(config, dispatchTarget, sendFn, digest, null);
 }
 
 module.exports = {
   refreshInventoryCache,
   refreshEquipmentCache,
   evaluateInventoryWritePermissions,
+  handleInventoryMessage,
+  handleInventoryQuery,
   handleSpokenInventorySnapshot,
   handleSpokenSupplyRequest,
   handleSpokenInventoryUpdate,
+  handleEquipmentMessage,
+  handleEquipmentQuery,
   handleSpokenEquipmentQuery,
   handleSpokenEquipmentUpdate,
   processMilestoneBOMDeduction,
@@ -1781,3 +2065,4 @@ module.exports = {
   buildBookkeepingInventoryDigest,
   handleBookkeepingInventoryDigest
 };
+// === END OF INVENTORY.JS CHUNK 2 OF 2 ===
