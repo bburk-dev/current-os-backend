@@ -1,20 +1,24 @@
 // === START OF INVENTORY.JS CHUNK 1 OF 2 ===
 /**
- * TITAN OS V6.5.3 — HEADLESS INVENTORY, FLEET EQUIPMENT, FABRICATION INTAKE,
- * CONSUMABLE REQUESTS, 3-MODE LIGHTING BOM (GATES 2, 5, 6, 7), 5-LANG MIRROR,
- * BOOKKEEPING DIGEST & V1 BPC BACKLOG ENGINE
+ * TITAN OS V6.5.4 — HEADLESS INVENTORY, LIVE CONSUMABLE & LOW-STOCK WHATSAPP FAN-OUT,
+ * ORILLIA PRE-PAINT 3-POINT QC GATE, SHOP vs. FIELD EQUIPMENT MAINTENANCE SPLIT,
+ * FLEET EQUIPMENT TRACKER, FABRICATION INTAKE, 3-MODE LIGHTING BOM (GATES 2, 5, 6, 7),
+ * 5-LANG MIRROR, BOOKKEEPING DIGEST & V1 BPC BACKLOG ENGINE
  * Module: inventory.js (CHUNK 1 OF 2)
  * Purpose: Isolated RAM Cache-Aside for Inventory & Serialized Fleet Equipment,
  *          Unified Conversational Routers (`handleInventoryMessage` & `handleEquipmentMessage`),
- *          Adaptive 10-Min Pro->Flash 503 Circuit Breaker, Kit-Pack ('QTY X') vs.
- *          Loose Piece Spoken Math, 5-Language Scribe & Reply Mirror (en, es, fr-CA, sw, hi),
+ *          Live Claimable WhatsApp Fan-Out to Central Warehouse / Supervisor / Executive on
+ *          Shop & Field Supply/Consumable Requests (`binding wire`, `grinding discs`, `steel`,
+ *          `silicone`, `tabs`) & Low/Zero-Stock Count Thresholds, Orillia `@factory` / `@orillia`
+ *          / `@shop` / `@welders` Alias Binding, Orillia Pre-Paint 3-Point Welders' QC Gate,
+ *          Shop Equipment Breakdown Triage (Forklift / Welder / Compressor vs. Court Maintenance),
+ *          Adaptive 10-Min Pro->Flash 503 Circuit Breaker, Kit-Pack ('QTY X') vs. Loose Piece
+ *          Spoken Math, 5-Language Scribe & Reply Mirror (en, es, fr-CA, sw, hi),
  *          Role-Scoped Mutation Guards ('Central Warehouse and Inventory' for set/subtract,
- *          'Fabrication' additive intake for welders even while hourly), Additive Unmatched /
- *          Consumable Request Logging to Daily Assignments (`Sites` schema-aligned),
- *          Deterministic Outdoor Galvanized Gate 2 + 3-Mode Gate 6 Lighting (`Yes` vs.
- *          `Perimeter Lighting`) + Gate 5 Glass + Gate 7 Turf/Glue/Silicone BOM Depletion,
- *          Window-Aware Low-Stock HQ Tripwire, Non-Blocking QBO QtyOnHand Sync via finance.js,
- *          Month-End Bookkeeping Digest (Vanessa), and V1 Fabrication & Funded BPC Backlog Report.
+ *          'Fabrication' additive intake for welders even while hourly), Deterministic Outdoor
+ *          Galvanized Gate 2 + 3-Mode Gate 6 Lighting + Gate 5 Glass + Gate 7 Turf/Glue/Silicone
+ *          BOM Depletion, Non-Blocking QBO QtyOnHand Sync via finance.js, Month-End Bookkeeping
+ *          Digest (Vanessa), and V1 Fabrication & Funded BPC Backlog Report.
  */
 
 let financeModule;
@@ -58,7 +62,7 @@ function tripProCircuit(reason) {
 
 /**
  * Normalizes outbound WhatsApp message callback signatures across both:
- * - `(target, text)` (`dM` from `server.js` V6.5.3)
+ * - `(target, text)` (`dM` from `server.js` V6.5.4)
  * - `(config, target, text)` (`whatsapp.sendWhatsAppMessage`)
  * and mirrors 1:1 operative replies into their active spoken/typed language (`en`, `es`, `fr`, `sw`, `hi`).
  */
@@ -97,12 +101,20 @@ async function sendWindowAwareOpsAlertOrText(config, targetPhone, textBody, aler
   const cleanPhone = String(targetPhone || '').replace(/\D/g, '');
   if (!cleanPhone) return false;
 
+  // Keep cold Utility template alertDetails concise (<150 chars) so Meta never holds for quality assessment
+  const safeShortDetails = String(alertDetails || textBody || '')
+    .replace(/[*_~`]+/g, '')
+    .replace(/[─━]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 150);
+
   if (typeof config?.sendInternalOpsMessageWindowAware === 'function') {
     try {
       await config.sendInternalOpsMessageWindowAware(config, cleanPhone, {
         text: textBody,
-        alertTitle,
-        alertDetails: alertDetails || textBody.slice(0, 260),
+        alertTitle: String(alertTitle || 'Inventory Alert').slice(0, 110),
+        alertDetails: safeShortDetails || 'Inventory update ready — reply to open session.',
         requestedBy: 'Titan OS Inventory'
       });
       return true;
@@ -261,7 +273,7 @@ async function fetchAirtableTableAll(config, tableName) {
   return records;
 }
 
-async function createAirtableRecordSafe(config, tableName, fieldsPayload, airtableWriteWithAutoDrop = null) {
+async function createAirtableRecordWithIdSafe(config, tableName, fieldsPayload, airtableWriteWithAutoDrop = null) {
   const safeFields = { ...fieldsPayload };
   if (tableName === 'Inventory') {
     delete safeFields['Available'];
@@ -271,10 +283,12 @@ async function createAirtableRecordSafe(config, tableName, fieldsPayload, airtab
   if (typeof writer === 'function') {
     try {
       const result = await writer(tableName, safeFields);
-      return Boolean(result && result.success !== false);
+      const ok = Boolean(result && result.success !== false);
+      const recordId = result?.record?.id || result?.id || null;
+      return { ok, recordId };
     } catch (err) {
       console.warn(`[Logistics Create Warning] ${tableName} via autoDrop:`, err.message);
-      return false;
+      return { ok: false, recordId: null };
     }
   }
 
@@ -295,13 +309,19 @@ async function createAirtableRecordSafe(config, tableName, fieldsPayload, airtab
     if (!res || !res.ok) {
       const errTxt = res ? await res.text().catch(() => '') : 'Network error';
       console.error(`[Logistics Create Error] ${tableName}: ${errTxt}`);
-      return false;
+      return { ok: false, recordId: null };
     }
-    return true;
+    const createdJson = await res.json().catch(() => ({}));
+    return { ok: true, recordId: createdJson?.id || null };
   } catch (err) {
     console.error(`[Logistics Create Exception] ${tableName}:`, err.message);
-    return false;
+    return { ok: false, recordId: null };
   }
+}
+
+async function createAirtableRecordSafe(config, tableName, fieldsPayload, airtableWriteWithAutoDrop = null) {
+  const out = await createAirtableRecordWithIdSafe(config, tableName, fieldsPayload, airtableWriteWithAutoDrop);
+  return out.ok;
 }
 
 async function patchAirtableRecordSafe(config, tableName, recordId, fieldsPayload, airtableWriteWithAutoDrop = null) {
@@ -391,7 +411,7 @@ async function getSitesLookup(config, force = false) {
       ramState.sitesLastFetched = Date.now();
     }
   } catch (err) {
-      console.warn('[Logistics Engine] Sites lookup warning:', err.message);
+    console.warn('[Logistics Engine] Sites lookup warning:', err.message);
   }
   return ramState.sites;
 }
@@ -434,6 +454,39 @@ async function getDailyAssignmentsLookup(config, force = false) {
     console.warn('[Logistics Engine] Daily Assignments lookup warning:', err.message);
   }
   return ramState.dailyAssignments;
+}
+
+/**
+ * Resolves Orillia Fabrication / Shop / Yard site record (`Factory`) whenever an operative
+ * has the `Fabrication` pill or references `@factory`, `@orillia`, `@shop`, `@welders`, or `15 Leswyn`.
+ */
+function resolveFactoryOrMentionedSite(sites = [], rawText = '', workerRecord = null, callerIdentity = null) {
+  if (!Array.isArray(sites) || sites.length === 0) return null;
+  const lowerMsg = String(rawText || '').toLowerCase();
+
+  // 1. Check explicit customer court names first (4+ chars, excluding generic "factory")
+  const explicitCustomerSite = sites.find(s => {
+    const sName = String(s.fields?.['Site Name'] || '').trim();
+    const sLower = sName.toLowerCase();
+    return sLower.length >= 4 && sLower !== 'factory' && sLower !== 'executive leadership' && lowerMsg.includes(sLower);
+  });
+  if (explicitCustomerSite) return explicitCustomerSite;
+
+  // 2. Check Orillia / Factory / Shop / Welders aliases
+  const factorySite = sites.find(s => String(s.fields?.['Site Name'] || '').trim().toLowerCase() === 'factory') || null;
+  if (!factorySite) return null;
+
+  if (/\b(?:@?factory|@?orillia|@?shop|@?welders?|weld\s+shop|fab\s+shop)\b/i.test(lowerMsg)) {
+    return factorySite;
+  }
+
+  const pills = getWorkerRolePills(workerRecord, callerIdentity);
+  const isShopFabricatorOnly = pills.some(p => p.includes('fabrication')) && !pills.some(p => p.includes('install') || p.includes('maintenance'));
+  if (isShopFabricatorOnly) {
+    return factorySite;
+  }
+
+  return null;
 }
 
 function getWorkerRolePills(workerRecord, callerIdentity = null) {
@@ -596,7 +649,7 @@ async function logUnmatchedOrSupplyRequestToLedger(
     airtableWriteWithAutoDrop = null
   } = {}
 ) {
-  if (!Array.isArray(itemsRequested) || itemsRequested.length === 0) return false;
+  if (!Array.isArray(itemsRequested) || itemsRequested.length === 0) return { ok: false, recordId: null };
   try {
     const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
     const siteLabel = siteRecord?.fields?.['Site Name'] ? ` @ ${siteRecord.fields['Site Name']}` : '';
@@ -611,11 +664,102 @@ async function logUnmatchedOrSupplyRequestToLedger(
     if (workerRecord?.id) payload['Worker'] = [workerRecord.id];
     if (siteRecord?.id) payload['Sites'] = [siteRecord.id];
 
-    return await createAirtableRecordSafe(config, 'Daily Assignments', payload, airtableWriteWithAutoDrop);
+    return await createAirtableRecordWithIdSafe(config, 'Daily Assignments', payload, airtableWriteWithAutoDrop);
   } catch (err) {
     console.warn('[Supply/Consumable Ledger Log Warning]:', err.message);
-    return false;
+    return { ok: false, recordId: null };
   }
+}
+
+/**
+ * Live WhatsApp Fan-Out for Shop & Field Supply / Consumable / Low-Stock Alerts:
+ * Routes claimable procurement/replenishment cards directly to `Central Warehouse and Inventory`,
+ * `Supervisor`, and `Executive Leadership` so Orillia shop shortages (`binding wire`, `grinding discs`,
+ * `steel tubes`, `cutting blades`, `shielding gas`) never sit silently in Airtable.
+ */
+async function fanOutSupplyOrLowStockAlert(config, {
+  existingAssignmentId = null,
+  operativeName = 'Operative',
+  speakerPhone = '',
+  siteRecord = null,
+  itemsList = [],
+  urgency = 'High',
+  titlePrefix = 'Shop / Field Supply Request',
+  rawNote = '',
+  workersPool = []
+} = {}) {
+  try {
+    if (!config || !Array.isArray(itemsList) || itemsList.length === 0) return [];
+
+    const siteName = String(siteRecord?.fields?.['Site Name'] || 'Orillia Shop / Yard').trim();
+    const cleanItemsSummary = itemsList.join(', ').slice(0, 280);
+    const fullTitle = `${titlePrefix} — ${siteName}`;
+    const summaryText =
+      `Requested Items: ${cleanItemsSummary}` +
+      (rawNote ? `\nNote: "${String(rawNote).slice(0, 180)}"` : '');
+
+    // Preferred Path: Claimable 3-button broadcast ticket (`Claim Ticket` / `Unclaim` / `Mark Complete`)
+    if (typeof config?.broadcastAssignableTicket === 'function') {
+      const bcast = await config.broadcastAssignableTicket(config, {
+        existingAssignmentId,
+        assignmentType: 'Service',
+        taskCategory: 'Logistics',
+        priority: urgency || 'High',
+        site: siteRecord || null,
+        allWorkers: Array.isArray(workersPool) && workersPool.length > 0 ? workersPool : undefined,
+        title: fullTitle,
+        summary: summaryText,
+        requesterLabel: operativeName,
+        excludePhone: speakerPhone || null,
+        extraRolePills: ['central warehouse', 'warehouse', 'inventory', 'logistics']
+      });
+      if (bcast && Array.isArray(bcast.notifiedNames) && bcast.notifiedNames.length > 0) {
+        return bcast.notifiedNames;
+      }
+    }
+
+    // Fallback Path: Direct Role-Pill Additive Notification (`Central Warehouse`, `Supervisor`, `Executive`)
+    if (typeof config?.notifyRolePillAdditive === 'function') {
+      const card =
+        `🧰 *TITAN OS | ${titlePrefix.toUpperCase()}*\n` +
+        `──────────────────────────────\n` +
+        `📍 *Location:* *${siteName}*\n` +
+        `👤 *Reported By:* ${operativeName}\n` +
+        `⚡ *Urgency:* ${urgency}\n` +
+        `${itemsList.map(i => `• *${i}*`).join('\n')}\n` +
+        (rawNote ? `💬 *Note:* "${String(rawNote).slice(0, 160)}"\n` : '') +
+        `──────────────────────────────\n` +
+        `_Logged to open \`Daily Assignments\` for procurement / dispatch._`;
+
+      return await config.notifyRolePillAdditive(
+        config,
+        workersPool,
+        ['central warehouse', 'warehouse', 'supervisor', 'executive'],
+        card,
+        speakerPhone ? [speakerPhone] : [],
+        {
+          alertTitle: fullTitle.slice(0, 110),
+          alertDetails: `${operativeName}: ${cleanItemsSummary}`.slice(0, 145),
+          requestedBy: operativeName
+        }
+      );
+    }
+
+    // Final safety fallback to HQ phone
+    if (config?.meta?.targetVerifiedPhone) {
+      await sendWindowAwareOpsAlertOrText(
+        config,
+        config.meta.targetVerifiedPhone,
+        `🧰 *${fullTitle}*\nFrom: ${operativeName}\n${itemsList.map(i => `• ${i}`).join('\n')}`,
+        fullTitle,
+        `${operativeName}: ${cleanItemsSummary}`
+      );
+      return ['Executive HQ'];
+    }
+  } catch (err) {
+    console.warn('[Supply/Low-Stock Fan-Out Warning]:', err.message);
+  }
+  return [];
 }
 
 function classifyInventoryBucket(rec) {
@@ -798,11 +942,12 @@ async function handleSpokenSupplyRequest(
 ) {
   const reply = (msg) => dispatchLocalizedLogisticsReply(config, dispatchTarget, sendFn, msg, callerIdentity);
   const operativeName = callerIdentity?.name || 'Operative';
+  const speakerPhone = String(callerIdentity?.phone || dispatchTarget || '').replace(/\D/g, '');
 
   try {
     const cleanInput = String(rawTranscript || '').trim();
     if (!cleanInput) {
-      return await reply(`🎙️ Tell me what consumables, tools, or supplies you need (e.g., *"Need more grinding discs and metal tabs"* or *"Need blades and gas at Trounce Court 1"*).`);
+      return await reply(`🎙️ Tell me what consumables, tools, or supplies you need (e.g., *"Need more grinding discs and binding wire"* or *"Need blades and gas at Trounce Court 1"*).`);
     }
 
     const [workers, sites] = await Promise.all([
@@ -819,11 +964,7 @@ async function handleSpokenSupplyRequest(
 
     let resolvedSiteRecord = callerIdentity?.activeSite || callerIdentity?.siteRecord || null;
     if (!resolvedSiteRecord?.id && sites.length > 0) {
-      const lowerMsg = cleanInput.toLowerCase();
-      resolvedSiteRecord = sites.find(s => {
-        const sName = String(s.fields?.['Site Name'] || '').trim().toLowerCase();
-        return sName.length >= 4 && lowerMsg.includes(sName);
-      }) || null;
+      resolvedSiteRecord = resolveFactoryOrMentionedSite(sites, cleanInput, resolvedWorkerRecord, callerIdentity);
     }
 
     const siteCatalog = sites.map(s => ({
@@ -836,18 +977,19 @@ Operative: ${operativeName}
 Message: "${cleanInput}"
 Known Sites: ${JSON.stringify(siteCatalog)}
 
-Extract every consumable, hardware item, tool, fuel/gas, or shop supply the operative says they need, are low on, or are requesting (e.g., grinding discs, metal tabs, cutting blades, drill, welding wire, shielding gas, fuel, silicone guns, gloves).
-DO NOT deduct or alter stock counts—this logs an open replenishment request so nothing gets forgotten.
+Extract every consumable, raw steel size, hardware item, tool, fuel/gas, or shop supply the operative says they need, are running low on, or are requesting (e.g., binding wire, grinding discs, metal tabs, 2x4 steel tubing, end caps, rivnuts, cutting blades, drill, welding wire, shielding gas, fuel, silicone guns, gloves).
+Note: If the operative mentions "shop", "Orillia", "factory", or "welders", match "Factory" from Known Sites if present.
+DO NOT deduct or alter stock counts—this logs an open replenishment request and alerts Central Warehouse & Supervisors immediately.
 
 Return STRICTLY JSON:
 {
-  "requested_items": ["concise item description with qty if stated, e.g. 'Grinding discs', '2 boxes metal tabs', 'Cordless drill'"],
+  "requested_items": ["concise item description with qty if stated, e.g. 'Binding wire', 'Grinding discs', '2 boxes metal tabs'"],
   "urgency": "High|Medium|Low",
   "matched_site_id": "exact id from Known Sites if mentioned, else null"
 }`;
 
     let requestedItems = [];
-    let urgency = 'Medium';
+    let urgency = /\b(?:out\s+of|empty|none\s+left|almost\s+running\s+out|urgent|asap|today)\b/i.test(cleanInput) ? 'High' : 'Medium';
     try {
       const parsed = await callGeminiLogisticsJson(config, prompt);
       if (Array.isArray(parsed?.requested_items) && parsed.requested_items.length > 0) {
@@ -868,7 +1010,7 @@ Return STRICTLY JSON:
       requestedItems = [cleanInput.slice(0, 140)];
     }
 
-    const logged = await logUnmatchedOrSupplyRequestToLedger(config, {
+    const logOutcome = await logUnmatchedOrSupplyRequestToLedger(config, {
       operativeName,
       workerRecord: resolvedWorkerRecord,
       siteRecord: resolvedSiteRecord,
@@ -879,23 +1021,39 @@ Return STRICTLY JSON:
       airtableWriteWithAutoDrop
     });
 
+    // Live WhatsApp Fan-Out to Central Warehouse / Supervisor / Executive Leadership
+    const notifiedTeam = await fanOutSupplyOrLowStockAlert(config, {
+      existingAssignmentId: logOutcome.recordId || null,
+      operativeName,
+      speakerPhone,
+      siteRecord: resolvedSiteRecord,
+      itemsList: requestedItems,
+      urgency,
+      titlePrefix: resolvedSiteRecord?.fields?.['Site Name'] === 'Factory' ? 'Orillia Shop Supply Alert' : 'Field / Shop Supply Request',
+      rawNote: cleanInput,
+      workersPool: workers
+    });
+
     const siteLine = resolvedSiteRecord?.fields?.['Site Name']
       ? `\n📍 *Site / Location:* ${resolvedSiteRecord.fields['Site Name']}`
       : '';
+    const fanOutLine = notifiedTeam.length > 0
+      ? `\n📣 *Dispatched To:* Warehouse & Supervisors (${notifiedTeam.length} notified)`
+      : '';
 
-    if (!logged) {
+    if (!logOutcome.ok) {
       return await reply(
-        `⚠️ Noted your request (${requestedItems.join(', ')}), but Airtable \`Daily Assignments\` could not be written right now.`
+        `⚠️ Dispatched your request (${requestedItems.join(', ')}) to Warehouse/Supervisors, though Airtable \`Daily Assignments\` could not be written right now.`
       );
     }
 
     return await reply(
-      `🧰 *TITAN OS | SUPPLY REQUEST LOGGED*\n` +
+      `🧰 *TITAN OS | SUPPLY REQUEST DISPATCHED*\n` +
       `──────────────────────────────\n` +
       `👤 *Requested By:* ${operativeName}${siteLine}\n` +
-      `${requestedItems.map(item => `• *${item}*`).join('\n')}\n` +
+      `${requestedItems.map(item => `• *${item}*`).join('\n')}${fanOutLine}\n` +
       `──────────────────────────────\n` +
-      `✅ Logged to \`Daily Assignments\` (Open) so it doesn't get forgotten.`
+      `✅ Logged to \`Daily Assignments\` & broadcast for claimable procurement.`
     );
   } catch (err) {
     console.error('[Spoken Supply Request Error]:', err.message);
@@ -906,6 +1064,7 @@ Return STRICTLY JSON:
 async function handleSpokenInventoryUpdate(config, rawTranscript, dispatchTarget, sendFn, callerIdentity, airtableWriteWithAutoDrop) {
   const reply = (msg) => dispatchLocalizedLogisticsReply(config, dispatchTarget, sendFn, msg, callerIdentity);
   const operativeName = callerIdentity?.name || 'Operative';
+  const speakerPhone = String(callerIdentity?.phone || dispatchTarget || '').replace(/\D/g, '');
 
   try {
     const cleanInput = String(rawTranscript || '').trim();
@@ -932,11 +1091,7 @@ async function handleSpokenInventoryUpdate(config, rawTranscript, dispatchTarget
 
     let resolvedSiteRecord = callerIdentity?.activeSite || callerIdentity?.siteRecord || null;
     if (!resolvedSiteRecord?.id && sites.length > 0) {
-      const lowerMsg = cleanInput.toLowerCase();
-      resolvedSiteRecord = sites.find(s => {
-        const sName = String(s.fields?.['Site Name'] || '').trim().toLowerCase();
-        return sName.length >= 4 && lowerMsg.includes(sName);
-      }) || null;
+      resolvedSiteRecord = resolveFactoryOrMentionedSite(sites, cleanInput, resolvedWorkerRecord, callerIdentity);
     }
 
     const perms = evaluateInventoryWritePermissions(resolvedWorkerRecord, callerIdentity);
@@ -970,7 +1125,7 @@ Rules:
   - "add": The operative received, fabricated, welded, built, completed, or added stock (e.g., "Completed 1 upper mesh, 2 lower mesh, 1 top steel, 1 bottom steel", "Added 10 base plates", "Built 4 corners", "Welded 6 upper mesh"). Note: "lower mesh" maps to "side mesh (lower mesh)" if present.
   - "subtract": The operative used, consumed, shipped, or pulled stock (e.g., "Used 2 kits of Mapei PU glue", "Pulled 2 rolls of green Mondo turf", "Sent 1 Super Panoramic steel kit").
 2. CONSUMABLE / TOOL / SUPPLY REQUESTS ("Be Water" Rule):
-  - If the operative asks for or says they need/are low on consumables, shop supplies, fuel/gas, blades, grinding discs, metal tabs, drills, or tools (e.g., "we need more grinding discs and tabs", "out of cutting blades", "need gas"), DO NOT guess a stock subtraction—list those items in "supply_requests" so they are logged to Daily Assignments.
+  - If the operative asks for or says they need/are low on consumables, binding wire, shop supplies, fuel/gas, blades, grinding discs, metal tabs, drills, or tools (e.g., "we need more grinding discs and tabs", "almost running out of binding wire", "out of cutting blades", "need gas"), DO NOT guess a stock subtraction—list those items in "supply_requests" so they are logged to Daily Assignments and dispatched to Warehouse.
 3. KIT-PACK ("QTY X") CONVERSION RULE:
   - Several SKUs have "kit_contains_pieces" (e.g., "CONS - Silicone Clear - QTY 16 - Tubes" has kit_contains_pieces=16, meaning 1 unit on the ledger = 1 court kit of 16 tubes; "CONS - Mapei 2k PU Glue - QTY 2 - 2 Gallon" = 1 kit of 2 tubs).
   - If the operative explicitly specifies individual pieces/tubes/bolts/washers/nuts that are a multiple of kit_contains_pieces (e.g., "32 tubes of clear silicone" on a QTY 16 SKU, or "4 tubs of Mapei glue" on a QTY 2 SKU), divide by kit_contains_pieces to output the kit count (e.g., 2) and explain briefly in "conversion_note" (e.g., "32 tubes = 2 kits of 16").
@@ -990,7 +1145,7 @@ Rules:
       "conversion_note": "string or null"
     }
   ],
-  "supply_requests": ["any consumable, tool, gas, disc, blade, drill, or tab requested"],
+  "supply_requests": ["any consumable, wire, tool, gas, disc, blade, drill, or tab requested"],
   "unmatched_mentions": ["any stock/fabrication item mentioned that had no plausible SKU match"]
 }`;
 
@@ -999,23 +1154,34 @@ Rules:
     const supplyRequests = Array.isArray(parsed?.supply_requests) ? parsed.supply_requests.filter(Boolean) : [];
     const unmatched = Array.isArray(parsed?.unmatched_mentions) ? parsed.unmatched_mentions.filter(Boolean) : [];
 
-    let supplyLogged = false;
+    let supplyLogRes = { ok: false, recordId: null };
     if (supplyRequests.length > 0) {
-      supplyLogged = await logUnmatchedOrSupplyRequestToLedger(config, {
+      supplyLogRes = await logUnmatchedOrSupplyRequestToLedger(config, {
         operativeName,
         workerRecord: resolvedWorkerRecord,
         siteRecord: resolvedSiteRecord,
         itemsRequested: supplyRequests,
         rawTranscript: cleanInput,
         tag: 'SUPPLY / CONSUMABLE REQUEST',
-        priority: 'Medium',
+        priority: 'High',
         airtableWriteWithAutoDrop
+      });
+      await fanOutSupplyOrLowStockAlert(config, {
+        existingAssignmentId: supplyLogRes.recordId || null,
+        operativeName,
+        speakerPhone,
+        siteRecord: resolvedSiteRecord,
+        itemsList: supplyRequests,
+        urgency: 'High',
+        titlePrefix: 'Supply / Consumable Request',
+        rawNote: cleanInput,
+        workersPool: workers
       });
     }
 
-    let unmatchedLogged = false;
+    let unmatchedLogRes = { ok: false, recordId: null };
     if (unmatched.length > 0) {
-      unmatchedLogged = await logUnmatchedOrSupplyRequestToLedger(config, {
+      unmatchedLogRes = await logUnmatchedOrSupplyRequestToLedger(config, {
         operativeName,
         workerRecord: resolvedWorkerRecord,
         siteRecord: resolvedSiteRecord,
@@ -1030,12 +1196,12 @@ Rules:
     if (updates.length === 0) {
       if (supplyRequests.length > 0) {
         return await reply(
-          `🧰 *TITAN OS | SUPPLY REQUEST LOGGED*\n` +
+          `🧰 *TITAN OS | SUPPLY REQUEST DISPATCHED*\n` +
           `──────────────────────────────\n` +
           `👤 *Requested By:* ${operativeName}\n` +
           `${supplyRequests.map(s => `• *${s}*`).join('\n')}\n` +
           `──────────────────────────────\n` +
-          `${supplyLogged ? '✅ Logged to `Daily Assignments` (Open).' : '⚠️ Noted, but could not write to `Daily Assignments`.'}`
+          `${supplyLogRes.ok ? '✅ Logged to `Daily Assignments` & broadcast to Warehouse/Supervisors.' : '⚠️ Broadcast sent, though `Daily Assignments` could not be written.'}`
         );
       }
 
@@ -1050,6 +1216,7 @@ Rules:
     const appliedLines = [];
     const fabricatedItems = [];
     const lowStockWarnings = [];
+    const lowStockPlainItems = [];
     const blockedByRoleLines = [];
     const failedLines = [];
 
@@ -1120,6 +1287,7 @@ Rules:
 
         if (nextQty <= 2 && (op === 'subtract' || nextQty === 0)) {
           lowStockWarnings.push(`• *${skuLabel}:* *${nextQty}* remaining`);
+          lowStockPlainItems.push(`${skuLabel} (${nextQty} left)`);
         }
       } else {
         failedLines.push(skuLabel);
@@ -1127,6 +1295,19 @@ Rules:
     }
 
     refreshInventoryCache(config, true).catch(() => {});
+
+    if (lowStockPlainItems.length > 0) {
+      fanOutSupplyOrLowStockAlert(config, {
+        operativeName,
+        speakerPhone,
+        siteRecord: resolvedSiteRecord,
+        itemsList: lowStockPlainItems,
+        urgency: 'High',
+        titlePrefix: 'Low / Zero Stock Tripwire',
+        rawNote: cleanInput,
+        workersPool: workers
+      }).catch(() => {});
+    }
 
     if (appliedLines.length === 0 && blockedByRoleLines.length > 0) {
       await logUnmatchedOrSupplyRequestToLedger(config, {
@@ -1162,16 +1343,16 @@ Rules:
       ? `\n💰 *Fabrication Piece Credit Logged (${operativeName}):* $${totalPieceCredit.toFixed(2)} CAD`
       : (fabricatedItems.length > 0 ? `\n🔨 *Fabrication Intake Logged:* Recorded to \`Daily Assignments\` (Hourly mode)` : '');
     const supplyBlock = supplyRequests.length > 0
-      ? `\n🧰 *Supply Request Logged:* ${supplyRequests.join(', ')}`
+      ? `\n🧰 *Supply Request Dispatched:* ${supplyRequests.join(', ')}`
       : '';
     const reorderBlock = lowStockWarnings.length > 0
-      ? `\n🔴 *LOW / ZERO STOCK ALERT:*\n${lowStockWarnings.join('\n')}`
+      ? `\n🔴 *LOW / ZERO STOCK ALERT (Warehouse Notified):*\n${lowStockWarnings.join('\n')}`
       : '';
     const roleBlockedFooter = blockedByRoleLines.length > 0
       ? `\n🔒 *Skipped (Requires Warehouse Pill):* ${blockedByRoleLines.join(', ')}`
       : '';
     const unmatchedFooter = unmatched.length > 0
-      ? `\n📝 *Logged Unmapped Phrase(s) to Daily Assignments:* ${unmatched.join(', ')}${unmatchedLogged ? '' : ' (local note)'}`
+      ? `\n📝 *Logged Unmapped Phrase(s) to Daily Assignments:* ${unmatched.join(', ')}${unmatchedLogRes.ok ? '' : ' (local note)'}`
       : '';
     const failedFooter = failedLines.length > 0
       ? `\n⚠️ *Failed Write:* ${failedLines.join(', ')}`
@@ -1196,12 +1377,13 @@ Rules:
 }
 
 /**
- * Unified Zero-UI Inventory Router (`handleInventoryMessage`) called by `server.js` V6.5.3:
+ * Unified Zero-UI Inventory Router (`handleInventoryMessage`) called by `server.js` V6.5.4:
  * Automatically classifies whether the caller is:
- * 1. Asking for the V1 Fabrication & Funded BPC Backlog Report
- * 2. Requesting consumables / shop tools (`handleSpokenSupplyRequest`)
- * 3. Reporting physical counts, welded piece intake, or stock pulls (`handleSpokenInventoryUpdate`)
- * 4. Querying current stock levels or the Weekly Count / Shortage Radar (`handleSpokenInventorySnapshot`)
+ * 1. Signing off or triggering the Orillia Pre-Paint 3-Point Welders' QC Gate (`handleOrilliaPrePaintQcGate`)
+ * 2. Asking for the V1 Fabrication & Funded BPC Backlog Report
+ * 3. Requesting consumables / binding wire / shop tools (`handleSpokenSupplyRequest`)
+ * 4. Reporting physical counts, welded piece intake, or stock pulls (`handleSpokenInventoryUpdate`)
+ * 5. Querying current stock levels or the Weekly Count / Shortage Radar (`handleSpokenInventorySnapshot`)
  */
 async function handleInventoryMessage(
   config,
@@ -1213,6 +1395,13 @@ async function handleInventoryMessage(
 ) {
   const txt = String(rawText || '').trim();
   const lower = txt.toLowerCase();
+
+  if (
+    typeof handleOrilliaPrePaintQcGate === 'function' &&
+    /\b(?:pre[-\s]?paint\s+qc|ready\s+for\s+(?:paint|jfab|galvaniz(?:ing|er))|qc\s+(?:gate|check)\s+(?:for\s+)?(?:paint|steel|court)|corner\s+tabs?\s+6|holes?\s+facing\s+up|rivnuts?\s+verified)\b/i.test(lower)
+  ) {
+    return await handleOrilliaPrePaintQcGate(config, txt, dispatchTarget, sendFn, callerIdentity, airtableWriteWithAutoDrop);
+  }
 
   if (/\b(?:fab(?:rication)?\s+report|bpc\s+backlog|weld(?:ing)?\s+pace|shop\s+output\s+report)\b/i.test(lower)) {
     return await handleSpokenFabricationReport(config, dispatchTarget, sendFn);
@@ -1232,7 +1421,7 @@ async function handleInventoryMessage(
   }
 
   const isSupplyRequest =
-    /\b(?:we\s+need|i\s+need|need\s+more|running\s+low\s+on|out\s+of\s+(?:grinding|cutting|blades?|discs?|wire|gas|gloves)|order\s+more|buy\s+more)\b/i.test(lower) &&
+    /\b(?:we\s+need|i\s+need|need\s+more|almost\s+running\s+out|running\s+low\s+on|running\s+out\s+of|out\s+of\s+(?:binding\s+wire|grinding|cutting|blades?|discs?|wire|gas|gloves|tabs|rivnuts?|end\s+caps?)|order\s+more|buy\s+more)\b/i.test(lower) &&
     !/\b(?:counted|completed|welded|built|fabricated|added|pulled|shipped|\bis\s+\d+)\b/i.test(lower);
 
   if (isSupplyRequest) {
@@ -1257,8 +1446,280 @@ async function handleInventoryQuery(config, rawText, dispatchTarget, sendFn) {
 // === END OF INVENTORY.JS CHUNK 1 OF 2 ===
 // === START OF INVENTORY.JS CHUNK 2 OF 2 ===
 // ====================================================================
-// 3. FLEET EQUIPMENT TRACKER, UNIFIED ROUTER & LINKED-RECORD RELOCATION ENGINE
+// 3. FLEET EQUIPMENT TRACKER, SHOP EQUIPMENT BREAKDOWN SPLIT & ORILLIA PRE-PAINT 3-POINT QC GATE
 // ====================================================================
+
+/**
+ * Orillia Pre-Paint 3-Point Welders' QC Gate:
+ * Prevents the top 3 historical shop-to-field escapes before raw steel leaves Orillia for
+ * JFab powder-coat or Cambridge galvanizing:
+ *   1. Corner tabs welded at exact 6" center spacing
+ *   2. Upper & lower frame holes oriented facing UP
+ *   3. Indoor vs. Outdoor rivnut & galvanizing spec verified against target build
+ */
+async function handleOrilliaPrePaintQcGate(
+  config,
+  rawTranscript,
+  dispatchTarget,
+  sendFn,
+  callerIdentity,
+  airtableWriteWithAutoDrop
+) {
+  const reply = (msg) => dispatchLocalizedLogisticsReply(config, dispatchTarget, sendFn, msg, callerIdentity);
+  const operativeName = callerIdentity?.name || 'Fabrication Crew';
+  const speakerPhone = String(callerIdentity?.phone || dispatchTarget || '').replace(/\D/g, '');
+
+  try {
+    const cleanInput = String(rawTranscript || '').trim();
+    const [workers, sites] = await Promise.all([
+      getWorkersLookup(config, false),
+      getSitesLookup(config, false)
+    ]);
+
+    let resolvedWorkerRecord = callerIdentity?.workerRecord || null;
+    if (!resolvedWorkerRecord?.id && operativeName && operativeName !== 'Fabrication Crew') {
+      resolvedWorkerRecord = workers.find(w =>
+        String(w.fields?.['Full Name'] || '').trim().toLowerCase() === operativeName.toLowerCase()
+      ) || null;
+    }
+
+    const factorySite = sites.find(s => String(s.fields?.['Site Name'] || '').trim().toLowerCase() === 'factory') || null;
+    const siteCatalog = sites
+      .filter(s => String(s.fields?.['Site Name'] || '').trim().toLowerCase() !== 'executive leadership')
+      .map(s => ({
+        id: s.id,
+        name: String(s.fields?.['Site Name'] || s.id).trim(),
+        model: String(s.fields?.['Model Type'] || '').trim(),
+        color: String(s.fields?.['Steel Color'] || '').trim()
+      }));
+
+    const prompt = `You are the Orillia Fabrication Pre-Paint Quality Gate for Bounce Padel.
+Operative: ${operativeName}
+Message: "${cleanInput}"
+Known Courts: ${JSON.stringify(siteCatalog)}
+
+Evaluate whether the operative is marking a fabricated padel court steel batch ready for paint (JFab) or galvanizing (Cambridge), and check whether they confirmed the 3 mandatory Pre-Paint QC checks:
+1. Corner tabs verified at 6" center
+2. Upper & lower frame holes facing UP
+3. Indoor vs. Outdoor rivnut / galvanizing spec verified
+
+ Note: If the operative explicitly says "all 3 QC checks passed", "pre-paint QC passed", "verified tabs, holes up, and rivnuts", or confirms all three items, mark all three booleans true. If they simply say "Court steel is ready for paint" without mentioning the 3 checks, set unmentioned booleans to false so Titan prompts them to verify before loading the trailer.
+
+Return STRICTLY JSON:
+{
+  "batch_or_court_label": "Court name, Kit #, or batch label (e.g. 'Court Batch #4' or matched court name)",
+  "matched_site_id": "exact id from Known Courts if a specific customer court was named, else null",
+  "destination_stage": "JFab Powder-Coat | Cambridge Galvanizing | Paint / Dispatch",
+  "paint_color": "Black | White | Navy | Galvanized | Unspecified",
+  "tabs_6in_verified": boolean,
+  "holes_facing_up_verified": boolean,
+  "rivnut_spec_verified": boolean,
+  "notes_or_missing_items": "any spoken caveats (e.g. 'still waiting on 2 entrance plates') or ''"
+}`;
+
+    let qc = {
+      batch_or_court_label: 'Orillia Steel Batch',
+      matched_site_id: null,
+      destination_stage: /galvaniz|cambridge/i.test(cleanInput) ? 'Cambridge Galvanizing' : 'JFab Powder-Coat',
+      paint_color: 'Unspecified',
+      tabs_6in_verified: /\b(?:all\s+3|qc\s+passed|tabs?\s+(?:at\s+)?6|corner\s+tabs?\s+(?:ok|good|verified|checked))\b/i.test(cleanInput),
+      holes_facing_up_verified: /\b(?:all\s+3|qc\s+passed|holes?\s+(?:facing\s+)?up)\b/i.test(cleanInput),
+      rivnut_spec_verified: /\b(?:all\s+3|qc\s+passed|rivnuts?\s+(?:ok|good|verified|checked|installed))\b/i.test(cleanInput),
+      notes_or_missing_items: ''
+    };
+
+    try {
+      const parsed = await callGeminiLogisticsJson(config, prompt);
+      if (parsed && typeof parsed === 'object') {
+        qc = {
+          ...qc,
+          ...parsed,
+          tabs_6in_verified: Boolean(parsed.tabs_6in_verified || qc.tabs_6in_verified),
+          holes_facing_up_verified: Boolean(parsed.holes_facing_up_verified || qc.holes_facing_up_verified),
+          rivnut_spec_verified: Boolean(parsed.rivnut_spec_verified || qc.rivnut_spec_verified)
+        };
+      }
+    } catch (aiErr) {
+      console.warn('[Orillia Pre-Paint QC AI Fallback]:', aiErr.message);
+    }
+
+    const targetSite = (qc.matched_site_id && sites.find(s => s.id === qc.matched_site_id)) || factorySite || null;
+    const isOutdoorTarget = targetSite && String(targetSite.fields?.['Model Type'] || '').toLowerCase().includes('outdoor');
+    const allThreePassed = Boolean(qc.tabs_6in_verified && qc.holes_facing_up_verified && qc.rivnut_spec_verified);
+    const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+
+    if (!allThreePassed) {
+      await createAirtableRecordWithIdSafe(config, 'Daily Assignments', {
+        'Date': todayIso,
+        'Assignment Type': 'Service',
+        'Task Category': 'Shop QA / Fabrication',
+        'Status': 'Open',
+        'Priority': 'High',
+        ...(resolvedWorkerRecord?.id ? { 'Worker': [resolvedWorkerRecord.id] } : {}),
+        ...(targetSite?.id ? { 'Sites': [targetSite.id] } : {}),
+        'Notes': `[JFAB CRATE GATE / ORILLIA PRE-PAINT HOLD] Ready=false | ${operativeName} (${qc.batch_or_court_label} -> ${qc.destination_stage}): Pending 3-Point Pre-Paint QC confirmation. Raw: "${cleanInput.slice(0, 200)}"`
+      }, airtableWriteWithAutoDrop);
+
+      const c1 = qc.tabs_6in_verified ? '✅' : '⬜';
+      const c2 = qc.holes_facing_up_verified ? '✅' : '⬜';
+      const c3 = qc.rivnut_spec_verified ? '✅' : '⬜';
+      const outdoorWarn = isOutdoorTarget
+        ? `\n⚠️ *Outdoor BPC Build:* Confirm top steel is routed for *Galvanizing* before powder-coat!`
+        : '';
+
+      return await reply(
+        `🛡️ *TITAN OS | ORILLIA PRE-PAINT 3-POINT QC GATE*\n` +
+        `──────────────────────────────\n` +
+        `🏗️ *Batch / Court:* *${qc.batch_or_court_label}*\n` +
+        `🚛 *Next Stage:* ${qc.destination_stage}${qc.paint_color && qc.paint_color !== 'Unspecified' ? ` (${qc.paint_color})` : ''}${outdoorWarn}\n` +
+        `──────────────────────────────\n` +
+        `${c1} *1. Corner Tabs:* Welded & verified at *6" center*\n` +
+        `${c2} *2. Frame Drainage / Orientation:* Upper & lower holes *facing UP*\n` +
+        `${c3} *3. Fastener Spec:* Indoor vs. Outdoor *rivnuts verified*\n` +
+        `──────────────────────────────\n` +
+        `🎙️ _Reply *"Pre-paint QC passed on ${qc.batch_or_court_label} — tabs 6 inch, holes up, rivnuts verified"* to release for transport._`
+      );
+    }
+
+    const caveatSuffix = qc.notes_or_missing_items
+      ? ` | Caveat: ${qc.notes_or_missing_items}`
+      : '';
+    const logRes = await createAirtableRecordWithIdSafe(config, 'Daily Assignments', {
+      'Date': todayIso,
+      'Assignment Type': 'Service',
+      'Task Category': 'Shop QA / Fabrication',
+      'Status': 'Open',
+      'Priority': 'High',
+      ...(resolvedWorkerRecord?.id ? { 'Worker': [resolvedWorkerRecord.id] } : {}),
+      ...(targetSite?.id ? { 'Sites': [targetSite.id] } : {}),
+      'Notes': `[ORILLIA PRE-PAINT QC PASSED] ${operativeName}: ${qc.batch_or_court_label} cleared 3/3 Pre-Paint QC -> Ready for ${qc.destination_stage} (${qc.paint_color || 'Standard'})${caveatSuffix}`
+    }, airtableWriteWithAutoDrop);
+
+    const notified = await fanOutSupplyOrLowStockAlert(config, {
+      existingAssignmentId: logRes.recordId || null,
+      operativeName,
+      speakerPhone,
+      siteRecord: targetSite,
+      itemsList: [
+        `${qc.batch_or_court_label} — Cleared 3/3 Pre-Paint QC (6" tabs, holes UP, rivnuts)`,
+        `Ready for ${qc.destination_stage}${qc.paint_color && qc.paint_color !== 'Unspecified' ? ` (${qc.paint_color})` : ''}`
+      ],
+      urgency: 'High',
+      titlePrefix: 'Pre-Paint QC Cleared (Ready to Haul)',
+      rawNote: qc.notes_or_missing_items || cleanInput,
+      workersPool: workers
+    });
+
+    return await reply(
+      `✅ *TITAN OS | ORILLIA PRE-PAINT QC CLEARED (3/3)*\n` +
+      `──────────────────────────────\n` +
+      `🏗️ *Batch / Court:* *${qc.batch_or_court_label}*\n` +
+      `🚛 *Cleared For:* ${qc.destination_stage}${qc.paint_color && qc.paint_color !== 'Unspecified' ? ` (${qc.paint_color})` : ''}\n` +
+      `• ✅ Corner tabs verified at 6" center\n` +
+      `• ✅ Upper & lower frame holes facing UP\n` +
+      `• ✅ Indoor/Outdoor rivnut spec verified\n` +
+      (qc.notes_or_missing_items ? `⚠️ *Note:* ${qc.notes_or_missing_items}\n` : '') +
+      (notified.length > 0 ? `📣 *Transport Alerted:* ${notified.length} Supervisor/Warehouse lead(s)\n` : '') +
+      `──────────────────────────────\n` +
+      `🟢 Released for flatbed loading.`
+    );
+  } catch (err) {
+    console.error('[Orillia Pre-Paint QC Gate Error]:', err.message);
+    return await reply(`⚠️ Could not process Pre-Paint QC Gate: ${err.message}`);
+  }
+}
+
+/**
+ * Shop / Facility Equipment Breakdown Handler (Orillia Forklift, MIG Welder, Band Saw, Compressor, Pressure Pipe):
+ * Keeps shop machinery repairs isolated from field padel court maintenance so `@Maintenance`
+ * (9 field turf/glass techs) is never spammed when the Orillia forklift or welder needs service.
+ */
+async function handleShopEquipmentBreakdownReport(
+  config,
+  rawTranscript,
+  boundSite,
+  callerIdentity,
+  dispatchTarget,
+  sendFn,
+  airtableWriteWithAutoDrop
+) {
+  const reply = (msg) => dispatchLocalizedLogisticsReply(config, dispatchTarget, sendFn, msg, callerIdentity);
+  const operativeName = callerIdentity?.name || 'Shop Operative';
+  const speakerPhone = String(callerIdentity?.phone || dispatchTarget || '').replace(/\D/g, '');
+
+  try {
+    const cleanInput = String(rawTranscript || '').trim();
+    const [assets, sites, workers] = await Promise.all([
+      refreshEquipmentCache(config, true),
+      getSitesLookup(config, false),
+      getWorkersLookup(config, false)
+    ]);
+
+    const factorySite = sites.find(s => String(s.fields?.['Site Name'] || '').trim().toLowerCase() === 'factory') || boundSite || null;
+    let resolvedWorkerRecord = callerIdentity?.workerRecord || null;
+    if (!resolvedWorkerRecord?.id && operativeName) {
+      resolvedWorkerRecord = workers.find(w =>
+        String(w.fields?.['Full Name'] || '').trim().toLowerCase() === operativeName.toLowerCase()
+      ) || null;
+    }
+
+    const lower = cleanInput.toLowerCase();
+    const matchedAsset = assets.find(a => {
+      const aName = String(a.fields?.['Asset Name'] || a.fields?.['Name'] || '').trim().toLowerCase();
+      return aName.length >= 4 && (lower.includes(aName) || (aName.includes('forklift') && lower.includes('forklift')) || (aName.includes('trailer') && lower.includes('trailer')));
+    }) || null;
+
+    const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+    if (matchedAsset?.id) {
+      await patchAirtableRecordSafe(config, 'Equipment', matchedAsset.id, {
+        'Status': 'Needs Service',
+        'Last Note': `[SHOP_EQUIPMENT_MAINTENANCE ${todayIso}] ${operativeName}: ${cleanInput.slice(0, 220)}`
+      }, airtableWriteWithAutoDrop).catch(() => {});
+      refreshEquipmentCache(config, true).catch(() => {});
+    }
+
+    const equipLabel = matchedAsset
+      ? String(matchedAsset.fields?.['Asset Name'] || matchedAsset.fields?.['Name']).trim()
+      : 'Shop / Facility Machinery';
+
+    const logRes = await createAirtableRecordWithIdSafe(config, 'Daily Assignments', {
+      'Date': todayIso,
+      'Assignment Type': 'Service',
+      'Task Category': 'Shop QA / Fabrication',
+      'Status': 'Open',
+      'Priority': 'High',
+      ...(resolvedWorkerRecord?.id ? { 'Worker': [resolvedWorkerRecord.id] } : {}),
+      ...(factorySite?.id ? { 'Sites': [factorySite.id] } : {}),
+      'Notes': `[SHOP_EQUIPMENT_MAINTENANCE] ${operativeName} (${equipLabel}): "${cleanInput.slice(0, 260)}"`
+    }, airtableWriteWithAutoDrop);
+
+    const notified = await fanOutSupplyOrLowStockAlert(config, {
+      existingAssignmentId: logRes.recordId || null,
+      operativeName,
+      speakerPhone,
+      siteRecord: factorySite,
+      itemsList: [`${equipLabel} — Out of Service / Needs Repair`],
+      urgency: 'High',
+      titlePrefix: 'Shop Equipment Breakdown',
+      rawNote: cleanInput,
+      workersPool: workers
+    });
+
+    return await reply(
+      `🔧 *TITAN OS | SHOP EQUIPMENT BREAKDOWN LOGGED*\n` +
+      `──────────────────────────────\n` +
+      `🏭 *Asset:* *${equipLabel}*\n` +
+      `👤 *Reported By:* ${operativeName}\n` +
+      `📝 *Issue:* "${cleanInput.slice(0, 180)}"\n` +
+      (notified.length > 0 ? `📣 *Alerted:* Warehouse & Supervisors (${notified.length} notified — field court techs excluded)\n` : '') +
+      `──────────────────────────────\n` +
+      `✅ Logged under \`Shop QA / Fabrication\` so it doesn't collide with customer court maintenance.`
+    );
+  } catch (err) {
+    console.error('[Shop Equipment Breakdown Error]:', err.message);
+    return await reply(`⚠️ Could not log shop equipment issue: ${err.message}`);
+  }
+}
 
 async function handleSpokenEquipmentQuery(config, queryText, dispatchTarget, sendFn, callerIdentity, airtableWriteWithAutoDrop) {
   const reply = (msg) => dispatchLocalizedLogisticsReply(config, dispatchTarget, sendFn, msg, callerIdentity);
@@ -1390,7 +1851,7 @@ ${boundSiteHint}
 Input: "${cleanInput}"
 
 Match each relocated asset (trailer, glass mover/lifter, forklift, power broom, drill, laser level) to the Equipment Catalog and its destination to the Sites Catalog.
-- Note: "Factory" is in Sites Catalog if registered; if user says "yard", "shop", or "unassigned" and no Yard site exists, match "Factory" if available or set site_id to null.
+- Note: "Factory" is in Sites Catalog if registered; if user says "yard", "shop", "Orillia", or "unassigned" and no Yard site exists, match "Factory" if available or set site_id to null.
 - If the operative says they brought an asset "here" or "on-site" without naming another site, bind it to Active Bound Court if one is active.
 
 Equipment Catalog:
@@ -1437,7 +1898,7 @@ Return STRICTLY JSON:
       if (!resolvedSite && rel.destination_label) {
         const destLower = String(rel.destination_label).trim().toLowerCase();
         resolvedSite = sites.find(s => String(s.fields?.['Site Name'] || '').trim().toLowerCase() === destLower) || null;
-        if (!resolvedSite && (destLower === 'yard' || destLower === 'shop' || destLower === 'warehouse')) {
+        if (!resolvedSite && (destLower === 'yard' || destLower === 'shop' || destLower === 'orillia' || destLower === 'warehouse')) {
           resolvedSite = sites.find(s => String(s.fields?.['Site Name'] || '').trim().toLowerCase() === 'factory') || null;
         }
         if (!resolvedSite && (destLower === 'here' || destLower === 'on site' || destLower === 'on-site') && boundSite?.id) {
@@ -1458,7 +1919,7 @@ Return STRICTLY JSON:
       }
       if (resolvedSite?.id) {
         patch['Current Location'] = [resolvedSite.id];
-      } else if (/yard|factory|shop|unassigned|home/i.test(destLabel)) {
+      } else if (/yard|factory|shop|orillia|unassigned|home/i.test(destLabel)) {
         patch['Current Location'] = [];
       }
 
@@ -1490,7 +1951,7 @@ Return STRICTLY JSON:
 }
 
 /**
- * Unified Zero-UI Equipment Router (`handleEquipmentMessage`) called by `server.js` V6.5.3:
+ * Unified Zero-UI Equipment Router (`handleEquipmentMessage`) called by `server.js` V6.5.4:
  * Signature: `(config, rawText, boundSite, callerIdentity, dispatchTarget, sendFn, airtableWriteWithAutoDrop)`
  */
 async function handleEquipmentMessage(
@@ -1509,8 +1970,25 @@ async function handleEquipmentMessage(
     txt.endsWith('?') ||
     /^(?:where\s+is|where\s+are|who\s+has|locate|find|show|list|check|what\s+equipment|fleet\s+status)\b/i.test(lower);
 
+  const isShopMachineryBreakdown =
+    !isPureQuestion &&
+    /\b(?:forklift|mig\s*welder|welder|welding\s+machine|band\s*saw|cold\s*saw|air\s*compressor|pressure\s*pipe|shop\s+heater|overhead\s+door|crane|flatbed\s+brake)\b/i.test(lower) &&
+    /\b(?:broke|broken|down|leaking|burst|not\s+working|stopped\s+working|won'?t\s+start|dead|flat\s+tire|hydraulic|needs?\s+(?:repair|service|fixing))\b/i.test(lower);
+
+  if (isShopMachineryBreakdown) {
+    return await handleShopEquipmentBreakdownReport(
+      config,
+      txt,
+      boundSite,
+      callerIdentity,
+      dispatchTarget,
+      sendFn,
+      airtableWriteWithAutoDrop
+    );
+  }
+
   const hasRelocationVerb =
-    /\b(?:is\s+at|are\s+at|moved\s+to|taking\s+.*\s+to|dropped\s+.*\s+at|parked\s+at|left\s+.*\s+at|brought\s+.*\s+(?:to|here)|back\s+at\s+(?:the\s+)?(?:factory|yard|shop))\b/i.test(lower);
+    /\b(?:is\s+at|are\s+at|moved\s+to|taking\s+.*\s+to|dropped\s+.*\s+at|parked\s+at|left\s+.*\s+at|brought\s+.*\s+(?:to|here)|back\s+at\s+(?:the\s+)?(?:factory|yard|shop|orillia))\b/i.test(lower);
 
   if (!isPureQuestion && hasRelocationVerb) {
     const enrichedIdentity = callerIdentity
@@ -1751,6 +2229,7 @@ async function processMilestoneBOMDeduction(config, siteRecord, gateNumber) {
     }
 
     const depletedAlerts = [];
+    const depletedPlainItems = [];
 
     for (const entry of targetsToDeduct) {
       const qtyKey = getQtyOnHandFieldKey(entry.rec);
@@ -1764,13 +2243,14 @@ async function processMilestoneBOMDeduction(config, siteRecord, gateNumber) {
           console.log(`[BOM Engine] Auto-deducted ${entry.deduct} from "${getSkuName(entry.rec)}" (${currentQty} -> ${newQty}) for ${siteName} Gate ${gNum}`);
           if (newQty <= 1) {
             depletedAlerts.push(`• *${getSkuName(entry.rec)}:* ${currentQty} ➡️ *${newQty}* remaining`);
+            depletedPlainItems.push(`${getSkuName(entry.rec)} (${newQty} left after ${siteName})`);
           }
         }
       }
     }
 
-    // Proactive Window-Aware Zero-UI Reorder Alert to HQ when autonomous BOM depletion hits critical 0-1 stock
-    if (depletedAlerts.length > 0 && config?.meta?.targetVerifiedPhone) {
+    // Proactive Window-Aware Reorder Fan-Out to Warehouse & HQ when autonomous BOM depletion hits critical 0-1 stock
+    if (depletedAlerts.length > 0) {
       const modeNote = gNum === 6
         ? ` — ${lightsLower.includes('perimeter') ? 'Perimeter Lighting' : 'LED Lighting'}`
         : (isOutdoorBpc ? ' — Outdoor Galvanized' : '');
@@ -1782,13 +2262,26 @@ async function processMilestoneBOMDeduction(config, siteRecord, gateNumber) {
         `──────────────────────────────\n` +
         `_Yard stock hit critical threshold after autonomous BOM deduction._`;
 
-      await sendWindowAwareOpsAlertOrText(
-        config,
-        config.meta.targetVerifiedPhone,
-        alertBody,
-        `BOM Reorder Tripwire — ${siteName}`,
-        depletedAlerts.join(' | ').replace(/[*_]/g, '')
-      );
+      const workersPool = await getWorkersLookup(config, false).catch(() => []);
+      const fanned = await fanOutSupplyOrLowStockAlert(config, {
+        operativeName: 'Titan BOM Engine',
+        siteRecord,
+        itemsList: depletedPlainItems,
+        urgency: 'High',
+        titlePrefix: 'BOM Reorder Tripwire',
+        rawNote: `Triggered at ${siteName} (Milestone ${gNum})`,
+        workersPool
+      });
+
+      if (fanned.length === 0 && config?.meta?.targetVerifiedPhone) {
+        await sendWindowAwareOpsAlertOrText(
+          config,
+          config.meta.targetVerifiedPhone,
+          alertBody,
+          `BOM Reorder Tripwire — ${siteName}`,
+          depletedPlainItems.join(' | ').slice(0, 140)
+        );
+      }
     }
 
     return true;
@@ -1850,15 +2343,20 @@ async function buildFabricationAndBacklogReport(config, options = {}) {
     const annualBenchmarkCourts = Math.max(1, Number(options.annualBenchmarkCourts || 52));
 
     const pieceTallies = new Map();
+    let prePaintQcCleared7d = 0;
 
     for (const rec of assignments) {
       const f = rec?.fields || {};
       const notes = String(f['Notes'] || '');
-      if (!notes.includes('[FABRICATION PIECE LOG]')) continue;
-
       const dateStr = String(f['Date'] || '').trim();
       const parsedMs = dateStr ? Date.parse(`${dateStr}T12:00:00Z`) : NaN;
-      if (Number.isFinite(parsedMs) && parsedMs < sevenDaysAgoMs) continue;
+      const within7d = !Number.isFinite(parsedMs) || parsedMs >= sevenDaysAgoMs;
+
+      if (within7d && notes.includes('[ORILLIA PRE-PAINT QC PASSED]')) {
+        prePaintQcCleared7d += 1;
+      }
+
+      if (!within7d || !notes.includes('[FABRICATION PIECE LOG]')) continue;
 
       const bodyPart = notes.split(':').slice(1).join(':');
       const regex = /(\d+(?:\.\d+)?)x\s+([^|@(\n]+)/g;
@@ -1938,10 +2436,20 @@ async function buildFabricationAndBacklogReport(config, options = {}) {
       ? Array.from(pieceTallies.entries()).map(([k, v]) => `• *${k}:* +${v} built (7d)`).join('\n')
       : `• _No [FABRICATION PIECE LOG] entries recorded in the last 7 days._`;
 
+    const qcBadgeLine = prePaintQcCleared7d > 0
+      ? `\n🛡️ *Pre-Paint 3-Point QC Batches Cleared (7d):* *${prePaintQcCleared7d}*`
+      : '';
+
     const openSupplyReqs = assignments.filter(r => {
       const f = r?.fields || {};
       return String(f['Status'] || '').toLowerCase() === 'open' &&
              String(f['Notes'] || '').includes('[SUPPLY / CONSUMABLE REQUEST]');
+    });
+
+    const openShopEquipIssues = assignments.filter(r => {
+      const f = r?.fields || {};
+      return String(f['Status'] || '').toLowerCase() === 'open' &&
+             String(f['Notes'] || '').includes('[SHOP_EQUIPMENT_MAINTENANCE]');
     });
 
     const supplySection = openSupplyReqs.length > 0
@@ -1949,10 +2457,15 @@ async function buildFabricationAndBacklogReport(config, options = {}) {
         openSupplyReqs.slice(0, 5).map(r => `• ${String(r.fields?.['Notes'] || '').split('| Raw:')[0].replace('[SUPPLY / CONSUMABLE REQUEST]', '').trim()}`).join('\n')
       : '';
 
+    const shopEquipSection = openShopEquipIssues.length > 0
+      ? `\n🔧 *OPEN ORILLIA SHOP EQUIPMENT HOLDS (${openShopEquipIssues.length}):*\n` +
+        openShopEquipIssues.slice(0, 4).map(r => `• ${String(r.fields?.['Notes'] || '').replace('[SHOP_EQUIPMENT_MAINTENANCE]', '').trim().slice(0, 140)}`).join('\n')
+      : '';
+
     return (
       `🏭 *TITAN OS | V1 FABRICATION & BPC BACKLOG REPORT*\n` +
       `──────────────────────────────\n` +
-      `🔨 *7-Day Shop Output:*\n${weeklyBuiltLines}\n` +
+      `🔨 *7-Day Shop Output:*\n${weeklyBuiltLines}${qcBadgeLine}\n` +
       `📈 *Est. Court Run-Rate:* ~${fullCourtEquivalentThisWeek} court-eq/wk (~${annualizedPace}/yr)\n` +
       `${volumeSignal}\n\n` +
       `💰 *FUNDED BPC PIPELINE (${totalFundedBacklogCourts} Courts — Excludes 3rd-Party):*\n` +
@@ -1962,7 +2475,7 @@ async function buildFabricationAndBacklogReport(config, options = {}) {
       `• *Backlog Clearance:* ${weeksAtCurrentPace}\n\n` +
       `🏗️ *KEY FABRICATED STOCK ON HAND:*\n` +
       `${shopStockLines.length > 0 ? shopStockLines.join('\n') : '• _Verify shop SKU titles in Inventory._'}` +
-      `${supplySection}\n` +
+      `${supplySection}${shopEquipSection}\n` +
       `──────────────────────────────`
     ).slice(0, 4000);
   } catch (err) {
@@ -2050,6 +2563,9 @@ module.exports = {
   refreshInventoryCache,
   refreshEquipmentCache,
   evaluateInventoryWritePermissions,
+  fanOutSupplyOrLowStockAlert,
+  handleOrilliaPrePaintQcGate,
+  handleShopEquipmentBreakdownReport,
   handleInventoryMessage,
   handleInventoryQuery,
   handleSpokenInventorySnapshot,
