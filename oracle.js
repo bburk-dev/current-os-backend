@@ -1,17 +1,22 @@
+// === START OF ORACLE.JS (1 OF 1) ===
 /**
- * TITAN OS V6.5.3 — TECHNICAL ORACLE RAG ENGINE
+ * TITAN OS V6.5.7 — TECHNICAL ORACLE RAG ENGINE & USPA vs. HURRICANE BLUEPRINT ISOLATION
  * Module: oracle.js
- * Purpose: Gemini File API Ingestion, Single-Flight RAM Caching, Explicit AbortController
- *          Timeouts, Adaptive 10-Min Pro->Flash 503 Circuit Breaker, Bound-Site Spec
- *          Context Injection (Standard / Indoor Super Panoramic / Hurricane / Perimeter Lighting),
+ * Purpose: Gemini File API Ingestion (`syncOracleDocs`), Single-Flight RAM Caching,
+ *          Explicit AbortController Timeouts, Adaptive 10-Min Pro->Flash 503 Circuit Breaker,
+ *          Strict USPA Standard (`Standard Bounce Padel Court USPA.pdf` / `Standard Engineering Plans`)
+ *          vs. Hurricane (`HurricaneBouncePadelCourtStampedUSPA.pdf` / `Hurricane Foundation Plans`)
+ *          `Model Type` & `file_uri` Isolation (preventing 160-mph Hurricane specs from bleeding
+ *          into Standard USPA lookups even when "USPA" appears inside Hurricane filenames),
+ *          Zero-Extra-API-Call `[ORACLE_HOT_PATCH]` / `Oracle Docs -> Notes` Live Addendum Injection,
  *          Clickable Blueprint PDF Delivery, Defensive 48-Hour File API TTL Self-Healing,
- *          Supabase Dark Matter Knowledge-Gap Capture, and Full `queryOracle` +
- *          `answerTechnicalQuestion` + `handleOracleQuery` Interface Parity with server.js V6.5.3.
+ *          Supabase Dark Matter Knowledge-Gap Capture + `/clinic` Telemetry Hooks, and Full
+ *          `queryOracle` + `answerTechnicalQuestion` + `handleOracleQuery` Parity with server.js V6.5.7.
  */
 
 const fetch = globalThis.fetch || require('node-fetch');
 
-let metrics;
+let metrics = null;
 try {
   metrics = require('./metrics');
 } catch (e) {
@@ -27,8 +32,27 @@ const PRO_CIRCUIT_COOLDOWN_MS = 10 * 60 * 1000; // 10-minute cooldown on Gemini 
 let proCircuitOpenUntil = 0;
 
 // ====================================================================
-// 0. RESILIENT NETWORK TRANSPORT & PRO->FLASH CIRCUIT BREAKER
+// 0. RESILIENT NETWORK TRANSPORT, TELEMETRY & PRO->FLASH CIRCUIT BREAKER
 // ====================================================================
+
+function recordOracleMetric(metricName, count = 1, detail = '') {
+  try {
+    if (metrics && typeof metrics.incrementMetric === 'function') {
+      metrics.incrementMetric(metricName, count, detail);
+    }
+  } catch (e) {}
+}
+
+function sanitizeOracleUtf8(rawInput = '') {
+  const s = String(rawInput ?? '');
+  if (!s) return '';
+  if (!/[\u00C2-\u00F4][\u0080-\u00BF]/.test(s)) return s;
+  try {
+    const repaired = Buffer.from(s, 'latin1').toString('utf8');
+    if (!repaired.includes('\uFFFD')) return repaired;
+  } catch (e) {}
+  return s;
+}
 
 function isProCircuitOpen() {
   return Date.now() < proCircuitOpenUntil;
@@ -36,6 +60,7 @@ function isProCircuitOpen() {
 
 function tripProCircuit(reason) {
   proCircuitOpenUntil = Date.now() + PRO_CIRCUIT_COOLDOWN_MS;
+  recordOracleMetric('gemini_flash_failovers', 1, `Oracle: ${reason}`);
   console.warn(`[Oracle Circuit Breaker] Tripped gemini-2.5-pro cooldown for 10m (${reason}). Routing directly to gemini-2.5-flash.`);
 }
 
@@ -89,8 +114,9 @@ function buildGeminiModelCandidates(config) {
   return candidates;
 }
 
-async function logOracleKnowledgeGapToDarkMatter(config, userQuery, boundSite = null) {
+async function logOracleKnowledgeGapToDarkMatter(config, userQuery, boundSite = null, modelScope = 'STANDARD_USPA') {
   try {
+    recordOracleMetric('oracle_knowledge_gaps', 1, String(userQuery || '').slice(0, 80));
     const supaUrl = String(config?.supabase?.url || process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
     const supaKey = String(config?.supabase?.serviceRoleKey || process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
     const tableName = String(config?.supabase?.tableDarkMatter || 'dark_matter_vault').trim();
@@ -98,7 +124,7 @@ async function logOracleKnowledgeGapToDarkMatter(config, userQuery, boundSite = 
 
     const siteName = boundSite?.fields?.['Site Name']
       ? String(boundSite.fields['Site Name']).trim()
-      : 'Oracle Field Query';
+      : `Oracle Field Query (${modelScope})`;
 
     await fetchWithExponentialBackoff(`${supaUrl}/rest/v1/${tableName}`, {
       method: 'POST',
@@ -113,7 +139,7 @@ async function logOracleKnowledgeGapToDarkMatter(config, userQuery, boundSite = 
         worker_name: 'Technical Oracle',
         category: 'ORACLE_KNOWLEDGE_GAP',
         raw_text: String(userQuery).slice(0, 500),
-        distilled_context: `Unanswered blueprint query flagged for Oracle Docs backlog: "${String(userQuery).slice(0, 240)}"`
+        distilled_context: `[ORACLE BLUEPRINT GAP | Scope=${modelScope}] Unanswered blueprint query flagged for Oracle Docs backlog: "${String(userQuery).slice(0, 220)}"`
       })
     }, 1, 8000);
   } catch (err) {
@@ -122,13 +148,202 @@ async function logOracleKnowledgeGapToDarkMatter(config, userQuery, boundSite = 
 }
 
 // ====================================================================
-// 1. KNOWLEDGE BASE SYNCHRONIZATION (AIRTABLE -> GEMINI FILE API)
+// 1. BLUEPRINT MODEL-FAMILY CLASSIFIER & USPA vs. HURRICANE ISOLATION
 // ====================================================================
 
 /**
- * Synchronizes technical blueprints, hurricane stamps, foundation drawings, lighting specs,
- * and sample estimates from Airtable "Oracle Docs" into the Google Gemini File API.
- * Uses a single-flight lock to prevent overlapping sync collisions.
+ * Classifies an ingested `Oracle Docs` file descriptor into its structural model family:
+ *  - `'HURRICANE'`: Any title/filename/model tag containing `hurricane` (checked FIRST so
+ *    `HurricaneBouncePadelCourtStampedUSPA.pdf` never misclassifies as Standard USPA!).
+ *  - `'SINGLES'`: Any title/filename/model tag explicitly for `singles` courts.
+ *  - `'STANDARD_USPA'`: Standard Super Panoramic / USPA engineering & foundation blueprints
+ *    (`Standard Bounce Padel Court USPA.pdf`, `Standard Court Engineering Plans.pdf`,
+ *    `BPC Foundation Drawings.pdf`).
+ *  - `'SHARED'`: Cross-model specs (`Bounce Lighting Specs.pdf`, `BPC Brochure.pdf`, `Sample Estimate.pdf`).
+ */
+function classifyOracleDocModelFamily(doc) {
+  if (!doc) return 'SHARED';
+  const explicitTag = String(doc.modelTag || '').trim().toUpperCase();
+  if (explicitTag === 'HURRICANE' || explicitTag === 'SINGLES' || explicitTag === 'STANDARD_USPA' || explicitTag === 'SHARED') {
+    return explicitTag;
+  }
+
+  const hay = `${doc.title || ''} ${doc.name || ''} ${doc.filename || ''}`.toLowerCase();
+
+  // CRITICAL ORDERING: Check "hurricane" BEFORE "uspa" because HurricaneBouncePadelCourtStampedUSPA.pdf contains both!
+  if (/\bhurricane\b/.test(hay)) {
+    return 'HURRICANE';
+  }
+  if (/\bsingles?\b/.test(hay)) {
+    return 'SINGLES';
+  }
+  if (/\b(?:standard|uspa|foundation|engineering|super\s*panoramic|panoramic\s*court|structural)\b/.test(hay)) {
+    return 'STANDARD_USPA';
+  }
+  return 'SHARED';
+}
+
+/**
+ * Resolves the active structural model scope (`STANDARD_USPA` | `HURRICANE` | `SINGLES` | `COMPARISON`)
+ * from BOTH the user's question AND the bound court's Airtable `Model Type` (V6.5.7 Section 1D):
+ * 1. Explicit comparison questions ("difference between standard and hurricane", "compare USPA vs hurricane")
+ *    keep BOTH families (`COMPARISON`).
+ * 2. Explicit model mention in the question overrides the bound site (so an installer standing at a
+ *    Standard court can still explicitly ask "What is the Hurricane footing depth?").
+ * 3. Otherwise, inherits the bound court's `Sites -> Model Type` (`Hurricane` vs `Singles` vs `Standard / USPA`).
+ * 4. Unbound queries that do NOT mention Hurricane/160mph high-wind default to `STANDARD_USPA` so
+ *    160-mph Hurricane footing/anchor schedules never bleed into everyday Bounce Padel shop & field lookups.
+ */
+function resolveOracleModelScope(userQuery = '', boundSite = null) {
+  const qLower = String(userQuery || '').toLowerCase();
+  const siteModelRaw = String(boundSite?.fields?.['Model Type'] || '').trim();
+  const siteModelLower = siteModelRaw.toLowerCase();
+
+  const queryMentionsHurricane = /\b(?:hurricane|160\s*mph|150\s*mph|miami[-\s]*dade|high[-\s]*wind\s+stamp(?:ed)?|coastal\s+hurricane)\b/i.test(qLower);
+  const queryMentionsSingles = /\bsingles?\s+(?:court|padel|panoramic|plan|blueprint|slab|foundation)\b|\bfor\s+singles\b/i.test(qLower);
+  const queryMentionsStandard = /\b(?:standard\s+(?:court|uspa|bounce|panoramic|plan|foundation|slab)|super\s+panoramic|uspa\s+standard|non[-\s]*hurricane|regular\s+court|\bp1\b|\bp2\b|\bp3\b|\bp4\b|\bs6\b|\bc2\b|\bc3\b|\bd12\b)\b/i.test(qLower);
+  const queryAsksComparison =
+    (queryMentionsHurricane && (queryMentionsStandard || queryMentionsSingles)) ||
+    (/\b(?:compare|comparison|difference\s+between|vs\.?|versus)\b/i.test(qLower) && /\bhurricane\b/i.test(qLower));
+
+  if (queryAsksComparison) {
+    return {
+      scope: 'COMPARISON',
+      label: 'Standard / USPA vs. Hurricane Comparison',
+      source: 'explicit_query_comparison',
+      siteModelRaw
+    };
+  }
+
+  if (queryMentionsHurricane) {
+    return {
+      scope: 'HURRICANE',
+      label: 'Hurricane Stamped High-Wind Court',
+      source: 'explicit_query',
+      siteModelRaw
+    };
+  }
+
+  if (queryMentionsSingles) {
+    return {
+      scope: 'SINGLES',
+      label: 'Singles Panoramic Court',
+      source: 'explicit_query',
+      siteModelRaw
+    };
+  }
+
+  if (queryMentionsStandard) {
+    return {
+      scope: 'STANDARD_USPA',
+      label: 'Standard / USPA Super Panoramic Court',
+      source: 'explicit_query',
+      siteModelRaw
+    };
+  }
+
+  // Inherit from bound court's Airtable `Model Type`
+  if (siteModelLower.includes('hurricane')) {
+    return {
+      scope: 'HURRICANE',
+      label: `Hurricane Court (${siteModelRaw})`,
+      source: 'bound_site_model',
+      siteModelRaw
+    };
+  }
+
+  if (siteModelLower.includes('single')) {
+    return {
+      scope: 'SINGLES',
+      label: `Singles Court (${siteModelRaw})`,
+      source: 'bound_site_model',
+      siteModelRaw
+    };
+  }
+
+  if (boundSite?.fields?.['Site Name']) {
+    return {
+      scope: 'STANDARD_USPA',
+      label: siteModelRaw ? `Standard / USPA (${siteModelRaw})` : 'Standard / USPA Super Panoramic Court',
+      source: 'bound_site_model',
+      siteModelRaw
+    };
+  }
+
+  // Unbound default: isolate to Standard / USPA so Hurricane specs never bleed into general shop/field lookups
+  return {
+    scope: 'STANDARD_USPA',
+    label: 'Standard / USPA Super Panoramic Baseline',
+    source: 'default_uspa_isolation',
+    siteModelRaw: ''
+  };
+}
+
+/**
+ * Filters `fileList` according to the resolved `modelScope` so incompatible structural blueprints
+ * are physically omitted from the Gemini `file_data` payload (true RAG isolation, not prompt-only!).
+ * Includes a defensive non-empty guard so if a scope's dedicated PDFs aren't uploaded yet, it
+ * retains `fileList` rather than failing empty.
+ */
+function isolateOracleFilesForModelScope(fileList = [], modelScopeObj = { scope: 'STANDARD_USPA' }) {
+  if (!Array.isArray(fileList) || fileList.length === 0) return [];
+  const scope = modelScopeObj?.scope || 'STANDARD_USPA';
+
+  if (scope === 'COMPARISON') {
+    return fileList;
+  }
+
+  let isolated = [];
+  if (scope === 'HURRICANE') {
+    isolated = fileList.filter(doc => {
+      const fam = classifyOracleDocModelFamily(doc);
+      return fam === 'HURRICANE' || fam === 'SHARED';
+    });
+    const hasHurricaneDoc = isolated.some(doc => classifyOracleDocModelFamily(doc) === 'HURRICANE');
+    if (!hasHurricaneDoc) return fileList;
+    return isolated;
+  }
+
+  if (scope === 'SINGLES') {
+    // Singles builds use Singles drawings + Standard USPA hardware/lighting details, strictly excluding Hurricane 160-mph plans
+    isolated = fileList.filter(doc => {
+      const fam = classifyOracleDocModelFamily(doc);
+      return fam === 'SINGLES' || fam === 'STANDARD_USPA' || fam === 'SHARED';
+    });
+    return isolated.length > 0 ? isolated : fileList;
+  }
+
+  // Default: `STANDARD_USPA` — strictly exclude `HURRICANE` blueprints!
+  isolated = fileList.filter(doc => {
+    const fam = classifyOracleDocModelFamily(doc);
+    return fam === 'STANDARD_USPA' || fam === 'SHARED';
+  });
+
+  const hasStandardStructuralDoc = isolated.some(doc => classifyOracleDocModelFamily(doc) === 'STANDARD_USPA');
+  if (!hasStandardStructuralDoc) {
+    return fileList;
+  }
+
+  // When both `Standard Bounce Padel Court USPA.pdf` and legacy `Standard Court Engineering Plans.pdf` exist,
+  // place `Standard Bounce Padel Court USPA.pdf` first so primary citations favor the newest USPA blueprint set.
+  isolated.sort((a, b) => {
+    const aUspa = /uspa/i.test(`${a.title} ${a.filename}`) && !/hurricane/i.test(`${a.title} ${a.filename}`) ? 1 : 0;
+    const bUspa = /uspa/i.test(`${b.title} ${b.filename}`) && !/hurricane/i.test(`${b.title} ${b.filename}`) ? 1 : 0;
+    return bUspa - aUspa;
+  });
+
+  return isolated;
+}
+
+// ====================================================================
+// 2. KNOWLEDGE BASE SYNCHRONIZATION (AIRTABLE -> GEMINI FILE API)
+// ====================================================================
+
+/**
+ * Synchronizes technical blueprints (`Standard Bounce Padel Court USPA.pdf`, `Standard Engineering Plans`,
+ * `Foundation Plans`, `Hurricane Engineering Plans`, `Hurricane Foundation Plans`, `Lighting Specs`,
+ * `Brochure`, `Sample Estimate`) AND any `[ORACLE_HOT_PATCH]` / `Notes` addenda from Airtable
+ * `Oracle Docs` into the Google Gemini File API.
  *
  * Accepts either:
  * - `syncOracleDocs(config, setOracleFileURIsCallback)`
@@ -211,14 +426,18 @@ async function syncOracleDocs(config, forceOrCallback = null) {
 
       for (const rec of records) {
         const f = rec?.fields || {};
+        if (f['Active'] === false || f['Archived'] === true) continue;
+
         const attachments = f['Attachments'] || f['Attachment'] || f['Document'] || f['Files'] || [];
-        const docTitle = String(f['Name'] || f['Title'] || 'Technical Document').trim();
+        const docTitle = sanitizeOracleUtf8(String(f['Name'] || f['Title'] || 'Technical Document').trim());
+        const rawDocNotes = sanitizeOracleUtf8(String(f['Notes'] || f['Addendum'] || f['Hot Patch'] || '').trim());
+        const explicitModelField = String(f['Model Type'] || f['Court Model'] || '').trim();
 
         if (!Array.isArray(attachments) || attachments.length === 0) continue;
 
         for (const att of attachments) {
           const downloadUrl = att?.url;
-          const fileName = String(att?.filename || 'manual.pdf').trim();
+          const fileName = sanitizeOracleUtf8(String(att?.filename || 'manual.pdf').trim());
           const mimeType = String(att?.type || '').toLowerCase();
           const isPdf =
             mimeType === 'application/pdf' ||
@@ -226,6 +445,11 @@ async function syncOracleDocs(config, forceOrCallback = null) {
             fileName.toLowerCase().endsWith('.pdf');
 
           if (!downloadUrl || !isPdf) continue;
+
+          let explicitModelTag = '';
+          if (/hurricane/i.test(explicitModelField)) explicitModelTag = 'HURRICANE';
+          else if (/single/i.test(explicitModelField)) explicitModelTag = 'SINGLES';
+          else if (/standard|uspa|panoramic/i.test(explicitModelField)) explicitModelTag = 'STANDARD_USPA';
 
           for (let attempt = 1; attempt <= 3; attempt++) {
             try {
@@ -268,15 +492,20 @@ async function syncOracleDocs(config, forceOrCallback = null) {
 
               const uploadData = await uploadRes.json();
               if (uploadData?.file?.uri) {
-                newUris.push({
+                const descriptor = {
+                  recordId: rec.id || null,
                   uri: uploadData.file.uri,
                   name: docTitle,
                   title: docTitle,
                   filename: fileName,
                   mimeType: 'application/pdf',
-                  downloadUrl
-                });
-                console.log(`[Oracle Engine] Successfully ingested: "${docTitle}" (${fileName})`);
+                  downloadUrl,
+                  hotPatchNotes: rawDocNotes || '',
+                  modelTag: explicitModelTag || ''
+                };
+                descriptor.modelFamily = classifyOracleDocModelFamily(descriptor);
+                newUris.push(descriptor);
+                console.log(`[Oracle Engine] Successfully ingested: "${docTitle}" (${fileName}) [Family=${descriptor.modelFamily}]`);
                 break;
               }
             } catch (fetchErr) {
@@ -322,7 +551,7 @@ function getOracleFileURIs() {
 }
 
 // ====================================================================
-// 2. CORE GROUNDED BLUEPRINT QUERY ENGINE (`queryOracle` & `handleOracleQuery`)
+// 3. CORE GROUNDED BLUEPRINT QUERY ENGINE (`queryOracle` & `handleOracleQuery`)
 // ====================================================================
 
 function normalizeOracleDescriptorList(rawList) {
@@ -334,36 +563,56 @@ function normalizeOracleDescriptorList(rawList) {
         return {
           uri: item.trim(),
           title: `Blueprint Document #${idx + 1}`,
+          name: `Blueprint Document #${idx + 1}`,
           filename: `blueprint_${idx + 1}.pdf`,
           mimeType: 'application/pdf',
-          downloadUrl: null
+          downloadUrl: null,
+          hotPatchNotes: '',
+          modelFamily: 'SHARED'
         };
       }
       const uri = String(item.uri || item.fileUri || '').trim();
       if (!uri) return null;
-      const title = String(item.title || item.name || item.filename || `Blueprint Document #${idx + 1}`).trim();
-      const filename = String(item.filename || `${title.replace(/[^A-Za-z0-9._-]+/g, '_')}.pdf`).trim();
-      return {
+      const title = sanitizeOracleUtf8(String(item.title || item.name || item.filename || `Blueprint Document #${idx + 1}`).trim());
+      const filename = sanitizeOracleUtf8(String(item.filename || `${title.replace(/[^A-Za-z0-9._-]+/g, '_')}.pdf`).trim());
+      const normalized = {
+        recordId: item.recordId || null,
         uri,
         title,
+        name: title,
         filename,
         mimeType: item.mimeType || 'application/pdf',
-        downloadUrl: item.downloadUrl || item.url || null
+        downloadUrl: item.downloadUrl || item.url || null,
+        hotPatchNotes: sanitizeOracleUtf8(String(item.hotPatchNotes || '')),
+        modelTag: item.modelTag || ''
       };
+      normalized.modelFamily = item.modelFamily || classifyOracleDocModelFamily(normalized);
+      return normalized;
     })
     .filter(Boolean);
 }
 
-function buildBoundSiteEngineeringContext(boundSite) {
-  if (!boundSite || !boundSite.fields) return '';
+function buildBoundSiteEngineeringContext(boundSite, modelScopeObj) {
+  const scopeBanner =
+    `ACTIVE STRUCTURAL BLUEPRINT SCOPE: ${modelScopeObj.label} [${modelScopeObj.scope}]\n` +
+    (modelScopeObj.scope === 'STANDARD_USPA'
+      ? `(Hurricane 160-mph blueprints have been intentionally isolated out of this lookup so Standard / USPA structural & foundation specs remain 100% pure.)\n`
+      : (modelScopeObj.scope === 'HURRICANE'
+          ? `(Standard non-Hurricane structural plans have been isolated out of this lookup so 160-mph Hurricane stamped specs govern.)\n`
+          : ''));
+
+  if (!boundSite || !boundSite.fields) {
+    return `\n${scopeBanner}`;
+  }
+
   const f = boundSite.fields;
-  const siteName = String(f['Site Name'] || '').trim();
-  if (!siteName) return '';
+  const siteName = sanitizeOracleUtf8(String(f['Site Name'] || '').trim());
+  if (!siteName) return `\n${scopeBanner}`;
 
   const details = [
     `Active Court: ${siteName}`,
     f['Manufacturer'] ? `Manufacturer: ${f['Manufacturer']}` : null,
-    f['Model Type'] ? `Model Type: ${f['Model Type']}` : null,
+    f['Model Type'] ? `Model Type: ${f['Model Type']}` : 'Model Type: Standard / USPA',
     f['Foundation Type'] ? `Foundation Type: ${f['Foundation Type']}` : null,
     f['Steel Color'] ? `Steel Color: ${f['Steel Color']}` : null,
     f['Turf Supplier'] || f['Turf Color']
@@ -373,26 +622,54 @@ function buildBoundSiteEngineeringContext(boundSite) {
     f['Half-Load Zone'] ? `Half-Load Zone: ${f['Half-Load Zone']}` : null
   ].filter(Boolean);
 
-  return `\nACTIVE BOUND COURT CONTEXT:\n${details.join(' | ')}\n(Tailor your blueprint lookup to this court's Model Type, Foundation Type, and Lighting Configuration unless the installer explicitly asks about a different court model.)\n`;
+  return (
+    `\n${scopeBanner}` +
+    `ACTIVE BOUND COURT CONTEXT:\n${details.join(' | ')}\n` +
+    `(Tailor your blueprint answer strictly to this court's Model Type, Foundation Type, and Lighting Configuration unless the installer explicitly asks about another model.)\n`
+  );
 }
 
-function matchDirectDocumentDownloadCard(userQuery, fileList) {
+function buildScopedHotPatchAddendumBlock(scopedFiles = []) {
+  const notesBlocks = scopedFiles
+    .filter(d => d.hotPatchNotes && d.hotPatchNotes.trim().length > 0)
+    .map(d => `• [${d.title} — Field/Architect Addendum]: ${d.hotPatchNotes.trim().slice(0, 600)}`);
+
+  if (notesBlocks.length === 0) return '';
+  return (
+    `\nVERIFIED ARCHITECT HOT-PATCH ADDENDA (FROM AIRTABLE ORACLE DOCS NOTES — SUPERSEDES AMBIGUOUS DRAWING CALLOUTS):\n` +
+    `${notesBlocks.join('\n')}\n`
+  );
+}
+
+function matchDirectDocumentDownloadCard(userQuery, fullFileList, modelScopeObj) {
   const lQuery = String(userQuery || '').toLowerCase();
   const isDirectDocRequest =
     /\b(send|get|download|pdf|blueprint|drawing|plan|brochure|stamped)\b/i.test(lQuery) &&
-    !/\b(how|why|what|calculate|torque|psi|mpa|concrete|cure|dimension|thickness|spacing|wind|bolt|many)\b/i.test(lQuery);
+    !/\b(how|why|what|calculate|torque|psi|mpa|concrete|cure|dimension|thickness|spacing|wind|bolt|many|size|weight)\b/i.test(lQuery);
 
   if (!isDirectDocRequest) return null;
 
-  const matchedDoc = fileList.find(d => {
+  const wantsHurricane = modelScopeObj?.scope === 'HURRICANE' || /\bhurricane\b/i.test(lQuery);
+  const candidatePool = wantsHurricane
+    ? fullFileList
+    : fullFileList.filter(d => classifyOracleDocModelFamily(d) !== 'HURRICANE');
+  const pool = candidatePool.length > 0 ? candidatePool : fullFileList;
+
+  const matchedDoc = pool.find(d => {
     const tLower = String(d.title || '').toLowerCase();
     const fLower = String(d.filename || '').toLowerCase();
+    const fam = classifyOracleDocModelFamily(d);
+
+    if (!wantsHurricane && fam === 'HURRICANE') return false;
+
     return (
       (tLower && (lQuery.includes(tLower) || tLower.split(/\s+/).filter(w => w.length >= 4).every(w => lQuery.includes(w)))) ||
       (fLower && lQuery.includes(fLower)) ||
-      (/\bhurricane\b/i.test(lQuery) && /\bfoundation\b/i.test(lQuery) && /hurricane.*foundation/i.test(tLower)) ||
-      (/\bhurricane\b/i.test(lQuery) && !/\bfoundation\b/i.test(lQuery) && /hurricane.*engineering/i.test(tLower)) ||
-      (!/\bhurricane\b/i.test(lQuery) && /\bfoundation\b/i.test(lQuery) && /^foundation plans/i.test(tLower)) ||
+      (wantsHurricane && /\bfoundation\b/i.test(lQuery) && /hurricane.*foundation/i.test(`${tLower} ${fLower}`)) ||
+      (wantsHurricane && !/\bfoundation\b/i.test(lQuery) && fam === 'HURRICANE') ||
+      (!wantsHurricane && /\buspa\b/i.test(lQuery) && /uspa/i.test(`${tLower} ${fLower}`) && fam === 'STANDARD_USPA') ||
+      (!wantsHurricane && /\b(?:standard|engineering)\b/i.test(lQuery) && fam === 'STANDARD_USPA' && !/foundation/i.test(tLower)) ||
+      (!wantsHurricane && /\bfoundation\b/i.test(lQuery) && /foundation/i.test(`${tLower} ${fLower}`) && fam === 'STANDARD_USPA') ||
       (/\blight/i.test(lQuery) && /light/i.test(tLower)) ||
       (/\bbrochure\b/i.test(lQuery) && /brochure/i.test(tLower))
     );
@@ -405,6 +682,7 @@ function matchDirectDocumentDownloadCard(userQuery, fileList) {
     `──────────────────────────────\n` +
     `📄 *Document:* ${matchedDoc.title}\n` +
     `📎 *File:* \`${matchedDoc.filename}\`\n` +
+    `🏷️ *Model Scope:* ${matchedDoc.modelFamily === 'HURRICANE' ? 'Hurricane Stamped' : 'Standard / USPA'}\n` +
     `──────────────────────────────\n` +
     `🔗 *Click to Download Official PDF:*\n` +
     `${matchedDoc.downloadUrl}\n\n` +
@@ -413,17 +691,17 @@ function matchDirectDocumentDownloadCard(userQuery, fileList) {
 }
 
 /**
- * Pure string-returning Technical Oracle RAG engine called directly by `server.js` V6.5.3:
+ * Pure string-returning Technical Oracle RAG engine called directly by `server.js` V6.5.7:
  * `oracle.queryOracle(CONFIG, trimmed, getActiveOracleURIs(), site)`
  * Returns a complete WhatsApp-formatted Markdown card (so `server.js` can mirror it into the
- * caller's spoken language `['en','es','fr','sw','hi']` before sending).
+ * caller's spoken language `['en','es','fr','sw','hi','pa']` before sending).
  */
 async function queryOracle(config, rawQuestionOrNlp, externalOracleUris = null, boundSite = null, isRetry = false) {
-  let externalNormalized = normalizeOracleDescriptorList(externalOracleUris);
-  let internalNormalized = normalizeOracleDescriptorList(activeOracleURIs);
+  const externalNormalized = normalizeOracleDescriptorList(externalOracleUris);
+  const internalNormalized = normalizeOracleDescriptorList(activeOracleURIs);
 
-  // Merge rich metadata (title, filename, downloadUrl) from internal cache when external list only passed `{ uri }`
-  let fileList = externalNormalized.length > 0
+  // Merge rich metadata (title, filename, downloadUrl, hotPatchNotes, modelFamily) from internal cache
+  let fullFileList = externalNormalized.length > 0
     ? externalNormalized.map(ext => {
         const matchInternal = internalNormalized.find(i => i.uri === ext.uri);
         return matchInternal ? { ...ext, ...matchInternal, uri: ext.uri } : ext;
@@ -432,13 +710,13 @@ async function queryOracle(config, rawQuestionOrNlp, externalOracleUris = null, 
 
   const isStale = lastSyncTimestamp > 0 && (Date.now() - lastSyncTimestamp > RESYNC_INTERVAL_MS);
 
-  if (fileList.length === 0 || isStale) {
+  if (fullFileList.length === 0 || isStale) {
     console.log('[Oracle Engine] Memory empty or >24h stale on inbound query. Synchronizing Oracle Docs...');
     const synced = await syncOracleDocs(config, true);
-    fileList = normalizeOracleDescriptorList(synced);
+    fullFileList = normalizeOracleDescriptorList(synced);
   }
 
-  if (fileList.length === 0) {
+  if (fullFileList.length === 0) {
     return (
       `⚠️ *TITAN OS | TECHNICAL ORACLE*\n` +
       `──────────────────────────────\n` +
@@ -447,10 +725,14 @@ async function queryOracle(config, rawQuestionOrNlp, externalOracleUris = null, 
     );
   }
 
+  let resolvedBoundSite = boundSite || null;
   let userQuery = 'Explain structural specifications.';
   if (typeof rawQuestionOrNlp === 'string' && rawQuestionOrNlp.trim().length > 0) {
     userQuery = rawQuestionOrNlp.trim();
   } else if (typeof rawQuestionOrNlp === 'object' && rawQuestionOrNlp !== null) {
+    if (!resolvedBoundSite && (rawQuestionOrNlp.site || rawQuestionOrNlp.boundSite)) {
+      resolvedBoundSite = rawQuestionOrNlp.site || rawQuestionOrNlp.boundSite;
+    }
     userQuery =
       rawQuestionOrNlp.transcript_en ||
       rawQuestionOrNlp.update_note ||
@@ -462,13 +744,15 @@ async function queryOracle(config, rawQuestionOrNlp, externalOracleUris = null, 
   userQuery = userQuery.replace(/^\/(docs|specs|plan|plans|oracle)\s*/i, '').trim();
   if (!userQuery) userQuery = 'Explain structural specifications.';
 
-  const directDownloadCard = matchDirectDocumentDownloadCard(userQuery, fileList);
+  // V6.5.7 Section 1D: Resolve Model Scope & Isolate Attached `file_uri` Blueprints!
+  const modelScopeObj = resolveOracleModelScope(userQuery, resolvedBoundSite);
+  const directDownloadCard = matchDirectDocumentDownloadCard(userQuery, fullFileList, modelScopeObj);
   if (directDownloadCard) {
-    if (metrics && typeof metrics.incrementMetric === 'function') {
-      metrics.incrementMetric('oracle_queries');
-    }
+    recordOracleMetric('oracle_queries', 1);
     return directDownloadCard;
   }
+
+  const scopedFileList = isolateOracleFilesForModelScope(fullFileList, modelScopeObj);
 
   const apiKey = String(config?.gemini?.apiKey || process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
@@ -476,9 +760,13 @@ async function queryOracle(config, rawQuestionOrNlp, externalOracleUris = null, 
     return `⚠️ Technical Oracle query failed: Gemini API configuration missing.`;
   }
 
-  const siteContextBlock = buildBoundSiteEngineeringContext(boundSite);
+  const siteContextBlock = buildBoundSiteEngineeringContext(resolvedBoundSite, modelScopeObj);
+  const hotPatchBlock = buildScopedHotPatchAddendumBlock(scopedFileList);
+  const attachedDocInventory = scopedFileList
+    .map((d, i) => `${i + 1}. "${d.title}" (File: ${d.filename} | Scope: ${d.modelFamily})`)
+    .join('\n');
 
-  const parts = fileList.map(item => ({
+  const parts = scopedFileList.map(item => ({
     file_data: {
       mime_type: item.mimeType || 'application/pdf',
       file_uri: item.uri
@@ -487,14 +775,16 @@ async function queryOracle(config, rawQuestionOrNlp, externalOracleUris = null, 
 
   const prompt =
     `You are the Lead Structural Engineer and Master Technical Oracle for Bounce Padel Courts.\n` +
-    `Answer the installer or executive's field engineering question based STRICTLY and EXCLUSIVELY on the attached proprietary engineering blueprints, foundation drawings, USPA Hurricane stamped plans, lighting specifications, and court manuals.\n` +
-    `${siteContextBlock}\n` +
+    `Answer the installer, shop fabricator, or executive's field engineering question based STRICTLY and EXCLUSIVELY on the attached proprietary engineering blueprints, foundation drawings, lighting specifications, and verified architect hot-patch addenda.\n` +
+    `${siteContextBlock}` +
+    `\nATTACHED BLUEPRINTS IN THIS SCOPED LOOKUP:\n${attachedDocInventory}\n` +
+    `${hotPatchBlock}\n` +
     `STRICT ENGINEERING RULES:\n` +
-    `1. Ground every single number, dimension, bolt diameter/embedment, concrete thickness/PSI/MPa, wind-load rating, glass thickness/tolerance, LED wattage/mounting height, and adhesive cure rule directly in the attached documents.\n` +
-    `2. Cite the specific document name inline where each specification comes from (e.g., *Standard Engineering Plans*, *Foundation Plans*, *Hurricane Engineering Plans*, *Lighting Specs*).\n` +
-    `3. Where Standard Super Panoramic specs differ from Hurricane Stamped specs, clearly distinguish them so field crews never mix anchor or footing schedules.\n` +
+    `1. Ground every single number, dimension, piece count (e.g., P1..P4 frames, C2/C3 columns, S6 spliced truss halves, D12 light post extensions), bolt diameter/embedment, concrete thickness/PSI/MPa, wind-load rating, glass thickness/tolerance, LED wattage/mounting height, and adhesive cure rule directly in the attached documents.\n` +
+    `2. Cite the specific document title inline where each specification comes from (e.g., *Standard Bounce Padel Court USPA*, *Standard Engineering Plans*, *Foundation Plans*, *Hurricane Engineering Plans*, *Lighting Specs*).\n` +
+    `3. NEVER mix Hurricane 160-mph anchor/column/footing schedules into a Standard / USPA lookup (and when comparing both models, label Standard / USPA vs. Hurricane bullets separately).\n` +
     `4. If the answer cannot be verified within the attached documents, state clearly: "Not specified in active technical documentation." Never guess or invent engineering tolerances.\n` +
-    `5. Format with clean, concise WhatsApp Markdown bullets built for trade installers standing on a concrete slab.\n\n` +
+    `5. Format with clean, concise WhatsApp Markdown bullets built for trade installers and welders.\n\n` +
     `Question: "${userQuery}"`;
 
   parts.push({ text: prompt });
@@ -535,12 +825,11 @@ async function queryOracle(config, rawQuestionOrNlp, externalOracleUris = null, 
 
         if (isExpiredFile && !isRetry) {
           console.warn('[Oracle Engine] Detected expired/invalid Gemini File API URIs (48h TTL). Forcing fresh File API re-upload...');
-          let refreshedList = [];
           if (typeof config?.syncOracleDocs === 'function') {
             await config.syncOracleDocs(true).catch(() => {});
           }
-          refreshedList = await syncOracleDocs(config, true);
-          return await queryOracle(config, userQuery, refreshedList, boundSite, true);
+          const refreshedList = await syncOracleDocs(config, true);
+          return await queryOracle(config, userQuery, refreshedList, resolvedBoundSite, true);
         }
 
         if (candidate.label === 'gemini-2.5-pro' && (status === 503 || status === 429 || status === 500 || status === 504)) {
@@ -556,44 +845,46 @@ async function queryOracle(config, rawQuestionOrNlp, externalOracleUris = null, 
       }
 
       const data = await res.json();
-      const answer = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+      const answer = sanitizeOracleUtf8(String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim());
       if (!answer) {
         lastErrorText = `${candidate.label} returned empty response`;
         continue;
       }
 
-      if (metrics && typeof metrics.incrementMetric === 'function') {
-        metrics.incrementMetric('oracle_queries');
-      }
+      recordOracleMetric('oracle_queries', 1);
 
       if (/not specified in active technical documentation/i.test(answer)) {
-        logOracleKnowledgeGapToDarkMatter(config, userQuery, boundSite).catch(() => {});
+        logOracleKnowledgeGapToDarkMatter(config, userQuery, resolvedBoundSite, modelScopeObj.scope).catch(() => {});
       }
 
-      // Surface concise, clickable PDF links only for the most relevant blueprints so WhatsApp cards stay scannable under 4,000 chars
+      // Surface clickable PDF links strictly from the isolated `scopedFileList` so Hurricane PDFs never appear under a Standard USPA answer!
       const answerLower = answer.toLowerCase();
-      const citedDocs = fileList.filter(d =>
+      const citedDocs = scopedFileList.filter(d =>
         d.downloadUrl &&
         (answerLower.includes(String(d.title || '').toLowerCase()) ||
          answerLower.includes(String(d.filename || '').toLowerCase().replace(/\.pdf$/i, '')))
       );
-      const docsToShow = (citedDocs.length > 0 ? citedDocs : fileList.filter(d => d.downloadUrl)).slice(0, 4);
+      const docsToShow = (citedDocs.length > 0 ? citedDocs : scopedFileList.filter(d => d.downloadUrl)).slice(0, 4);
 
       const docCitations = docsToShow.length > 0
-        ? `\n\n──────────────────────────────\n📚 *Referenced Blueprints:*\n` +
+        ? `\n\n──────────────────────────────\n📚 *Referenced Blueprints (${modelScopeObj.scope === 'HURRICANE' ? 'Hurricane Scope' : (modelScopeObj.scope === 'COMPARISON' ? 'Comparison Scope' : 'Standard / USPA Scope')}):*\n` +
           docsToShow.map(d => `• *${d.title}* (\`${d.filename}\`)\n  ${d.downloadUrl}`).join('\n')
         : '';
 
-      const boundBadge = boundSite?.fields?.['Site Name']
-        ? `🏟️ *Court Context:* ${String(boundSite.fields['Site Name']).trim()}${boundSite.fields['Model Type'] ? ` _(${boundSite.fields['Model Type']})_` : ''}\n──────────────────────────────\n`
+      const scopeHintFooter = modelScopeObj.source === 'default_uspa_isolation'
+        ? `\n_Scope: Standard / USPA baseline (mention "Hurricane" for 160-mph stamped plans)._`
         : '';
+
+      const boundBadge = resolvedBoundSite?.fields?.['Site Name']
+        ? `🏟️ *Court Context:* ${sanitizeOracleUtf8(String(resolvedBoundSite.fields['Site Name']).trim())} _(${modelScopeObj.label})_\n──────────────────────────────\n`
+        : `📐 *Blueprint Scope:* ${modelScopeObj.label}\n──────────────────────────────\n`;
 
       return (
         `🧠 *TITAN OS | TECHNICAL ORACLE*\n` +
         `──────────────────────────────\n` +
         `${boundBadge}` +
         `${answer}` +
-        `${docCitations}`
+        `${docCitations}${scopeHintFooter}`
       ).slice(0, 3950);
     } catch (err) {
       lastErrorText = `${candidate.label}: ${err.message}`;
@@ -610,17 +901,21 @@ async function queryOracle(config, rawQuestionOrNlp, externalOracleUris = null, 
 }
 
 /**
- * Alias matching `server.js` V6.5.3 secondary fallback (`oracle.answerTechnicalQuestion`)
+ * Alias matching `server.js` V6.5.7 secondary fallback (`oracle.answerTechnicalQuestion`)
  */
 async function answerTechnicalQuestion(config, rawQuestion, oracleFileURIs = null, boundSite = null) {
   return await queryOracle(config, rawQuestion, oracleFileURIs, boundSite, false);
 }
 
 /**
- * Legacy push-style wrapper (`handleOracleQuery`) preserved for full backward compatibility
+ * Push-style wrapper (`handleOracleQuery`) preserved with `boundSite` option support
  */
-async function handleOracleQuery(config, nlp, dispatchTarget, oracleFileURIs = null, sendWhatsAppMessage, isRetry = false) {
-  const boundSite = (typeof nlp === 'object' && nlp !== null) ? (nlp.site || nlp.boundSite || null) : null;
+async function handleOracleQuery(config, nlp, dispatchTarget, oracleFileURIs = null, sendWhatsAppMessage, isRetryOrBoundSite = false) {
+  const explicitSite = (isRetryOrBoundSite && typeof isRetryOrBoundSite === 'object' && isRetryOrBoundSite.fields)
+    ? isRetryOrBoundSite
+    : null;
+  const isRetry = isRetryOrBoundSite === true;
+  const boundSite = explicitSite || ((typeof nlp === 'object' && nlp !== null) ? (nlp.site || nlp.boundSite || null) : null);
   const responseCard = await queryOracle(config, nlp, oracleFileURIs, boundSite, isRetry);
   if (typeof sendWhatsAppMessage === 'function') {
     if (sendWhatsAppMessage.length >= 3) {
@@ -632,9 +927,13 @@ async function handleOracleQuery(config, nlp, dispatchTarget, oracleFileURIs = n
 }
 
 module.exports = {
+  classifyOracleDocModelFamily,
+  resolveOracleModelScope,
+  isolateOracleFilesForModelScope,
   syncOracleDocs,
   getOracleFileURIs,
   queryOracle,
   answerTechnicalQuestion,
   handleOracleQuery
 };
+// === END OF ORACLE.JS (1 OF 1) ===
