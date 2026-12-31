@@ -1,31 +1,38 @@
-// === START OF INVENTORY.JS CHUNK 1 OF 2 ===
+// === START OF INVENTORY.JS CHUNK 1 OF 3 ===
 /**
- * TITAN OS V6.5.4 — HEADLESS INVENTORY, LIVE CONSUMABLE & LOW-STOCK WHATSAPP FAN-OUT,
+ * TITAN OS V6.5.7 — HEADLESS INVENTORY, USPA 8-PIECE SHOP ACCUMULATOR BRIDGE,
+ * LIVE CONSUMABLE & LOW-STOCK WHATSAPP FAN-OUT, OPTIONAL BASE-PLATE ISOLATION,
  * ORILLIA PRE-PAINT 3-POINT QC GATE, SHOP vs. FIELD EQUIPMENT MAINTENANCE SPLIT,
- * FLEET EQUIPMENT TRACKER, FABRICATION INTAKE, 3-MODE LIGHTING BOM (GATES 2, 5, 6, 7),
- * 5-LANG MIRROR, BOOKKEEPING DIGEST & V1 BPC BACKLOG ENGINE
- * Module: inventory.js (CHUNK 1 OF 2)
+ * FLEET EQUIPMENT TRACKER, 3-MODE LIGHTING BOM (GATES 2, 5, 6, 7),
+ * 6-LANG MIRROR, AMERICA/TORONTO CLOCK LOCK, BOOKKEEPING DIGEST & V1 BPC BACKLOG ENGINE
+ * Module: inventory.js (CHUNK 1 OF 3)
  * Purpose: Isolated RAM Cache-Aside for Inventory & Serialized Fleet Equipment,
  *          Unified Conversational Routers (`handleInventoryMessage` & `handleEquipmentMessage`),
+ *          USPA Standard Court 8-Piece Shop Accumulator Bridge (`mapInventorySkuToUspaPieceCode`
+ *          with `QTY 4` Light-Post Kit Unwrapping + Mixed Weld/Supply Voice Clause Forwarding),
+ *          Optional `FAB - Base plates` Exclusion from Core BOM, `/fab` Bottlenecks & Red Low-Stock Alarms,
+ *          Single-Pass `'Logistics'` Task Category Alignment (Zero HTTP 422 Auto-Drop Noise in `/clinic`),
  *          Live Claimable WhatsApp Fan-Out to Central Warehouse / Supervisor / Executive on
- *          Shop & Field Supply/Consumable Requests (`binding wire`, `grinding discs`, `steel`,
- *          `silicone`, `tabs`) & Low/Zero-Stock Count Thresholds, Orillia `@factory` / `@orillia`
- *          / `@shop` / `@welders` Alias Binding, Orillia Pre-Paint 3-Point Welders' QC Gate,
- *          Shop Equipment Breakdown Triage (Forklift / Welder / Compressor vs. Court Maintenance),
- *          Adaptive 10-Min Pro->Flash 503 Circuit Breaker, Kit-Pack ('QTY X') vs. Loose Piece
- *          Spoken Math, 5-Language Scribe & Reply Mirror (en, es, fr-CA, sw, hi),
- *          Role-Scoped Mutation Guards ('Central Warehouse and Inventory' for set/subtract,
- *          'Fabrication' additive intake for welders even while hourly), Deterministic Outdoor
- *          Galvanized Gate 2 + 3-Mode Gate 6 Lighting + Gate 5 Glass + Gate 7 Turf/Glue/Silicone
- *          BOM Depletion, Non-Blocking QBO QtyOnHand Sync via finance.js, Month-End Bookkeeping
- *          Digest (Vanessa), and V1 Fabrication & Funded BPC Backlog Report.
+ *          Shop & Field Supply/Consumable Requests (`binding wire`, `grinding discs`, `MIG wire`,
+ *          `shielding gas`, `silicone`, `tabs`) & Low/Zero-Stock Count Thresholds,
+ *          Orillia `@factory` / `@orillia` / `@shop` / `@welders` Alias Binding,
+ *          Adaptive 10-Min Pro->Flash 503 Circuit Breaker + Zero-LLM `/clinic` Telemetry Hooks,
+ *          6-Language Scribe & Reply Mirror (en, es, fr-CA, sw, hi, pa),
+ *          America/Toronto Fiscal Year-End Date Lock, and Non-Blocking QBO QtyOnHand Sync.
  */
 
-let financeModule;
+let financeModule = null;
 try {
   financeModule = require('./finance');
 } catch (e) {
   financeModule = null;
+}
+
+let metricsModule = null;
+try {
+  metricsModule = require('./metrics');
+} catch (e) {
+  metricsModule = null;
 }
 
 const INVENTORY_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -47,9 +54,114 @@ const ramState = {
   dailyAssignmentsLastFetched: 0
 };
 
+/**
+ * Canonical USPA Standard Court 8-Piece Shop Welding Recipe (`Standard Bounce Padel Court USPA.pdf`).
+ * Note:
+ *  - `C1` Net Tensioning Posts (`enabled: false`) are excluded (third-party purchased via Sodex/ATR/Odear).
+ *  - `FAB - Base plates` are excluded (optional temporary-court add-on).
+ *  - Weights sum to 100.0% (28.0 + 16.0 + 18.0 + 6.0 + 12.0 + 9.5 + 6.5 + 4.0).
+ */
+const USPA_STANDARD_COURT_PIECE_RECIPE = {
+  P1_GLASS_FRAME: {
+    key: 'P1_GLASS_FRAME',
+    code: 'P1',
+    label: '2m x 3m 12mm Glass HSS Frames',
+    perCourt: 18,
+    weightPct: 28.0,
+    configurable: false
+  },
+  P2_SMALL_MESH: {
+    key: 'P2_SMALL_MESH',
+    code: 'P2',
+    label: '2m x 1m Upper Small Mesh Frames',
+    perCourt: 22,
+    weightPct: 16.0,
+    configurable: false
+  },
+  P3_LARGE_MESH: {
+    key: 'P3_LARGE_MESH',
+    code: 'P3',
+    label: '2m x 3m Large Side Mesh Frames',
+    perCourt: 8,
+    weightPct: 18.0,
+    configurable: false
+  },
+  P4_SIDE_MESH: {
+    key: 'P4_SIDE_MESH',
+    code: 'P4',
+    label: '1m x 2m Entrance Side Mesh Frames',
+    perCourt: 4,
+    weightPct: 6.0,
+    configurable: false
+  },
+  TRUSS_HALF: {
+    key: 'TRUSS_HALF',
+    code: 'S6',
+    label: "16'-4 13/16\" Spliced End-Wall Truss Halves",
+    perCourt: 4,
+    weightPct: 12.0,
+    configurable: false
+  },
+  COL_HEAVY: {
+    key: 'COL_HEAVY',
+    code: 'C3',
+    label: "13'-3\" Braced / 4m Heavy Columns",
+    perCourt: 8,
+    weightPct: 9.5,
+    configurable: true
+  },
+  COL_SIDE: {
+    key: 'COL_SIDE',
+    code: 'C2',
+    label: "9'-10\" 3\"x3\" Intermediate Side Columns",
+    perCourt: 10,
+    weightPct: 6.5,
+    configurable: true
+  },
+  LIGHT_POST: {
+    key: 'LIGHT_POST',
+    code: 'D12',
+    label: 'HSS 3"x3" Light Post Extensions',
+    perCourt: 4,
+    weightPct: 4.0,
+    configurable: false
+  }
+};
+
 // ====================================================================
-// 0. DEFENSIVE NETWORK, DISPATCH ADAPTER, 5-LANG MIRROR & PRO->FLASH HELPERS
+// 0. DEFENSIVE NETWORK, TORONTO CLOCK, UTF-8, TELEMETRY & PRO->FLASH HELPERS
 // ====================================================================
+
+function getTorontoLogisticsDateIso(epochOrDate = null) {
+  try {
+    const d = (epochOrDate !== null && epochOrDate !== undefined) ? new Date(epochOrDate) : new Date();
+    if (!Number.isFinite(d.getTime())) {
+      return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+    }
+    return d.toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+  } catch (e) {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+function sanitizeLogisticsUtf8(rawInput = '') {
+  const s = String(rawInput ?? '');
+  if (!s) return '';
+  if (!/[\u00C2-\u00F4][\u0080-\u00BF]/.test(s)) return s;
+  try {
+    const repaired = Buffer.from(s, 'latin1').toString('utf8');
+    if (!repaired.includes('\uFFFD')) return repaired;
+  } catch (e) {}
+  return s;
+}
+
+function recordLogisticsMetric(metricName, count = 1) {
+  try {
+    if (metricsModule && typeof metricsModule.incrementMetric === 'function') {
+      metricsModule.incrementMetric(metricName, count);
+    }
+  } catch (e) {}
+}
 
 function isProCircuitOpen() {
   return Date.now() < proCircuitOpenUntil;
@@ -57,17 +169,18 @@ function isProCircuitOpen() {
 
 function tripProCircuit(reason) {
   proCircuitOpenUntil = Date.now() + PRO_CIRCUIT_COOLDOWN_MS;
+  recordLogisticsMetric('gemini_flash_failovers', 1);
   console.warn(`[Logistics Circuit Breaker] ⚡ Tripped gemini-2.5-pro cooldown for 10m (${reason}). Routing directly to gemini-2.5-flash.`);
 }
 
 /**
  * Normalizes outbound WhatsApp message callback signatures across both:
- * - `(target, text)` (`dM` from `server.js` V6.5.4)
+ * - `(target, text)` (`dM` from `server.js` V6.5.7)
  * - `(config, target, text)` (`whatsapp.sendWhatsAppMessage`)
- * and mirrors 1:1 operative replies into their active spoken/typed language (`en`, `es`, `fr`, `sw`, `hi`).
+ * and mirrors 1:1 operative replies into their active spoken/typed language (`en`, `es`, `fr`, `sw`, `hi`, `pa`).
  */
 async function dispatchLocalizedLogisticsReply(config, dispatchTarget, sendFn, rawMessage, callerIdentity = null) {
-  let finalMessage = String(rawMessage || '');
+  let finalMessage = sanitizeLogisticsUtf8(String(rawMessage || ''));
   try {
     const speakerPhone = String(callerIdentity?.phone || dispatchTarget || '').replace(/\D/g, '');
     const workerRec = callerIdentity?.workerRecord || null;
@@ -101,19 +214,20 @@ async function sendWindowAwareOpsAlertOrText(config, targetPhone, textBody, aler
   const cleanPhone = String(targetPhone || '').replace(/\D/g, '');
   if (!cleanPhone) return false;
 
-  // Keep cold Utility template alertDetails concise (<150 chars) so Meta never holds for quality assessment
-  const safeShortDetails = String(alertDetails || textBody || '')
+  const cleanBody = sanitizeLogisticsUtf8(String(textBody || ''));
+  const maxDetailChars = Math.min(780, Math.max(150, Number(config?.meta?.opsAlertMaxDetailChars) || 480));
+  const safeShortDetails = sanitizeLogisticsUtf8(String(alertDetails || cleanBody || ''))
     .replace(/[*_~`]+/g, '')
     .replace(/[─━]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 150);
+    .slice(0, maxDetailChars);
 
   if (typeof config?.sendInternalOpsMessageWindowAware === 'function') {
     try {
       await config.sendInternalOpsMessageWindowAware(config, cleanPhone, {
-        text: textBody,
-        alertTitle: String(alertTitle || 'Inventory Alert').slice(0, 110),
+        text: cleanBody,
+        alertTitle: String(alertTitle || 'Inventory Alert').slice(0, 100),
         alertDetails: safeShortDetails || 'Inventory update ready — reply to open session.',
         requestedBy: 'Titan OS Inventory'
       });
@@ -137,7 +251,7 @@ async function sendWindowAwareOpsAlertOrText(config, targetPhone, textBody, aler
           recipient_type: 'individual',
           to: cleanPhone.length === 10 ? ('1' + cleanPhone) : cleanPhone,
           type: 'text',
-          text: { body: textBody }
+          text: { body: cleanBody }
         })
       }, 1, 12000);
       return Boolean(res && res.ok);
@@ -241,7 +355,7 @@ async function callGeminiLogisticsJson(config, promptText) {
 }
 
 // ====================================================================
-// 1. ISOLATED AIRTABLE TABLE FETCHERS, ROLE GUARDS & LEDGER HELPERS
+// 1. ISOLATED AIRTABLE TABLE FETCHERS, USPA 8-PIECE SKU MAPPER & ROLE GUARDS
 // ====================================================================
 
 async function fetchAirtableTableAll(config, tableName) {
@@ -285,6 +399,7 @@ async function createAirtableRecordWithIdSafe(config, tableName, fieldsPayload, 
       const result = await writer(tableName, safeFields);
       const ok = Boolean(result && result.success !== false);
       const recordId = result?.record?.id || result?.id || null;
+      if (ok) recordLogisticsMetric('database_mutations', 1);
       return { ok, recordId };
     } catch (err) {
       console.warn(`[Logistics Create Warning] ${tableName} via autoDrop:`, err.message);
@@ -312,6 +427,7 @@ async function createAirtableRecordWithIdSafe(config, tableName, fieldsPayload, 
       return { ok: false, recordId: null };
     }
     const createdJson = await res.json().catch(() => ({}));
+    recordLogisticsMetric('database_mutations', 1);
     return { ok: true, recordId: createdJson?.id || null };
   } catch (err) {
     console.error(`[Logistics Create Exception] ${tableName}:`, err.message);
@@ -334,7 +450,9 @@ async function patchAirtableRecordSafe(config, tableName, recordId, fieldsPayloa
   const writer = airtableWriteWithAutoDrop || config?.airtableWriteWithAutoDrop;
   if (typeof writer === 'function') {
     const result = await writer(tableName, safeFields, recordId);
-    return Boolean(result && result.success !== false);
+    const ok = Boolean(result && result.success !== false);
+    if (ok) recordLogisticsMetric('database_mutations', 1);
+    return ok;
   }
 
   const apiKey = String(config?.airtable?.apiKey || process.env.AIRTABLE_API_KEY || '').trim();
@@ -355,6 +473,7 @@ async function patchAirtableRecordSafe(config, tableName, recordId, fieldsPayloa
     console.error(`[Logistics Write Error] ${tableName}/${recordId}: ${errTxt}`);
     return false;
   }
+  recordLogisticsMetric('database_mutations', 1);
   return true;
 }
 
@@ -517,7 +636,20 @@ function evaluateInventoryWritePermissions(workerRecord, callerIdentity = null) 
 
 function getSkuName(record) {
   const f = record?.fields || {};
-  return String(f['Item Name'] || f['SKU'] || f['Name'] || record?.id || 'Unnamed SKU').trim();
+  return sanitizeLogisticsUtf8(String(f['Item Name'] || f['SKU'] || f['Name'] || record?.id || 'Unnamed SKU').trim());
+}
+
+/**
+ * Optional Temporary-Court Base Plates Guard (V6.5.7 Section 1C):
+ * `FAB - Base plates` are retained in Airtable `Inventory` as optional stock for standalone
+ * non-anchored temporary builds, and MUST be excluded from standard Gate 2 BOM depletion,
+ * `/fab` core stock bottlenecks, red low/zero-stock alarms, and USPA 8-piece court completion.
+ */
+function isOptionalBasePlateSku(recordOrName) {
+  const label = typeof recordOrName === 'string'
+    ? recordOrName
+    : getSkuName(recordOrName);
+  return /\b(?:fab\s*-\s*)?base\s*plates?\b/i.test(String(label || '').trim());
 }
 
 function getQtyOnHandFieldKey(record) {
@@ -576,6 +708,118 @@ function getFabricationPieceRate(record) {
   return Number.isFinite(cleaned) && cleaned > 0 ? Number(cleaned.toFixed(2)) : 0;
 }
 
+/**
+ * Legacy Welded Sub-SKU -> USPA 8-Piece Shop Accumulator Bridge (V6.5.7 Section 1C):
+ * Intercepts `operation === "add"` on Orillia shop welded sub-assembly SKUs (including
+ * `QTY 4` kit unwrapping on `INV - STL - QTY 4 - Light Posts`) so welder voice/text notes
+ * route into the USPA 8-piece pool without prematurely inflating coated yard frame stock.
+ * Explicitly excludes:
+ *  - `- Hurricane` SKUs (Hurricane high-wind framing stays isolated)
+ *  - `FAB - Base plates` (optional temporary-court add-on)
+ *  - `top steel`, `top steel galvanized`, `bottom steel`, `Padel Court Frame` / `Steel Kit`,
+ *    12mm glass panes, turf, lights fixtures, fasteners, and consumables.
+ */
+function mapInventorySkuToUspaPieceCode(skuName, rawAmount = 1, conversionNote = '', rawTranscript = '') {
+  const cleanSku = String(skuName || '').trim();
+  const lower = cleanSku.toLowerCase();
+  if (!lower) return null;
+
+  // Hard exclusions: Hurricane SKUs, optional base plates, full court kits, coated top/bottom loops, glass panes
+  if (
+    lower.includes('hurricane') ||
+    isOptionalBasePlateSku(cleanSku) ||
+    /\b(?:top\s+steel|bottom\s+steel|steel\s+kit|padel\s+court\s+frame|net\s+post|c1\b)\b/i.test(lower)
+  ) {
+    return null;
+  }
+  if (lower.includes('glass') && !/\bframe\b/i.test(lower)) {
+    return null;
+  }
+
+  const amt = Number(rawAmount);
+  if (!Number.isFinite(amt) || amt <= 0) return null;
+
+  let matchedPieceKey = null;
+
+  if (/\bp1\b/i.test(lower) || /\bglass\s+(?:hss\s+)?frames?\b/i.test(lower)) {
+    matchedPieceKey = 'P1_GLASS_FRAME';
+  } else if (
+    lower === 'upper mesh' ||
+    lower.includes('inv - stl - small mesh') ||
+    /\b(?:p2|upper\s+(?:small\s+)?mesh|small\s+mesh)\b/i.test(lower)
+  ) {
+    matchedPieceKey = 'P2_SMALL_MESH';
+  } else if (
+    lower.includes('inv - stl - big mesh') ||
+    /\b(?:p3|big\s+mesh|large\s+(?:side\s+)?mesh)\b/i.test(lower)
+  ) {
+    matchedPieceKey = 'P3_LARGE_MESH';
+  } else if (
+    lower === 'side mesh (lower mesh)' ||
+    lower === 'lower mesh' ||
+    /\b(?:p4|entrance\s+(?:side\s+)?mesh|side\s+mesh\s*\(lower\s+mesh\))\b/i.test(lower)
+  ) {
+    // Allow explicit utterance override if welder actually said "2x3 large side mesh"
+    matchedPieceKey = /\b(?:2\s*x\s*3|big\s+mesh|large\s+mesh|p3)\b/i.test(String(rawTranscript || ''))
+      ? 'P3_LARGE_MESH'
+      : 'P4_SIDE_MESH';
+  } else if (/\b(?:s6|truss\s+hal(?:f|ves)|end[-\s]*wall\s+truss)\b/i.test(lower)) {
+    matchedPieceKey = 'TRUSS_HALF';
+  } else if (
+    lower.includes('inv - stl - corners') ||
+    /\b(?:c3|heavy\s+columns?|braced\s+columns?|4m\s+columns?|inv\s*-\s*stl\s*-\s*corners?)\b/i.test(lower)
+  ) {
+    matchedPieceKey = 'COL_HEAVY';
+  } else if (
+    lower.includes('inv - stl - straight') ||
+    /\b(?:c2|straight\s+columns?|intermediate\s+(?:side\s+)?columns?|inv\s*-\s*stl\s*-\s*straight)\b/i.test(lower)
+  ) {
+    matchedPieceKey = 'COL_SIDE';
+  } else if (
+    lower.includes('light post') ||
+    /\b(?:d12|light\s+post\s+extensions?)\b/i.test(lower)
+  ) {
+    matchedPieceKey = 'LIGHT_POST';
+  }
+
+  if (!matchedPieceKey || !USPA_STANDARD_COURT_PIECE_RECIPE[matchedPieceKey]) {
+    return null;
+  }
+
+  const recipe = USPA_STANDARD_COURT_PIECE_RECIPE[matchedPieceKey];
+  const packQty = extractPackQtyFromName(cleanSku);
+  let unwrappedPieces = amt;
+  let unwrapNote = null;
+
+  if (packQty && packQty > 1) {
+    const convStr = String(conversionNote || '');
+    const transcriptStr = String(rawTranscript || '');
+    const geminiDividedIntoKits = /=\s*\d+(?:\.\d+)?\s*(?:kits?|sets?|packs?)/i.test(convStr) || /\bkits?\s+of\s+\d+/i.test(convStr);
+    const spokenExplicitLooseCount = new RegExp(`\\b${amt}\\s+(?:light\\s+posts?(?:\\s+extensions?)?|d12)\\b`, 'i').test(transcriptStr) &&
+      !/\b(?:kits?|sets?|packs?)\b/i.test(transcriptStr);
+
+    if (amt < 1 || geminiDividedIntoKits || !spokenExplicitLooseCount) {
+      unwrappedPieces = Math.max(1, Math.round(amt * packQty));
+      if (unwrappedPieces !== amt) {
+        unwrapNote = `${amt}x QTY-${packQty} kit unwrapped -> ${unwrappedPieces} pieces`;
+      }
+    } else {
+      unwrappedPieces = Math.max(1, Math.round(amt));
+    }
+  } else {
+    unwrappedPieces = Math.max(1, Math.round(amt));
+  }
+
+  return {
+    pieceKey: recipe.key,
+    code: recipe.code,
+    label: recipe.label,
+    perCourt: recipe.perCourt,
+    piecesAdded: unwrappedPieces,
+    unwrapNote
+  };
+}
+
 function fireQboInventorySyncAsync(config, targetRec, nextQty, airtableWriteWithAutoDrop = null) {
   if (!financeModule || typeof financeModule.syncInventoryQtyToQbo !== 'function' || !targetRec) return;
   const skuName = getSkuName(targetRec);
@@ -589,6 +833,10 @@ function fireQboInventorySyncAsync(config, targetRec, nextQty, airtableWriteWith
   }).catch(err => console.warn(`[QBO Inventory Sync Async Warning] ${skuName}:`, err.message));
 }
 
+/**
+ * Logs fabrication intake & piece credits to `Daily Assignments` using `'Task Category': 'Logistics'`
+ * (V6.5.7 Section 1A) so writes succeed on pass 1 with zero HTTP 422 auto-drop noise in `/clinic`.
+ */
 async function logFabricationOutputAndCreditsToLedger(
   config,
   operativeName,
@@ -602,7 +850,7 @@ async function logFabricationOutputAndCreditsToLedger(
   );
 
   try {
-    const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+    const todayIso = getTorontoLogisticsDateIso();
     const breakdownStr = fabricatedItems
       .map(c => {
         if (c.rate > 0) {
@@ -619,7 +867,7 @@ async function logFabricationOutputAndCreditsToLedger(
     const payload = {
       'Date': todayIso,
       'Assignment Type': 'Service',
-      'Task Category': 'Shop QA / Fabrication',
+      'Task Category': 'Logistics',
       'Status': 'Complete',
       'Priority': 'Medium',
       'Notes': `[FABRICATION PIECE LOG] ${operativeName}: ${breakdownStr}${creditTail}`
@@ -651,7 +899,13 @@ async function logUnmatchedOrSupplyRequestToLedger(
 ) {
   if (!Array.isArray(itemsRequested) || itemsRequested.length === 0) return { ok: false, recordId: null };
   try {
-    const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+    if (String(tag || '').includes('UNMAPPED SKU')) {
+      recordLogisticsMetric('unmapped_shop_skus', itemsRequested.length);
+    } else if (String(tag || '').includes('SUPPLY / CONSUMABLE REQUEST')) {
+      recordLogisticsMetric('logistics_dispatches', 1);
+    }
+
+    const todayIso = getTorontoLogisticsDateIso();
     const siteLabel = siteRecord?.fields?.['Site Name'] ? ` @ ${siteRecord.fields['Site Name']}` : '';
     const payload = {
       'Date': todayIso,
@@ -675,7 +929,7 @@ async function logUnmatchedOrSupplyRequestToLedger(
  * Live WhatsApp Fan-Out for Shop & Field Supply / Consumable / Low-Stock Alerts:
  * Routes claimable procurement/replenishment cards directly to `Central Warehouse and Inventory`,
  * `Supervisor`, and `Executive Leadership` so Orillia shop shortages (`binding wire`, `grinding discs`,
- * `steel tubes`, `cutting blades`, `shielding gas`) never sit silently in Airtable.
+ * `MIG wire`, `steel tubes`, `cutting blades`, `shielding gas`) never sit silently in Airtable.
  */
 async function fanOutSupplyOrLowStockAlert(config, {
   existingAssignmentId = null,
@@ -738,8 +992,8 @@ async function fanOutSupplyOrLowStockAlert(config, {
         card,
         speakerPhone ? [speakerPhone] : [],
         {
-          alertTitle: fullTitle.slice(0, 110),
-          alertDetails: `${operativeName}: ${cleanItemsSummary}`.slice(0, 145),
+          alertTitle: fullTitle.slice(0, 100),
+          alertDetails: `${operativeName}: ${cleanItemsSummary}`.slice(0, 240),
           requestedBy: operativeName
         }
       );
@@ -772,13 +1026,13 @@ function classifyInventoryBucket(rec) {
   ) {
     return '💡 Lighting';
   }
-  if (cat.includes('glass') || (nameLower.includes('12mm glass') && !nameLower.includes('bolt') && !nameLower.includes('washer') && !nameLower.includes('gasket'))) {
+  if (cat.includes('glass') || (nameLower.includes('12mm glass') && !nameLower.includes('frame') && !nameLower.includes('bolt') && !nameLower.includes('washer') && !nameLower.includes('gasket'))) {
     return '🪟 Glass';
   }
   if (cat.includes('turf') || nameLower.includes('turf') || nameLower.includes('mondo')) {
     return '🌱 Turf';
   }
-  if (cat.includes('steel') || nameLower.includes('steel') || nameLower.includes('mesh') || nameLower.includes('light post') || nameLower.startsWith('inv - stl')) {
+  if (cat.includes('steel') || nameLower.includes('steel') || nameLower.includes('mesh') || nameLower.includes('light post') || nameLower.includes('base plate') || nameLower.startsWith('inv - stl')) {
     return '🏗️ Steel & Mesh';
   }
   if (cat.includes('fastener') || cat.includes('padding') || nameLower.startsWith('fast') || nameLower.includes('cushion') || nameLower.includes('bolt')) {
@@ -788,11 +1042,172 @@ function classifyInventoryBucket(rec) {
 }
 
 // ====================================================================
-// 2. INVENTORY SNAPSHOT, WEEKLY COUNT RADAR, CONSUMABLE REQUESTS & MUTATIONS
+// 2. INVENTORY SNAPSHOT, WEEKLY COUNT RADAR, USPA PIECE BRIDGE & MUTATIONS
 // ====================================================================
 
+async function forwardInterceptedUspaPiecesToAccumulator(config, {
+  bridgedPieces = [],
+  rawTranscript = '',
+  dispatchTarget = '',
+  sendFn = null,
+  callerIdentity = null,
+  workerRecord = null,
+  airtableWriteWithAutoDrop = null
+} = {}) {
+  if (!Array.isArray(bridgedPieces) || bridgedPieces.length === 0) {
+    return { delegated: false, summaryLines: [] };
+  }
+
+  // Synthesize canonical piece utterance ("add 6 P2, 4 D12") so `server.js` `handleUspaShopPieceAccumulator`
+  // parses exact unwrapped piece counts regardless of legacy SKU wording ("INV - STL - QTY 4 - Light Posts")
+  const synthesizedClause = 'add ' + bridgedPieces.map(bp => `${bp.piecesAdded} ${bp.code}`).join(', ');
+  const summaryLines = bridgedPieces.map(bp =>
+    `• *${bp.code} (${bp.label}):* +*${bp.piecesAdded}* routed to USPA 8-Piece Welding Pool _(/${bp.perCourt} per court)_` +
+    (bp.unwrapNote ? ` _[${bp.unwrapNote}]_` : '')
+  );
+
+  if (typeof config?.handleUspaShopPieceAccumulator === 'function') {
+    try {
+      const enrichedCaller = {
+        ...(callerIdentity || {}),
+        workerRecord: workerRecord || callerIdentity?.workerRecord || null
+      };
+      const fnLen = config.handleUspaShopPieceAccumulator.length;
+      let res = null;
+      if (fnLen >= 4) {
+        res = await config.handleUspaShopPieceAccumulator(
+          config,
+          synthesizedClause,
+          enrichedCaller,
+          dispatchTarget,
+          sendFn,
+          { bridgedFromInventory: true, originalTranscript: rawTranscript, pieceIncrements: bridgedPieces }
+        );
+      } else {
+        res = await config.handleUspaShopPieceAccumulator(config, {
+          rawText: synthesizedClause,
+          originalTranscript: rawTranscript,
+          pieceIncrements: bridgedPieces,
+          callerIdentity: enrichedCaller,
+          workerRecord: enrichedCaller.workerRecord,
+          dispatchTarget,
+          sendFn
+        });
+      }
+      if (res !== false) {
+        return { delegated: true, summaryLines, accumulatorCardDispatched: true };
+      }
+    } catch (bridgeErr) {
+      console.warn('[USPA Piece Bridge Delegation Fallback]:', bridgeErr.message);
+    }
+  }
+
+  // Resilient Fallback: Persist directly into `[USPA_FAB_PIECE_LEDGER]` in `Daily Assignments` if `server.js` hook is absent
+  try {
+    const assignments = await getDailyAssignmentsLookup(config, true);
+    const openLedgerRec = assignments.find(r => {
+      const st = String(r?.fields?.['Status'] || '').toLowerCase();
+      return st !== 'cancelled' && String(r?.fields?.['Notes'] || '').includes('[USPA_FAB_PIECE_LEDGER]');
+    }) || null;
+
+    let ledgerState = {
+      pieces: {},
+      overrides: {},
+      pendingCoatingCourts: 0,
+      totalCompletedCourts: 0,
+      updatedAt: new Date().toISOString()
+    };
+
+    if (openLedgerRec) {
+      const notesStr = String(openLedgerRec.fields?.['Notes'] || '');
+      const jsonIdx = notesStr.indexOf('PIECE_JSON:');
+      if (jsonIdx !== -1) {
+        try {
+          const parsed = JSON.parse(notesStr.slice(jsonIdx + 'PIECE_JSON:'.length).trim());
+          if (parsed && typeof parsed === 'object') {
+            ledgerState = {
+              ...ledgerState,
+              ...parsed,
+              pieces: { ...(parsed.pieces || parsed.counts || {}) },
+              overrides: { ...(parsed.overrides || {}) }
+            };
+          }
+        } catch (e) {}
+      }
+    }
+
+    for (const bp of bridgedPieces) {
+      ledgerState.pieces[bp.pieceKey] = Math.max(0, Number(ledgerState.pieces[bp.pieceKey] || 0) + bp.piecesAdded);
+    }
+
+    // Check full-court rollover across all 8 piece families
+    let courtsRolledThisTurn = 0;
+    while (true) {
+      const canRoll = Object.values(USPA_STANDARD_COURT_PIECE_RECIPE).every(r => {
+        const req = Number(ledgerState.overrides?.[r.code] || ledgerState.overrides?.[r.key] || r.perCourt);
+        return req <= 0 || Number(ledgerState.pieces[r.key] || 0) >= req;
+      });
+      if (!canRoll) break;
+      for (const r of Object.values(USPA_STANDARD_COURT_PIECE_RECIPE)) {
+        const req = Number(ledgerState.overrides?.[r.code] || ledgerState.overrides?.[r.key] || r.perCourt);
+        if (req > 0) {
+          ledgerState.pieces[r.key] = Math.max(0, Number(ledgerState.pieces[r.key] || 0) - req);
+        }
+      }
+      courtsRolledThisTurn += 1;
+      ledgerState.pendingCoatingCourts = Number(ledgerState.pendingCoatingCourts || 0) + 1;
+      ledgerState.totalCompletedCourts = Number(ledgerState.totalCompletedCourts || 0) + 1;
+    }
+
+    ledgerState.updatedAt = new Date().toISOString();
+    const notesBody =
+      `[USPA_FAB_PIECE_LEDGER] Pending Coating/Galv Courts: ${ledgerState.pendingCoatingCourts} | Last: ${callerIdentity?.name || 'Welder'} (${synthesizedClause})\n` +
+      `PIECE_JSON:${JSON.stringify(ledgerState)}`;
+
+    if (openLedgerRec?.id) {
+      await patchAirtableRecordSafe(config, 'Daily Assignments', openLedgerRec.id, {
+        'Date': getTorontoLogisticsDateIso(),
+        'Status': 'Open',
+        'Task Category': 'Logistics',
+        'Notes': notesBody
+      }, airtableWriteWithAutoDrop);
+    } else {
+      await createAirtableRecordSafe(config, 'Daily Assignments', {
+        'Date': getTorontoLogisticsDateIso(),
+        'Assignment Type': 'Service',
+        'Task Category': 'Logistics',
+        'Status': 'Open',
+        'Priority': 'Medium',
+        ...(workerRecord?.id ? { 'Worker': [workerRecord.id] } : {}),
+        'Notes': notesBody
+      }, airtableWriteWithAutoDrop);
+    }
+
+    ramState.dailyAssignmentsLastFetched = 0;
+
+    if (courtsRolledThisTurn > 0) {
+      // Deduct -1 raw TM Laser steel kit if tracked in Inventory (NEVER increment coated Padel Court Frame stock yet!)
+      const invItems = await refreshInventoryCache(config, false);
+      const rawTmKit = invItems.find(r => /\btm\s*laser\b|\braw\s+steel\s+kit\b/i.test(getSkuName(r)));
+      if (rawTmKit && !isSkuUncounted(rawTmKit) && getQtyOnHandValue(rawTmKit) > 0) {
+        const qk = getQtyOnHandFieldKey(rawTmKit);
+        const nextRaw = Math.max(0, getQtyOnHandValue(rawTmKit) - courtsRolledThisTurn);
+        await patchAirtableRecordSafe(config, 'Inventory', rawTmKit.id, { [qk]: nextRaw }, airtableWriteWithAutoDrop);
+      }
+      summaryLines.push(`🎉 *Full USPA Court Welded (+${courtsRolledThisTurn}):* Moved to *Welded — Pending Coating/Galv* (${ledgerState.pendingCoatingCourts} awaiting paint/galv).`);
+    }
+
+    return { delegated: true, summaryLines, accumulatorCardDispatched: false };
+  } catch (fallbackErr) {
+    console.warn('[USPA Piece Fallback Persist Warning]:', fallbackErr.message);
+    return { delegated: false, summaryLines: [] };
+  }
+}
+// === END OF INVENTORY.JS CHUNK 1 OF 3 ===
+// === START OF INVENTORY.JS CHUNK 2 OF 3 ===
 async function handleSpokenInventorySnapshot(config, queryText, dispatchTarget, sendFn, callerIdentity, airtableWriteWithAutoDrop) {
   const reply = (msg) => dispatchLocalizedLogisticsReply(config, dispatchTarget, sendFn, msg, callerIdentity);
+  recordLogisticsMetric('inventory_queries', 1);
 
   try {
     const items = await refreshInventoryCache(config, false);
@@ -806,9 +1221,10 @@ async function handleSpokenInventorySnapshot(config, queryText, dispatchTarget, 
     const isCountOrShortageRadar = /\b(uncounted|need(?:s)?\s+(?:to\s+be\s+)?count(?:ed)?|weekly\s+count|physical\s+count|missing\s+count|low\s+stock|out\s+of\s+stock|shortage|reorder|empty|zero)\b/i.test(qLower);
 
     if (isCountOrShortageRadar) {
-      const uncounted = items.filter(r => isSkuUncounted(r));
-      const zeroStock = items.filter(r => !isSkuUncounted(r) && getQtyOnHandValue(r) <= 0);
-      const lowStock = items.filter(r => !isSkuUncounted(r) && getQtyOnHandValue(r) > 0 && getQtyOnHandValue(r) <= 2);
+      const uncounted = items.filter(r => isSkuUncounted(r) && !isOptionalBasePlateSku(r));
+      // Exclude optional `FAB - Base plates` from red out-of-stock and low-stock alarms (V6.5.7 Section 1C)
+      const zeroStock = items.filter(r => !isSkuUncounted(r) && !isOptionalBasePlateSku(r) && getQtyOnHandValue(r) <= 0);
+      const lowStock = items.filter(r => !isSkuUncounted(r) && !isOptionalBasePlateSku(r) && getQtyOnHandValue(r) > 0 && getQtyOnHandValue(r) <= 2);
 
       const blocks = [`📋 *TITAN OS | WEEKLY COUNT & SHORTAGE RADAR*\n──────────────────────────────`];
 
@@ -818,7 +1234,7 @@ async function handleSpokenInventorySnapshot(config, queryText, dispatchTarget, 
           uncounted.map(r => `• *${getSkuName(r)}* _(${r.fields?.['Category'] || 'Uncategorized'})_`).join('\n')
         );
       } else {
-        blocks.push(`🟢 *Uncounted SKUs:* None (100% counted)`);
+        blocks.push(`🟢 *Uncounted Core SKUs:* None (100% counted)`);
       }
 
       if (zeroStock.length > 0) {
@@ -836,7 +1252,7 @@ async function handleSpokenInventorySnapshot(config, queryText, dispatchTarget, 
         );
       }
 
-      blocks.push(`──────────────────────────────\n_Voice your walk-through naturally: "Bottom steel is 6, top steel galvanized is 8, base plates are 24."_`);
+      blocks.push(`──────────────────────────────\n_Voice your walk-through naturally: "Bottom steel is 6, top steel galvanized is 8" (or \`/pieces\` for Orillia USPA weld counts)._`);
       return await reply(blocks.join('\n\n').slice(0, 4000));
     }
 
@@ -858,13 +1274,16 @@ async function handleSpokenInventorySnapshot(config, queryText, dispatchTarget, 
       if (matched.length > 0 && matched.length <= 35) {
         const lines = matched.map(rec => {
           const name = getSkuName(rec);
+          const optionalNote = isOptionalBasePlateSku(rec) ? ' _(Optional Add-On)_' : '';
           if (isSkuUncounted(rec)) {
-            return `• *${name}:* ⚠️ _Uncounted_ (0 Avail)`;
+            return `• *${name}:* ⚠️ _Uncounted_ (0 Avail)${optionalNote}`;
           }
           const onHand = getQtyOnHandValue(rec);
           const avail = getAvailableValue(rec);
-          const badge = onHand <= 0 ? ' 🔴' : (onHand <= 2 ? ' ⚠️' : '');
-          return `• *${name}:* ${avail} Avail / ${onHand} On Hand${badge}`;
+          const badge = isOptionalBasePlateSku(rec)
+            ? ''
+            : (onHand <= 0 ? ' 🔴' : (onHand <= 2 ? ' ⚠️' : ''));
+          return `• *${name}:* ${avail} Avail / ${onHand} On Hand${badge}${optionalNote}`;
         });
 
         const card =
@@ -889,8 +1308,12 @@ async function handleSpokenInventorySnapshot(config, queryText, dispatchTarget, 
     let zeroCount = 0;
 
     for (const rec of items) {
-      if (isSkuUncounted(rec)) uncountedCount++;
-      else if (getQtyOnHandValue(rec) <= 0) zeroCount++;
+      const isOptBasePlate = isOptionalBasePlateSku(rec);
+      if (isSkuUncounted(rec)) {
+        if (!isOptBasePlate) uncountedCount++;
+      } else if (getQtyOnHandValue(rec) <= 0 && !isOptBasePlate) {
+        zeroCount++;
+      }
 
       const bucketKey = classifyInventoryBucket(rec);
       buckets[bucketKey].push(rec);
@@ -908,13 +1331,14 @@ async function handleSpokenInventorySnapshot(config, queryText, dispatchTarget, 
 
       const preview = sorted.slice(0, 8).map(rec => {
         const name = getSkuName(rec);
+        const isOptBasePlate = isOptionalBasePlateSku(rec);
         if (isSkuUncounted(rec)) {
-          return `• *${name}:* _Uncounted_`;
+          return `• *${name}:* _Uncounted_${isOptBasePlate ? ' _(Optional)_' : ''}`;
         }
         const onHand = getQtyOnHandValue(rec);
         const avail = getAvailableValue(rec);
-        const flag = onHand === 0 ? ' 🔴' : '';
-        return `• *${name}:* ${avail} Avail / ${onHand} On Hand${flag}`;
+        const flag = (onHand === 0 && !isOptBasePlate) ? ' 🔴' : '';
+        return `• *${name}:* ${avail} Avail / ${onHand} On Hand${flag}${isOptBasePlate ? ' _(Optional)_' : ''}`;
       });
       const moreLine = sorted.length > 8 ? `  _...and ${sorted.length - 8} more in category_` : '';
       sections.push(`*${label} (${list.length} SKUs):*\n${preview.join('\n')}${moreLine ? `\n${moreLine}` : ''}`);
@@ -924,7 +1348,7 @@ async function handleSpokenInventorySnapshot(config, queryText, dispatchTarget, 
       ? `\n📊 *Count Radar:* ${uncountedCount} uncounted | ${zeroCount} at 0 stock _(ask "Weekly count" to list them)_`
       : '';
 
-    sections.push(`──────────────────────────────${radarHint}\n_Voice updates naturally: "Completed 1 upper mesh, 2 lower mesh" or "Bottom steel is 6, top steel galvanized is 8"._`);
+    sections.push(`──────────────────────────────${radarHint}\n_Welding bay: voice "Welded 6 P1 glass frames, 4 light posts" (\`/pieces\`). Yard counts: "Bottom steel is 6, top steel galvanized is 8"._`);
     return await reply(sections.join('\n\n').slice(0, 4000));
   } catch (err) {
     console.error('[Inventory Snapshot Error]:', err.message);
@@ -941,13 +1365,13 @@ async function handleSpokenSupplyRequest(
   airtableWriteWithAutoDrop
 ) {
   const reply = (msg) => dispatchLocalizedLogisticsReply(config, dispatchTarget, sendFn, msg, callerIdentity);
-  const operativeName = callerIdentity?.name || 'Operative';
+  const operativeName = sanitizeLogisticsUtf8(callerIdentity?.name || 'Operative');
   const speakerPhone = String(callerIdentity?.phone || dispatchTarget || '').replace(/\D/g, '');
 
   try {
     const cleanInput = String(rawTranscript || '').trim();
     if (!cleanInput) {
-      return await reply(`🎙️ Tell me what consumables, tools, or supplies you need (e.g., *"Need more grinding discs and binding wire"* or *"Need blades and gas at Trounce Court 1"*).`);
+      return await reply(`🎙️ Tell me what consumables, tools, or supplies you need (e.g., *"Need more grinding discs and MIG wire"* or *"Need blades and gas at Trounce Court 1"*).`);
     }
 
     const [workers, sites] = await Promise.all([
@@ -977,13 +1401,14 @@ Operative: ${operativeName}
 Message: "${cleanInput}"
 Known Sites: ${JSON.stringify(siteCatalog)}
 
-Extract every consumable, raw steel size, hardware item, tool, fuel/gas, or shop supply the operative says they need, are running low on, or are requesting (e.g., binding wire, grinding discs, metal tabs, 2x4 steel tubing, end caps, rivnuts, cutting blades, drill, welding wire, shielding gas, fuel, silicone guns, gloves).
+Extract every consumable, raw steel size, hardware item, tool, fuel/gas, or shop supply the operative says they need, are running low on, or are requesting (e.g., binding wire, ER70S-6 MIG welding wire, Ar/CO2 shielding gas, grinding discs, metal tabs, 2x4 steel tubing, end caps, rivnuts, cutting blades, drill, fuel, silicone guns, gloves).
 Note: If the operative mentions "shop", "Orillia", "factory", or "welders", match "Factory" from Known Sites if present.
+Ignore any completed weld piece clauses (e.g. "Welded 6 P1 glass frames") and extract ONLY the requested supplies/consumables.
 DO NOT deduct or alter stock counts—this logs an open replenishment request and alerts Central Warehouse & Supervisors immediately.
 
 Return STRICTLY JSON:
 {
-  "requested_items": ["concise item description with qty if stated, e.g. 'Binding wire', 'Grinding discs', '2 boxes metal tabs'"],
+  "requested_items": ["concise item description with qty if stated, e.g. 'MIG welding wire', 'Grinding discs', '2 boxes metal tabs'"],
   "urgency": "High|Medium|Low",
   "matched_site_id": "exact id from Known Sites if mentioned, else null"
 }`;
@@ -1063,13 +1488,13 @@ Return STRICTLY JSON:
 
 async function handleSpokenInventoryUpdate(config, rawTranscript, dispatchTarget, sendFn, callerIdentity, airtableWriteWithAutoDrop) {
   const reply = (msg) => dispatchLocalizedLogisticsReply(config, dispatchTarget, sendFn, msg, callerIdentity);
-  const operativeName = callerIdentity?.name || 'Operative';
+  const operativeName = sanitizeLogisticsUtf8(callerIdentity?.name || 'Operative');
   const speakerPhone = String(callerIdentity?.phone || dispatchTarget || '').replace(/\D/g, '');
 
   try {
     const cleanInput = String(rawTranscript || '').trim();
     if (!cleanInput) {
-      return await reply(`🎙️ I didn't catch any item counts in that message. Tell me the item and quantity (e.g., *"Completed 1 upper mesh, 2 lower mesh"* or *"Bottom steel is 6, top steel galvanized is 8"*).`);
+      return await reply(`🎙️ I didn't catch any item counts in that message. Tell me the item and quantity (e.g., *"Completed 4 upper mesh, 2 big mesh"* or *"Bottom steel is 6, top steel galvanized is 8"*).`);
     }
 
     const [items, workers, sites] = await Promise.all([
@@ -1096,7 +1521,7 @@ async function handleSpokenInventoryUpdate(config, rawTranscript, dispatchTarget
 
     const perms = evaluateInventoryWritePermissions(resolvedWorkerRecord, callerIdentity);
 
-    await reply(`⏳ Reconciling inventory ledger (${items.length} SKUs)...`);
+    await reply(`⏳ Reconciling inventory & USPA shop ledger (${items.length} SKUs)...`);
 
     const compactCatalog = items.map(rec => {
       const name = getSkuName(rec);
@@ -1115,26 +1540,28 @@ async function handleSpokenInventoryUpdate(config, rawTranscript, dispatchTarget
 Operative: ${operativeName}
 Spoken/Text Update: "${cleanInput}"
 
-Match every physical stock update or completed welded/fabricated piece to the closest SKU in the Master Inventory Catalog below, AND capture any consumable/tool/supply requests separately.
+Match every physical stock update or completed welded/fabricated piece to the closest SKU in the Master Inventory Catalog below (OR to an explicit USPA 8-piece code if named), AND capture any consumable/tool/supply requests separately.
 Catalog JSON:
 ${JSON.stringify(compactCatalog)}
 
 Rules:
 1. Determine the exact operation for each matched SKU:
-  - "set": The operative is stating a physical count on hand (e.g., "We have 15 panes of glass", "Counted 40 LED lights", "top steel galvanized is at 12", "side mesh is 8", "Zero base plates left").
-  - "add": The operative received, fabricated, welded, built, completed, or added stock (e.g., "Completed 1 upper mesh, 2 lower mesh, 1 top steel, 1 bottom steel", "Added 10 base plates", "Built 4 corners", "Welded 6 upper mesh"). Note: "lower mesh" maps to "side mesh (lower mesh)" if present.
+  - "set": The operative is stating a physical yard count on hand (e.g., "We have 15 panes of glass", "Counted 40 LED lights", "top steel galvanized is at 12", "side mesh is 8", "Zero base plates left").
+  - "add": The operative received, fabricated, welded, built, completed, or added stock (e.g., "Completed 1 upper mesh, 2 lower mesh", "Added 10 base plates", "Built 4 corners", "Welded 6 upper mesh", "Welded 4 light posts"). Note: "lower mesh" maps to "side mesh (lower mesh)" if present.
   - "subtract": The operative used, consumed, shipped, or pulled stock (e.g., "Used 2 kits of Mapei PU glue", "Pulled 2 rolls of green Mondo turf", "Sent 1 Super Panoramic steel kit").
-2. CONSUMABLE / TOOL / SUPPLY REQUESTS ("Be Water" Rule):
-  - If the operative asks for or says they need/are low on consumables, binding wire, shop supplies, fuel/gas, blades, grinding discs, metal tabs, drills, or tools (e.g., "we need more grinding discs and tabs", "almost running out of binding wire", "out of cutting blades", "need gas"), DO NOT guess a stock subtraction—list those items in "supply_requests" so they are logged to Daily Assignments and dispatched to Warehouse.
-3. KIT-PACK ("QTY X") CONVERSION RULE:
-  - Several SKUs have "kit_contains_pieces" (e.g., "CONS - Silicone Clear - QTY 16 - Tubes" has kit_contains_pieces=16, meaning 1 unit on the ledger = 1 court kit of 16 tubes; "CONS - Mapei 2k PU Glue - QTY 2 - 2 Gallon" = 1 kit of 2 tubs).
-  - If the operative explicitly specifies individual pieces/tubes/bolts/washers/nuts that are a multiple of kit_contains_pieces (e.g., "32 tubes of clear silicone" on a QTY 16 SKU, or "4 tubs of Mapei glue" on a QTY 2 SKU), divide by kit_contains_pieces to output the kit count (e.g., 2) and explain briefly in "conversion_note" (e.g., "32 tubes = 2 kits of 16").
+2. USPA 8-PIECE DIRECT WELD CODES (IF NO EXACT CATALOG SKU MATCHES):
+  - If the operative explicitly reports welding/completing USPA sub-assemblies by blueprint code ("P1 glass frames", "P2 small mesh", "P3 large mesh", "P4 entrance mesh", "S6 truss halves", "C3 heavy columns", "C2 side columns", "D12 light posts"), put them in "uspa_direct_pieces": [{"code": "P1|P2|P3|P4|S6|C3|C2|D12", "pieces": number}] and do NOT list them in "unmatched_mentions".
+3. CONSUMABLE / TOOL / SUPPLY REQUESTS ("Be Water" Rule):
+  - If the operative asks for or says they need/are low on consumables, binding wire, MIG wire, shielding gas, shop supplies, fuel/gas, blades, grinding discs, metal tabs, drills, or tools (e.g., "Welded 6 P1 glass frames and need MIG wire", "we need more grinding discs and tabs", "almost running out of binding wire"), DO NOT guess a stock subtraction—list those items in "supply_requests" so they are logged to Daily Assignments and dispatched to Warehouse.
+4. KIT-PACK ("QTY X") CONVERSION RULE:
+  - Several SKUs have "kit_contains_pieces" (e.g., "CONS - Silicone Clear - QTY 16 - Tubes" has kit_contains_pieces=16; "INV - STL - QTY 4 - Light Posts" has kit_contains_pieces=4).
+  - If the operative explicitly specifies individual pieces/tubes/posts that are a multiple of kit_contains_pieces (e.g., "32 tubes of clear silicone" on QTY 16, or "4 light posts" on QTY 4), divide by kit_contains_pieces to output the kit count (e.g., 2 or 1) and explain briefly in "conversion_note" (e.g., "4 posts = 1 kit of 4").
   - If the operative says "kits", "packs", "sets", "boxes", or just a raw number during a physical count (e.g., "Mapei glue is 16", "Silicone clear is 4"), DO NOT divide—use the exact number stated.
-4. SPOKEN WALK-THROUGH & WELDER SKUs: Pay close attention to short-name SKUs in the catalog such as "side mesh (lower mesh)", "upper mesh", "bottom steel", "top steel", "top steel galvanized", "lights", and "FAB - Base plates".
-5. Distinguish carefully between standard SKUs and "- Hurricane" SKUs (only select Hurricane if the user mentions Hurricane; note "200 WATT LED Lights - Hurricane" vs plain "lights" vs perimeter LED lighting kits).
-6. For generic "12mm glass" on standard builds, prefer "INV - 12mm Glass - Super Panoramic Padel Court" unless specified otherwise.
-7. Ignore fleet trailers or glass movers (those belong in Equipment, not Inventory).
-8. Return STRICTLY JSON:
+5. SPOKEN WALK-THROUGH & WELDER SKUs: Pay close attention to short-name SKUs in the catalog such as "side mesh (lower mesh)", "upper mesh", "bottom steel", "top steel", "top steel galvanized", "lights", and "FAB - Base plates".
+6. Distinguish carefully between standard SKUs and "- Hurricane" SKUs (only select Hurricane if the user mentions Hurricane).
+7. For generic "12mm glass" panes on standard builds, prefer "INV - 12mm Glass - Super Panoramic Padel Court" unless specified otherwise.
+8. Ignore fleet trailers or glass movers (those belong in Equipment, not Inventory).
+9. Return STRICTLY JSON:
 {
   "updates": [
     {
@@ -1145,12 +1572,19 @@ Rules:
       "conversion_note": "string or null"
     }
   ],
-  "supply_requests": ["any consumable, wire, tool, gas, disc, blade, drill, or tab requested"],
-  "unmatched_mentions": ["any stock/fabrication item mentioned that had no plausible SKU match"]
+  "uspa_direct_pieces": [
+    {
+      "code": "P1|P2|P3|P4|S6|C3|C2|D12",
+      "pieces": number
+    }
+  ],
+  "supply_requests": ["any consumable, MIG wire, binding wire, tool, gas, disc, blade, drill, or tab requested"],
+  "unmatched_mentions": ["any stock/fabrication item mentioned that had no plausible SKU or USPA piece match"]
 }`;
 
     const parsed = await callGeminiLogisticsJson(config, prompt);
     const updates = Array.isArray(parsed?.updates) ? parsed.updates : [];
+    const uspaDirectPieces = Array.isArray(parsed?.uspa_direct_pieces) ? parsed.uspa_direct_pieces : [];
     const supplyRequests = Array.isArray(parsed?.supply_requests) ? parsed.supply_requests.filter(Boolean) : [];
     const unmatched = Array.isArray(parsed?.unmatched_mentions) ? parsed.unmatched_mentions.filter(Boolean) : [];
 
@@ -1193,32 +1627,35 @@ Rules:
       });
     }
 
-    if (updates.length === 0) {
-      if (supplyRequests.length > 0) {
-        return await reply(
-          `🧰 *TITAN OS | SUPPLY REQUEST DISPATCHED*\n` +
-          `──────────────────────────────\n` +
-          `👤 *Requested By:* ${operativeName}\n` +
-          `${supplyRequests.map(s => `• *${s}*`).join('\n')}\n` +
-          `──────────────────────────────\n` +
-          `${supplyLogRes.ok ? '✅ Logged to `Daily Assignments` & broadcast to Warehouse/Supervisors.' : '⚠️ Broadcast sent, though `Daily Assignments` could not be written.'}`
-        );
-      }
-
-      const unmatchedHint = unmatched.length > 0
-        ? `\nLogged unmapped phrase(s) to \`Daily Assignments\` so nothing is lost: _${unmatched.join(', ')}_`
-        : '';
-      return await reply(
-        `⚠️ *No Exact Inventory SKU Matched*\nI heard: *"${cleanInput}"*${unmatchedHint}\n\nTry naming the item closer to its ledger title (e.g., *"upper mesh"*, *"side mesh (lower mesh)"*, *"top steel"*, *"bottom steel"*, *"FAB - Base plates"*, or *"12mm Super Panoramic Glass"*).`
-      );
-    }
-
     const appliedLines = [];
     const fabricatedItems = [];
+    const bridgedUspaPieces = [];
     const lowStockWarnings = [];
     const lowStockPlainItems = [];
     const blockedByRoleLines = [];
     const failedLines = [];
+
+    // Seed any direct USPA blueprint piece codes (`P1`, `S6`, `C3`, etc.) extracted by Gemini
+    for (const dp of uspaDirectPieces) {
+      const codeUpper = String(dp?.code || '').trim().toUpperCase();
+      const qtyNum = Math.round(Number(dp?.pieces || 0));
+      if (!codeUpper || !Number.isFinite(qtyNum) || qtyNum <= 0) continue;
+      if (!perms.canFabricationAdd) {
+        blockedByRoleLines.push(`${codeUpper} (add requires Fabrication or Central Warehouse pill)`);
+        continue;
+      }
+      const recipeHit = Object.values(USPA_STANDARD_COURT_PIECE_RECIPE).find(r => r.code === codeUpper);
+      if (recipeHit) {
+        bridgedUspaPieces.push({
+          pieceKey: recipeHit.key,
+          code: recipeHit.code,
+          label: recipeHit.label,
+          perCourt: recipeHit.perCourt,
+          piecesAdded: qtyNum,
+          unwrapNote: null
+        });
+      }
+    }
 
     for (const u of updates) {
       const targetRec = items.find(r => r.id === u.record_id) ||
@@ -1241,11 +1678,30 @@ Rules:
         continue;
       }
 
+      const amt = Math.round(Number(u.amount) * 100) / 100;
+      if (!Number.isFinite(amt) || amt < 0) continue;
+
+      // V6.5.7 Section 1C Bridge: Intercept `operation === "add"` on legacy welded sub-SKUs
+      // and route into USPA 8-Piece Shop Accumulator (keeping `set`/`subtract` yard counts in Inventory!)
+      if (op === 'add') {
+        const mappedUspa = mapInventorySkuToUspaPieceCode(skuLabel, amt, u.conversion_note || '', cleanInput);
+        if (mappedUspa) {
+          bridgedUspaPieces.push(mappedUspa);
+          const pieceRate = getFabricationPieceRate(targetRec);
+          const lineCredit = pieceRate > 0 ? Number((amt * pieceRate).toFixed(2)) : 0;
+          fabricatedItems.push({
+            skuName: `${mappedUspa.code} (${skuLabel})`,
+            qty: mappedUspa.piecesAdded,
+            rate: pieceRate,
+            credit: lineCredit
+          });
+          continue;
+        }
+      }
+
       const qtyKey = getQtyOnHandFieldKey(targetRec);
       const wasUncounted = isSkuUncounted(targetRec);
       const prevQty = getQtyOnHandValue(targetRec);
-      const amt = Math.round(Number(u.amount) * 100) / 100;
-      if (!Number.isFinite(amt) || amt < 0) continue;
 
       let nextQty = prevQty;
       if (op === 'add') nextQty = Math.round((prevQty + amt) * 100) / 100;
@@ -1285,7 +1741,8 @@ Rules:
         const convSuffix = u.conversion_note ? ` _[${u.conversion_note}]_` : '';
         appliedLines.push(`• *${skuLabel}:* ${prevLabel} ➡️ *${nextQty}* ${deltaBadge}${convSuffix}${pieceSuffix}`);
 
-        if (nextQty <= 2 && (op === 'subtract' || nextQty === 0)) {
+        // Exclude optional `FAB - Base plates` from red low/zero-stock tripwire fan-out (V6.5.7 Section 1C)
+        if (!isOptionalBasePlateSku(targetRec) && nextQty <= 2 && (op === 'subtract' || nextQty === 0)) {
           lowStockWarnings.push(`• *${skuLabel}:* *${nextQty}* remaining`);
           lowStockPlainItems.push(`${skuLabel} (${nextQty} left)`);
         }
@@ -1294,7 +1751,23 @@ Rules:
       }
     }
 
-    refreshInventoryCache(config, true).catch(() => {});
+    // Forward any intercepted USPA welded sub-assemblies to the 8-Piece Accumulator
+    let uspaBridgeResult = { delegated: false, summaryLines: [], accumulatorCardDispatched: false };
+    if (bridgedUspaPieces.length > 0) {
+      uspaBridgeResult = await forwardInterceptedUspaPiecesToAccumulator(config, {
+        bridgedPieces: bridgedUspaPieces,
+        rawTranscript: cleanInput,
+        dispatchTarget,
+        sendFn,
+        callerIdentity,
+        workerRecord: resolvedWorkerRecord,
+        airtableWriteWithAutoDrop
+      });
+    }
+
+    if (appliedLines.length > 0) {
+      refreshInventoryCache(config, true).catch(() => {});
+    }
 
     if (lowStockPlainItems.length > 0) {
       fanOutSupplyOrLowStockAlert(config, {
@@ -1309,26 +1782,46 @@ Rules:
       }).catch(() => {});
     }
 
-    if (appliedLines.length === 0 && blockedByRoleLines.length > 0) {
-      await logUnmatchedOrSupplyRequestToLedger(config, {
-        operativeName,
-        workerRecord: resolvedWorkerRecord,
-        siteRecord: resolvedSiteRecord,
-        itemsRequested: blockedByRoleLines,
-        rawTranscript: cleanInput,
-        tag: 'PENDING INVENTORY COUNT (NEEDS WAREHOUSE APPROVAL)',
-        priority: 'Medium',
-        airtableWriteWithAutoDrop
-      });
-      return await reply(
-        `🔒 *Inventory Override Restricted*\n` +
-        `Direct stock overrides (\`set\` / \`subtract\`) are restricted to *Central Warehouse and Inventory* (Bob / Morris).\n` +
-        `Logged your note to \`Daily Assignments\` so nothing is lost.`
-      );
-    }
+    if (appliedLines.length === 0 && bridgedUspaPieces.length === 0) {
+      if (blockedByRoleLines.length > 0) {
+        await logUnmatchedOrSupplyRequestToLedger(config, {
+          operativeName,
+          workerRecord: resolvedWorkerRecord,
+          siteRecord: resolvedSiteRecord,
+          itemsRequested: blockedByRoleLines,
+          rawTranscript: cleanInput,
+          tag: 'PENDING INVENTORY COUNT (NEEDS WAREHOUSE APPROVAL)',
+          priority: 'Medium',
+          airtableWriteWithAutoDrop
+        });
+        return await reply(
+          `🔒 *Inventory Override Restricted*\n` +
+          `Direct stock overrides (\`set\` / \`subtract\`) are restricted to *Central Warehouse and Inventory* (Bob / Morris).\n` +
+          `Logged your note to \`Daily Assignments\` so nothing is lost.`
+        );
+      }
 
-    if (appliedLines.length === 0) {
-      return await reply(`❌ Airtable rejected the inventory update for: ${failedLines.join(', ')}.`);
+      if (supplyRequests.length > 0) {
+        return await reply(
+          `🧰 *TITAN OS | SUPPLY REQUEST DISPATCHED*\n` +
+          `──────────────────────────────\n` +
+          `👤 *Requested By:* ${operativeName}\n` +
+          `${supplyRequests.map(s => `• *${s}*`).join('\n')}\n` +
+          `──────────────────────────────\n` +
+          `${supplyLogRes.ok ? '✅ Logged to `Daily Assignments` & broadcast to Warehouse/Supervisors.' : '⚠️ Broadcast sent, though `Daily Assignments` could not be written.'}`
+        );
+      }
+
+      if (failedLines.length > 0) {
+        return await reply(`❌ Airtable rejected the inventory update for: ${failedLines.join(', ')}.`);
+      }
+
+      const unmatchedHint = unmatched.length > 0
+        ? `\nLogged unmapped phrase(s) to \`Daily Assignments\` so nothing is lost: _${unmatched.join(', ')}_`
+        : '';
+      return await reply(
+        `⚠️ *No Exact Inventory SKU Matched*\nI heard: *"${cleanInput}"*${unmatchedHint}\n\nTry naming the item closer to its ledger title (e.g., *"P1 glass frames"*, *"upper mesh"*, *"side mesh (lower mesh)"*, *"top steel"*, *"bottom steel"*, or *"12mm Super Panoramic Glass"*).`
+      );
     }
 
     const totalPieceCredit = await logFabricationOutputAndCreditsToLedger(
@@ -1339,9 +1832,26 @@ Rules:
       airtableWriteWithAutoDrop
     );
 
+    // If `server.js` `handleUspaShopPieceAccumulator` already sent its full 8-piece progress card AND there were
+    // no separate Inventory SKU mutations, only send a concise companion confirmation if supply requests were also dispatched.
+    if (uspaBridgeResult.accumulatorCardDispatched && appliedLines.length === 0) {
+      if (supplyRequests.length > 0) {
+        return await reply(
+          `🧰 *Supply Request Also Dispatched:* ${supplyRequests.join(', ')}\n` +
+          `✅ Broadcast to Central Warehouse & Supervisors.`
+        );
+      }
+      return true;
+    }
+
+    const allConfirmationLines = [
+      ...appliedLines,
+      ...(uspaBridgeResult.summaryLines || [])
+    ];
+
     const pieceCreditBlock = totalPieceCredit > 0
       ? `\n💰 *Fabrication Piece Credit Logged (${operativeName}):* $${totalPieceCredit.toFixed(2)} CAD`
-      : (fabricatedItems.length > 0 ? `\n🔨 *Fabrication Intake Logged:* Recorded to \`Daily Assignments\` (Hourly mode)` : '');
+      : (fabricatedItems.length > 0 ? `\n🔨 *Fabrication Intake Logged:* Recorded to \`Daily Assignments\`` : '');
     const supplyBlock = supplyRequests.length > 0
       ? `\n🧰 *Supply Request Dispatched:* ${supplyRequests.join(', ')}`
       : '';
@@ -1358,14 +1868,15 @@ Rules:
       ? `\n⚠️ *Failed Write:* ${failedLines.join(', ')}`
       : '';
 
+    const totalCountLabel = allConfirmationLines.length;
     const receiptCard =
-      `📦 *TITAN OS | INVENTORY UPDATED (${appliedLines.length} ${appliedLines.length === 1 ? 'SKU' : 'SKUs'})*\n` +
+      `📦 *TITAN OS | LEDGER UPDATED (${totalCountLabel} ${totalCountLabel === 1 ? 'Entry' : 'Entries'})*\n` +
       `──────────────────────────────\n` +
       `👤 *Operative:* ${operativeName}\n` +
-      `${appliedLines.join('\n')}` +
+      `${allConfirmationLines.join('\n')}` +
       `${pieceCreditBlock}${supplyBlock}${reorderBlock}${roleBlockedFooter}${unmatchedFooter}${failedFooter}\n` +
       `──────────────────────────────\n` +
-      `✅ Master inventory ledger synced.`;
+      `✅ Master inventory & USPA fabrication ledger synced.`;
 
     return await reply(receiptCard);
   } catch (err) {
@@ -1377,12 +1888,12 @@ Rules:
 }
 
 /**
- * Unified Zero-UI Inventory Router (`handleInventoryMessage`) called by `server.js` V6.5.4:
+ * Unified Zero-UI Inventory Router (`handleInventoryMessage`) called by `server.js` V6.5.7:
  * Automatically classifies whether the caller is:
  * 1. Signing off or triggering the Orillia Pre-Paint 3-Point Welders' QC Gate (`handleOrilliaPrePaintQcGate`)
- * 2. Asking for the V1 Fabrication & Funded BPC Backlog Report
- * 3. Requesting consumables / binding wire / shop tools (`handleSpokenSupplyRequest`)
- * 4. Reporting physical counts, welded piece intake, or stock pulls (`handleSpokenInventoryUpdate`)
+ * 2. Asking for the V1 Fabrication & Funded BPC Backlog Report (`handleSpokenFabricationReport`)
+ * 3. Requesting consumables / binding wire / MIG wire / shop tools (`handleSpokenSupplyRequest`)
+ * 4. Reporting physical counts, USPA 8-piece welded intake (including mixed weld + supply notes!), or stock pulls (`handleSpokenInventoryUpdate`)
  * 5. Querying current stock levels or the Weekly Count / Shortage Radar (`handleSpokenInventorySnapshot`)
  */
 async function handleInventoryMessage(
@@ -1420,20 +1931,20 @@ async function handleInventoryMessage(
     return await handleSpokenInventorySnapshot(config, txt, dispatchTarget, sendFn, callerIdentity, airtableWriteWithAutoDrop);
   }
 
-  const isSupplyRequest =
-    /\b(?:we\s+need|i\s+need|need\s+more|almost\s+running\s+out|running\s+low\s+on|running\s+out\s+of|out\s+of\s+(?:binding\s+wire|grinding|cutting|blades?|discs?|wire|gas|gloves|tabs|rivnuts?|end\s+caps?)|order\s+more|buy\s+more)\b/i.test(lower) &&
-    !/\b(?:counted|completed|welded|built|fabricated|added|pulled|shipped|\bis\s+\d+)\b/i.test(lower);
+  const hasMutationOrUspaPieceSignal =
+    /\b(?:completed|welded|built|fabricated|added|received|used|pulled|shipped|consumed|counted|set\s+to)\b/i.test(lower) ||
+    /\b(?:is\s+at|is|are|=)\s*\d+\b/i.test(lower) ||
+    /\b\d+\s*(?:x\s*)?(?:p1|p2|p3|p4|s6|c2|c3|d12|glass\s+frames?|upper\s+mesh|lower\s+mesh|side\s+mesh|big\s+mesh|small\s+mesh|truss\s+hal(?:f|ves)|heavy\s+columns?|side\s+columns?|light\s+posts?|top\s+steel|bottom\s+steel|base\s+plates?|panes?|rolls?|kits?|lights?|tubes?|tubs?)\b/i.test(lower);
 
-  if (isSupplyRequest) {
+  const isPureSupplyRequest =
+    /\b(?:we\s+need|i\s+need|need\s+more|need\s+mig|need\s+wire|need\s+gas|almost\s+running\s+out|running\s+low\s+on|running\s+out\s+of|out\s+of\s+(?:binding\s+wire|mig\s+wire|welding\s+wire|shielding\s+gas|grinding|cutting|blades?|discs?|wire|gas|gloves|tabs|rivnuts?|end\s+caps?)|order\s+more|buy\s+more)\b/i.test(lower) &&
+    !hasMutationOrUspaPieceSignal;
+
+  if (isPureSupplyRequest) {
     return await handleSpokenSupplyRequest(config, txt, dispatchTarget, sendFn, callerIdentity, airtableWriteWithAutoDrop);
   }
 
-  const hasMutationSignal =
-    /\b(?:completed|welded|built|fabricated|added|received|used|pulled|shipped|consumed|counted|set\s+to)\b/i.test(lower) ||
-    /\b(?:is\s+at|is|are|=)\s*\d+\b/i.test(lower) ||
-    /\b\d+\s+(?:upper\s+mesh|lower\s+mesh|side\s+mesh|top\s+steel|bottom\s+steel|base\s+plates?|panes?|rolls?|kits?|lights?|tubes?|tubs?)\b/i.test(lower);
-
-  if (hasMutationSignal) {
+  if (hasMutationOrUspaPieceSignal) {
     return await handleSpokenInventoryUpdate(config, txt, dispatchTarget, sendFn, callerIdentity, airtableWriteWithAutoDrop);
   }
 
@@ -1443,10 +1954,9 @@ async function handleInventoryMessage(
 async function handleInventoryQuery(config, rawText, dispatchTarget, sendFn) {
   return await handleSpokenInventorySnapshot(config, rawText, dispatchTarget, sendFn, null, config?.airtableWriteWithAutoDrop || null);
 }
-// === END OF INVENTORY.JS CHUNK 1 OF 2 ===
-// === START OF INVENTORY.JS CHUNK 2 OF 2 ===
+
 // ====================================================================
-// 3. FLEET EQUIPMENT TRACKER, SHOP EQUIPMENT BREAKDOWN SPLIT & ORILLIA PRE-PAINT 3-POINT QC GATE
+// 3. ORILLIA PRE-PAINT 3-POINT QC GATE & SHOP EQUIPMENT BREAKDOWN SPLIT
 // ====================================================================
 
 /**
@@ -1456,6 +1966,8 @@ async function handleInventoryQuery(config, rawText, dispatchTarget, sendFn) {
  *   1. Corner tabs welded at exact 6" center spacing
  *   2. Upper & lower frame holes oriented facing UP
  *   3. Indoor vs. Outdoor rivnut & galvanizing spec verified against target build
+ * Uses `'Task Category': 'Logistics'` so `Daily Assignments` writes succeed on pass 1
+ * with zero HTTP 422 auto-drop noise and zero collision with field court maintenance.
  */
 async function handleOrilliaPrePaintQcGate(
   config,
@@ -1466,7 +1978,7 @@ async function handleOrilliaPrePaintQcGate(
   airtableWriteWithAutoDrop
 ) {
   const reply = (msg) => dispatchLocalizedLogisticsReply(config, dispatchTarget, sendFn, msg, callerIdentity);
-  const operativeName = callerIdentity?.name || 'Fabrication Crew';
+  const operativeName = sanitizeLogisticsUtf8(callerIdentity?.name || 'Fabrication Crew');
   const speakerPhone = String(callerIdentity?.phone || dispatchTarget || '').replace(/\D/g, '');
 
   try {
@@ -1503,7 +2015,7 @@ Evaluate whether the operative is marking a fabricated padel court steel batch r
 2. Upper & lower frame holes facing UP
 3. Indoor vs. Outdoor rivnut / galvanizing spec verified
 
- Note: If the operative explicitly says "all 3 QC checks passed", "pre-paint QC passed", "verified tabs, holes up, and rivnuts", or confirms all three items, mark all three booleans true. If they simply say "Court steel is ready for paint" without mentioning the 3 checks, set unmentioned booleans to false so Titan prompts them to verify before loading the trailer.
+Note: If the operative explicitly says "all 3 QC checks passed", "pre-paint QC passed", "verified tabs, holes up, and rivnuts", or confirms all three items, mark all three booleans true. If they simply say "Court steel is ready for paint" without mentioning the 3 checks, set unmentioned booleans to false so Titan prompts them to verify before loading the trailer.
 
 Return STRICTLY JSON:
 {
@@ -1543,16 +2055,17 @@ Return STRICTLY JSON:
       console.warn('[Orillia Pre-Paint QC AI Fallback]:', aiErr.message);
     }
 
+    // Strict site isolation: only bind a customer court if explicitly matched in the message (never inherit stale session bindings)
     const targetSite = (qc.matched_site_id && sites.find(s => s.id === qc.matched_site_id)) || factorySite || null;
     const isOutdoorTarget = targetSite && String(targetSite.fields?.['Model Type'] || '').toLowerCase().includes('outdoor');
     const allThreePassed = Boolean(qc.tabs_6in_verified && qc.holes_facing_up_verified && qc.rivnut_spec_verified);
-    const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+    const todayIso = getTorontoLogisticsDateIso();
 
     if (!allThreePassed) {
       await createAirtableRecordWithIdSafe(config, 'Daily Assignments', {
         'Date': todayIso,
         'Assignment Type': 'Service',
-        'Task Category': 'Shop QA / Fabrication',
+        'Task Category': 'Logistics',
         'Status': 'Open',
         'Priority': 'High',
         ...(resolvedWorkerRecord?.id ? { 'Worker': [resolvedWorkerRecord.id] } : {}),
@@ -1581,13 +2094,14 @@ Return STRICTLY JSON:
       );
     }
 
+    recordLogisticsMetric('readiness_checks', 1);
     const caveatSuffix = qc.notes_or_missing_items
       ? ` | Caveat: ${qc.notes_or_missing_items}`
       : '';
     const logRes = await createAirtableRecordWithIdSafe(config, 'Daily Assignments', {
       'Date': todayIso,
       'Assignment Type': 'Service',
-      'Task Category': 'Shop QA / Fabrication',
+      'Task Category': 'Logistics',
       'Status': 'Open',
       'Priority': 'High',
       ...(resolvedWorkerRecord?.id ? { 'Worker': [resolvedWorkerRecord.id] } : {}),
@@ -1633,6 +2147,8 @@ Return STRICTLY JSON:
  * Shop / Facility Equipment Breakdown Handler (Orillia Forklift, MIG Welder, Band Saw, Compressor, Pressure Pipe):
  * Keeps shop machinery repairs isolated from field padel court maintenance so `@Maintenance`
  * (9 field turf/glass techs) is never spammed when the Orillia forklift or welder needs service.
+ * Uses `'Task Category': 'Logistics'` + `[SHOP_EQUIPMENT_MAINTENANCE]` tag so `Daily Assignments`
+ * writes succeed on pass 1 without HTTP 422 auto-drop noise and never match field court maintenance.
  */
 async function handleShopEquipmentBreakdownReport(
   config,
@@ -1644,8 +2160,9 @@ async function handleShopEquipmentBreakdownReport(
   airtableWriteWithAutoDrop
 ) {
   const reply = (msg) => dispatchLocalizedLogisticsReply(config, dispatchTarget, sendFn, msg, callerIdentity);
-  const operativeName = callerIdentity?.name || 'Shop Operative';
+  const operativeName = sanitizeLogisticsUtf8(callerIdentity?.name || 'Shop Operative');
   const speakerPhone = String(callerIdentity?.phone || dispatchTarget || '').replace(/\D/g, '');
+  recordLogisticsMetric('equipment_updates', 1);
 
   try {
     const cleanInput = String(rawTranscript || '').trim();
@@ -1669,7 +2186,7 @@ async function handleShopEquipmentBreakdownReport(
       return aName.length >= 4 && (lower.includes(aName) || (aName.includes('forklift') && lower.includes('forklift')) || (aName.includes('trailer') && lower.includes('trailer')));
     }) || null;
 
-    const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+    const todayIso = getTorontoLogisticsDateIso();
     if (matchedAsset?.id) {
       await patchAirtableRecordSafe(config, 'Equipment', matchedAsset.id, {
         'Status': 'Needs Service',
@@ -1679,13 +2196,13 @@ async function handleShopEquipmentBreakdownReport(
     }
 
     const equipLabel = matchedAsset
-      ? String(matchedAsset.fields?.['Asset Name'] || matchedAsset.fields?.['Name']).trim()
+      ? sanitizeLogisticsUtf8(String(matchedAsset.fields?.['Asset Name'] || matchedAsset.fields?.['Name']).trim())
       : 'Shop / Facility Machinery';
 
     const logRes = await createAirtableRecordWithIdSafe(config, 'Daily Assignments', {
       'Date': todayIso,
       'Assignment Type': 'Service',
-      'Task Category': 'Shop QA / Fabrication',
+      'Task Category': 'Logistics',
       'Status': 'Open',
       'Priority': 'High',
       ...(resolvedWorkerRecord?.id ? { 'Worker': [resolvedWorkerRecord.id] } : {}),
@@ -1713,16 +2230,22 @@ async function handleShopEquipmentBreakdownReport(
       `📝 *Issue:* "${cleanInput.slice(0, 180)}"\n` +
       (notified.length > 0 ? `📣 *Alerted:* Warehouse & Supervisors (${notified.length} notified — field court techs excluded)\n` : '') +
       `──────────────────────────────\n` +
-      `✅ Logged under \`Shop QA / Fabrication\` so it doesn't collide with customer court maintenance.`
+      `✅ Isolated to Orillia Shop Logistics so it never spams customer court maintenance.`
     );
   } catch (err) {
     console.error('[Shop Equipment Breakdown Error]:', err.message);
     return await reply(`⚠️ Could not log shop equipment issue: ${err.message}`);
   }
 }
+// === END OF INVENTORY.JS CHUNK 2 OF 3 ===
+// === START OF INVENTORY.JS CHUNK 3 OF 3 ===
+// ====================================================================
+// 3B. SERIALIZED FLEET EQUIPMENT TRACKER & SPOKEN RELOCATION ENGINE
+// ====================================================================
 
 async function handleSpokenEquipmentQuery(config, queryText, dispatchTarget, sendFn, callerIdentity, airtableWriteWithAutoDrop) {
   const reply = (msg) => dispatchLocalizedLogisticsReply(config, dispatchTarget, sendFn, msg, callerIdentity);
+  recordLogisticsMetric('inventory_queries', 1);
 
   try {
     const [assets, sites, workers] = await Promise.all([
@@ -1736,10 +2259,10 @@ async function handleSpokenEquipmentQuery(config, queryText, dispatchTarget, sen
     }
 
     const siteNameById = new Map();
-    sites.forEach(s => siteNameById.set(s.id, String(s.fields?.['Site Name'] || s.id).trim()));
+    sites.forEach(s => siteNameById.set(s.id, sanitizeLogisticsUtf8(String(s.fields?.['Site Name'] || s.id).trim())));
 
     const workerNameById = new Map();
-    workers.forEach(w => workerNameById.set(w.id, String(w.fields?.['Full Name'] || w.id).trim()));
+    workers.forEach(w => workerNameById.set(w.id, sanitizeLogisticsUtf8(String(w.fields?.['Full Name'] || w.id).trim())));
 
     // Check A-Frames / Steel Crates still stranded on sites from Sites ledger ("Be Water" bonus visibility for iNOC / Logistics)
     const sitesWithAFrames = sites.filter(s => String(s.fields?.['A-Frames On Site'] || '').toLowerCase() === 'yes' && !s.fields?.['A-Frames Retrieved']);
@@ -1769,7 +2292,7 @@ async function handleSpokenEquipmentQuery(config, queryText, dispatchTarget, sen
 
     const lines = displayAssets.map(asset => {
       const f = asset.fields || {};
-      const name = String(f['Asset Name'] || f['Name'] || asset.id).trim();
+      const name = sanitizeLogisticsUtf8(String(f['Asset Name'] || f['Name'] || asset.id).trim());
       const locLinks = Array.isArray(f['Current Location']) ? f['Current Location'] : [];
       const resolvedLoc = locLinks.length > 0
         ? locLinks.map(id => siteNameById.get(id) || id).join(', ')
@@ -1780,7 +2303,7 @@ async function handleSpokenEquipmentQuery(config, queryText, dispatchTarget, sen
         ? ` _(by ${updLinks.map(id => workerNameById.get(id) || id).join(', ')})_`
         : '';
 
-      const statusVal = String(f['Status'] || f['Condition'] || '').trim();
+      const statusVal = sanitizeLogisticsUtf8(String(f['Status'] || f['Condition'] || '').trim());
       const statusTag = statusVal && /broken|out\s+of\s+service|needs\s+service/i.test(statusVal)
         ? ` 🔴 _[${statusVal}]_`
         : '';
@@ -1790,7 +2313,7 @@ async function handleSpokenEquipmentQuery(config, queryText, dispatchTarget, sen
 
     const aFrameSection = (filterTokens.length === 0 && sitesWithAFrames.length > 0)
       ? `\n🏗️ *UNRETRIEVED A-FRAMES ON SITES (${sitesWithAFrames.length}):*\n` +
-        sitesWithAFrames.slice(0, 10).map(s => `• *${s.fields?.['Site Name'] || s.id}*`).join('\n')
+        sitesWithAFrames.slice(0, 10).map(s => `• *${sanitizeLogisticsUtf8(String(s.fields?.['Site Name'] || s.id))}*`).join('\n')
       : '';
 
     const headerSuffix = displayAssets.length !== assets.length
@@ -1813,7 +2336,8 @@ async function handleSpokenEquipmentQuery(config, queryText, dispatchTarget, sen
 
 async function handleSpokenEquipmentUpdate(config, rawTranscript, dispatchTarget, sendFn, callerIdentity, airtableWriteWithAutoDrop, boundSite = null) {
   const reply = (msg) => dispatchLocalizedLogisticsReply(config, dispatchTarget, sendFn, msg, callerIdentity);
-  const operativeName = callerIdentity?.name || 'Operative';
+  const operativeName = sanitizeLogisticsUtf8(callerIdentity?.name || 'Operative');
+  recordLogisticsMetric('equipment_updates', 1);
 
   try {
     const cleanInput = String(rawTranscript || '').trim();
@@ -1888,6 +2412,7 @@ Return STRICTLY JSON:
     }
 
     const summaryLines = [];
+    const todayIso = getTorontoLogisticsDateIso();
 
     for (const rel of relocations) {
       const assetRec = assets.find(a => a.id === rel.asset_id) ||
@@ -1906,12 +2431,14 @@ Return STRICTLY JSON:
         }
       }
 
-      const destLabel = resolvedSite
-        ? String(resolvedSite.fields?.['Site Name'] || rel.destination_label).trim()
-        : (rel.destination_label || 'Yard');
+      const destLabel = sanitizeLogisticsUtf8(
+        resolvedSite
+          ? String(resolvedSite.fields?.['Site Name'] || rel.destination_label).trim()
+          : (rel.destination_label || 'Yard')
+      );
 
       const patch = {
-        'Last Note': `[RELOCATED] Moved to ${destLabel} by ${operativeName} (${new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' })})`
+        'Last Note': `[RELOCATED] Moved to ${destLabel} by ${operativeName} (${todayIso})`
       };
 
       if (workerId) {
@@ -1925,7 +2452,7 @@ Return STRICTLY JSON:
 
       const ok = await patchAirtableRecordSafe(config, 'Equipment', assetRec.id, patch, airtableWriteWithAutoDrop);
       if (ok) {
-        summaryLines.push(`• *${String(assetRec.fields?.['Asset Name'] || assetRec.fields?.['Name'] || rel.asset_name).trim()}:* 📍 ${destLabel}`);
+        summaryLines.push(`• *${sanitizeLogisticsUtf8(String(assetRec.fields?.['Asset Name'] || assetRec.fields?.['Name'] || rel.asset_name).trim())}:* 📍 ${destLabel}`);
       }
     }
 
@@ -1951,7 +2478,7 @@ Return STRICTLY JSON:
 }
 
 /**
- * Unified Zero-UI Equipment Router (`handleEquipmentMessage`) called by `server.js` V6.5.4:
+ * Unified Zero-UI Equipment Router (`handleEquipmentMessage`) called by `server.js` V6.5.7:
  * Signature: `(config, rawText, boundSite, callerIdentity, dispatchTarget, sendFn, airtableWriteWithAutoDrop)`
  */
 async function handleEquipmentMessage(
@@ -2138,10 +2665,12 @@ async function processMilestoneBOMDeduction(config, siteRecord, gateNumber) {
 
     bomDeductionLedger.add(dedupKey);
 
-    const items = await refreshInventoryCache(config, false);
-    if (!items || items.length === 0) return false;
+    const rawItems = await refreshInventoryCache(config, false);
+    // Hard exclusion: optional `FAB - Base plates` NEVER participate in autonomous Gate BOM depletion (V6.5.7 Section 1C)
+    const items = Array.isArray(rawItems) ? rawItems.filter(r => !isOptionalBasePlateSku(r)) : [];
+    if (items.length === 0) return false;
 
-    const siteName = String(siteRecord.fields?.['Site Name'] || 'Active Site').trim();
+    const siteName = sanitizeLogisticsUtf8(String(siteRecord.fields?.['Site Name'] || 'Active Site').trim());
     const totalCourts = Math.max(1, Number(siteRecord.fields?.['Total Courts'] || 1));
     const manufacturer = String(siteRecord.fields?.['Manufacturer'] || 'BPC').trim().toLowerCase();
     const isBpcManufactured = !manufacturer || manufacturer === 'bpc' || manufacturer.includes('bounce');
@@ -2232,6 +2761,7 @@ async function processMilestoneBOMDeduction(config, siteRecord, gateNumber) {
     const depletedPlainItems = [];
 
     for (const entry of targetsToDeduct) {
+      if (isOptionalBasePlateSku(entry.rec)) continue;
       const qtyKey = getQtyOnHandFieldKey(entry.rec);
       const currentQty = getQtyOnHandValue(entry.rec);
       const newQty = Math.max(0, currentQty - entry.deduct);
@@ -2279,7 +2809,7 @@ async function processMilestoneBOMDeduction(config, siteRecord, gateNumber) {
           config.meta.targetVerifiedPhone,
           alertBody,
           `BOM Reorder Tripwire — ${siteName}`,
-          depletedPlainItems.join(' | ').slice(0, 140)
+          depletedPlainItems.join(' | ').slice(0, 240)
         );
       }
     }
@@ -2292,7 +2822,8 @@ async function processMilestoneBOMDeduction(config, siteRecord, gateNumber) {
 }
 
 // ====================================================================
-// 5. V1 FABRICATION & BACKLOG REPORT (EXECUTIVE) + BOOKKEEPING DIGEST (VANESSA)
+// 5. V1 FABRICATION & BACKLOG REPORT (WITH LIVE 10-BLOCK USPA WIP, BOTTLENECKS & GAS/WIRE WATCH)
+//    + BOOKKEEPING INVENTORY DIGEST (VANESSA)
 // ====================================================================
 
 function isFundedUnstartedOrActiveBpcSite(siteRec) {
@@ -2329,6 +2860,135 @@ function isFundedUnstartedOrActiveBpcSite(siteRec) {
   return true;
 }
 
+function renderTenBlockWipBar(pctFloat = 0) {
+  const clamped = Math.min(100, Math.max(0, Number(pctFloat) || 0));
+  const filled = Math.round(clamped / 10);
+  return '[' + '█'.repeat(filled) + '░'.repeat(10 - filled) + ']';
+}
+
+/**
+ * Extracts the live USPA 8-Piece Shop Accumulator snapshot from `config.getUspaPieceLedgerSnapshot()`
+ * or directly from `[USPA_FAB_PIECE_LEDGER]` in `Daily Assignments` (supporting both `server.js` and
+ * `inventory.js` JSON layouts) to compute weighted active-court WIP %, `Welded — Pending Coating/Galv`
+ * court buffer, and top 3 bottleneck piece families.
+ */
+function parseUspaPieceLedgerSnapshot(assignments = [], config = null) {
+  let rawObj = null;
+
+  if (typeof config?.getUspaPieceLedgerSnapshot === 'function') {
+    try {
+      rawObj = config.getUspaPieceLedgerSnapshot();
+    } catch (e) {}
+  }
+
+  if (!rawObj && Array.isArray(assignments)) {
+    const ledgerRecs = assignments.filter(r => {
+      const st = String(r?.fields?.['Status'] || '').toLowerCase();
+      return st !== 'cancelled' && String(r?.fields?.['Notes'] || '').includes('[USPA_FAB_PIECE_LEDGER]');
+    });
+
+    if (ledgerRecs.length > 0) {
+      const latestRec = ledgerRecs[ledgerRecs.length - 1];
+      const notes = String(latestRec.fields?.['Notes'] || '');
+      const markerMatch = notes.match(/(?:PIECE_JSON|LEDGER_JSON|STATE_JSON)\s*:\s*(\{[\s\S]*\})/);
+      const braceIdx = notes.indexOf('{');
+      const jsonCandidate = markerMatch
+        ? markerMatch[1].trim()
+        : (braceIdx !== -1 ? notes.slice(braceIdx).trim() : '');
+
+      if (jsonCandidate) {
+        try {
+          rawObj = JSON.parse(jsonCandidate);
+        } catch (e) {}
+      }
+
+      if (!rawObj) {
+        const pendingHdr = notes.match(/Pending\s+Coating(?:\/Galv)?(?:\s+Courts)?\s*:\s*(\d+)/i);
+        rawObj = {
+          pieces: {},
+          pendingCoatingCourts: pendingHdr ? parseInt(pendingHdr[1], 10) : 0
+        };
+      }
+    }
+  }
+
+  const piecesSrc = rawObj?.pieces || rawObj?.counts || rawObj?.pool || rawObj || {};
+  const overridesSrc = rawObj?.overrides || rawObj?.customTargets || {};
+
+  const pieceRows = [];
+  let weightedPctSum = 0;
+  let activeWeightDenominator = 0;
+  let anyPieceLogged = false;
+
+  for (const recipe of Object.values(USPA_STANDARD_COURT_PIECE_RECIPE)) {
+    const overrideVal = overridesSrc[recipe.code] ?? overridesSrc[recipe.key];
+    const targetPerCourt = (overrideVal !== undefined && overrideVal !== null && Number.isFinite(Number(overrideVal)))
+      ? Math.max(0, Math.round(Number(overrideVal)))
+      : recipe.perCourt;
+
+    const rawHave = Number(piecesSrc[recipe.key] ?? piecesSrc[recipe.code] ?? 0);
+    const haveCount = Number.isFinite(rawHave) && rawHave > 0 ? Math.round(rawHave) : 0;
+    if (haveCount > 0) anyPieceLogged = true;
+
+    const ratio = targetPerCourt > 0 ? Math.min(1, haveCount / targetPerCourt) : 1;
+    if (targetPerCourt > 0) {
+      weightedPctSum += ratio * recipe.weightPct;
+      activeWeightDenominator += recipe.weightPct;
+    }
+
+    pieceRows.push({
+      key: recipe.key,
+      code: recipe.code,
+      label: recipe.label,
+      have: haveCount,
+      target: targetPerCourt,
+      weightPct: recipe.weightPct,
+      ratio
+    });
+  }
+
+  const wipPct = activeWeightDenominator > 0
+    ? Number(((weightedPctSum / activeWeightDenominator) * 100).toFixed(1))
+    : 0;
+
+  const pendingCoatingCourts = Math.max(
+    0,
+    Number(
+      rawObj?.pendingCoatingCourts ??
+      rawObj?.weldedPendingCoatingCourts ??
+      rawObj?.pendingCoating ??
+      0
+    ) || 0
+  );
+
+  const totalCompletedCourts = Math.max(
+    pendingCoatingCourts,
+    Number(
+      rawObj?.totalCompletedCourts ??
+      rawObj?.completedCourtsCount ??
+      rawObj?.courtsCompleted ??
+      pendingCoatingCourts
+    ) || 0
+  );
+
+  // Top 3 bottleneck sub-assemblies: active pieces with `have < target`, sorted by lowest completion ratio then highest blueprint weight
+  const bottlenecks = pieceRows
+    .filter(r => r.target > 0 && r.have < r.target)
+    .sort((a, b) => (a.ratio - b.ratio) || (b.weightPct - a.weightPct))
+    .slice(0, 3);
+
+  return {
+    hasActiveLedger: Boolean(rawObj || anyPieceLogged),
+    anyPieceLogged,
+    wipPct,
+    wipBar: renderTenBlockWipBar(wipPct),
+    pendingCoatingCourts,
+    totalCompletedCourts,
+    pieceRows,
+    bottlenecks
+  };
+}
+
 async function buildFabricationAndBacklogReport(config, options = {}) {
   try {
     const [items, sites, assignments] = await Promise.all([
@@ -2339,10 +2999,15 @@ async function buildFabricationAndBacklogReport(config, options = {}) {
 
     const nowMs = Date.now();
     const sevenDaysAgoMs = nowMs - (7 * 24 * 60 * 60 * 1000);
+    const fourteenDaysAgoMs = nowMs - (14 * 24 * 60 * 60 * 1000);
     const weeklyCapacityCourts = Math.max(0.5, Number(options.weeklyCapacityCourts || 1));
     const annualBenchmarkCourts = Math.max(1, Number(options.annualBenchmarkCourts || 52));
 
+    const uspaSnap = parseUspaPieceLedgerSnapshot(assignments, config);
+
     const pieceTallies = new Map();
+    const uspa7dByPieceKey = new Map();
+    const uspa14dByPieceKey = new Map();
     let prePaintQcCleared7d = 0;
 
     for (const rec of assignments) {
@@ -2351,38 +3016,68 @@ async function buildFabricationAndBacklogReport(config, options = {}) {
       const dateStr = String(f['Date'] || '').trim();
       const parsedMs = dateStr ? Date.parse(`${dateStr}T12:00:00Z`) : NaN;
       const within7d = !Number.isFinite(parsedMs) || parsedMs >= sevenDaysAgoMs;
+      const within14d = !Number.isFinite(parsedMs) || parsedMs >= fourteenDaysAgoMs;
 
       if (within7d && notes.includes('[ORILLIA PRE-PAINT QC PASSED]')) {
         prePaintQcCleared7d += 1;
       }
 
-      if (!within7d || !notes.includes('[FABRICATION PIECE LOG]')) continue;
+      if (!within14d || !notes.includes('[FABRICATION PIECE LOG]')) continue;
 
       const bodyPart = notes.split(':').slice(1).join(':');
-      const regex = /(\d+(?:\.\d+)?)x\s+([^|@(\n]+)/g;
+      const regex = /(\d+(?:\.\d+)?)x\s+([^|@\n]+)/g;
       let match;
       while ((match = regex.exec(bodyPart)) !== null) {
         const qty = parseFloat(match[1]);
-        const skuLabel = match[2].trim();
-        if (Number.isFinite(qty) && qty > 0 && skuLabel) {
-          pieceTallies.set(skuLabel, Number(((pieceTallies.get(skuLabel) || 0) + qty).toFixed(2)));
+        const rawSkuPart = match[2].replace(/\((?:Hourly|Inventory Intake)[^)]*\)\s*$/i, '').trim();
+        if (!Number.isFinite(qty) || qty <= 0 || !rawSkuPart) continue;
+
+        if (within7d) {
+          pieceTallies.set(rawSkuPart, Number(((pieceTallies.get(rawSkuPart) || 0) + qty).toFixed(2)));
+        }
+
+        const codePrefixMatch = rawSkuPart.match(/^(P1|P2|P3|P4|S6|C3|C2|D12)\b/i);
+        let mappedKey = null;
+        if (codePrefixMatch) {
+          const codeUpper = codePrefixMatch[1].toUpperCase();
+          const recHit = Object.values(USPA_STANDARD_COURT_PIECE_RECIPE).find(r => r.code === codeUpper);
+          if (recHit) mappedKey = recHit.key;
+        } else {
+          const mapped = mapInventorySkuToUspaPieceCode(rawSkuPart, qty, '', rawSkuPart);
+          if (mapped) mappedKey = mapped.pieceKey;
+        }
+
+        if (mappedKey) {
+          if (within7d) {
+            uspa7dByPieceKey.set(mappedKey, (uspa7dByPieceKey.get(mappedKey) || 0) + qty);
+          }
+          uspa14dByPieceKey.set(mappedKey, (uspa14dByPieceKey.get(mappedKey) || 0) + qty);
         }
       }
     }
 
-    const keyShopSkus = ['upper mesh', 'side mesh (lower mesh)', 'top steel', 'top steel galvanized', 'bottom steel', 'fab - base plates', 'inv - super panoramic padel court steel kit'];
+    // Core shop stock SKUs (explicitly excluding optional `FAB - Base plates` from core stock alarms — Section 1C)
+    const coreShopSkus = [
+      'top steel',
+      'top steel galvanized',
+      'bottom steel',
+      'inv - super panoramic padel court steel kit',
+      'upper mesh',
+      'side mesh (lower mesh)'
+    ];
     const shopStockLines = [];
-    let fullCourtEquivalentThisWeek = 0;
 
     for (const rec of items) {
+      if (isOptionalBasePlateSku(rec)) continue;
       const name = getSkuName(rec);
       const lower = name.toLowerCase();
-      if (keyShopSkus.some(k => lower === k || lower.includes(k))) {
+      if (coreShopSkus.some(k => lower === k || lower.includes(k))) {
         const qty = isSkuUncounted(rec) ? 'Uncounted' : String(getQtyOnHandValue(rec));
         shopStockLines.push(`• *${name}:* ${qty} on hand`);
       }
     }
 
+    // Compute 7-day court-equivalent pace from BOTH full-kit/top-bottom logs AND weighted USPA 8-piece output
     let topBuiltThisWeek = 0;
     let bottomBuiltThisWeek = 0;
     let kitsBuiltThisWeek = 0;
@@ -2393,14 +3088,29 @@ async function buildFabricationAndBacklogReport(config, options = {}) {
       else if (sLower.includes('bottom steel')) bottomBuiltThisWeek += qty;
     }
 
+    let legacyCourtEq7d = 0;
     if (kitsBuiltThisWeek > 0) {
-      fullCourtEquivalentThisWeek = kitsBuiltThisWeek;
+      legacyCourtEq7d = kitsBuiltThisWeek;
     } else if (topBuiltThisWeek > 0 || bottomBuiltThisWeek > 0) {
-      fullCourtEquivalentThisWeek = topBuiltThisWeek > 0 && bottomBuiltThisWeek > 0
+      legacyCourtEq7d = topBuiltThisWeek > 0 && bottomBuiltThisWeek > 0
         ? Math.min(topBuiltThisWeek, bottomBuiltThisWeek)
         : Math.max(topBuiltThisWeek, bottomBuiltThisWeek) * 0.5;
     }
 
+    const computeWeightedPieceCourtEq = (pieceMap) => {
+      let courtEq = 0;
+      for (const recipe of Object.values(USPA_STANDARD_COURT_PIECE_RECIPE)) {
+        const builtQty = Number(pieceMap.get(recipe.key) || 0);
+        if (builtQty > 0 && recipe.perCourt > 0) {
+          courtEq += (builtQty / recipe.perCourt) * (recipe.weightPct / 100);
+        }
+      }
+      return Number(courtEq.toFixed(2));
+    };
+
+    const uspaWeightedCourtEq7d = computeWeightedPieceCourtEq(uspa7dByPieceKey);
+    const uspaWeightedCourtEq14d = computeWeightedPieceCourtEq(uspa14dByPieceKey);
+    const fullCourtEquivalentThisWeek = Number(Math.max(legacyCourtEq7d, uspaWeightedCourtEq7d).toFixed(2));
     const annualizedPace = Math.round(fullCourtEquivalentThisWeek * 52);
 
     const fundedBpcSites = sites.filter(isFundedUnstartedOrActiveBpcSite);
@@ -2426,14 +3136,25 @@ async function buildFabricationAndBacklogReport(config, options = {}) {
 
     const volumeSignal = totalFundedBacklogCourts === 0
       ? `🟢 *VOLUME SIGNAL:* 0 unbuilt funded BPC courts waiting in queue.`
-      : (fullCourtEquivalentThisWeek === 0
-        ? `🟡 *VOLUME SIGNAL:* ${totalFundedBacklogCourts} funded BPC court(s) in pipeline — begin logging weld piece counts this week to calibrate live run-rate.`
+      : (fullCourtEquivalentThisWeek === 0 && !uspaSnap.anyPieceLogged
+        ? `🟡 *VOLUME SIGNAL:* ${totalFundedBacklogCourts} funded BPC court(s) in pipeline — log 3-sec weld counts (\`/pieces\`) to calibrate live run-rate.`
         : (annualizedPace < annualBenchmarkCourts && totalFundedBacklogCourts > weeklyCapacityCourts * 4
           ? `🟠 *TURN UP VOLUME:* Live pace (~${annualizedPace}/yr) trails ${annualBenchmarkCourts}/yr benchmark with ${totalFundedBacklogCourts} funded BPC courts queued.`
           : `🟢 *PACE HEALTHY:* Live pace (~${annualizedPace}/yr) vs. ${totalFundedBacklogCourts} funded BPC court(s) in queue.`));
 
+    // Live 10-Block USPA 8-Piece Shop WIP & Bottleneck Section (V6.5.7 Section 1C)
+    const bottleneckLines = uspaSnap.bottlenecks.length > 0
+      ? uspaSnap.bottlenecks.map(b => `  • *${b.code}* (${b.label}): *${b.have}/${b.target}*`).join('\n')
+      : '  • _All 8 USPA sub-assemblies balanced._';
+
+    const uspaWipSection =
+      `🔩 *ORILLIA USPA 8-PIECE WELDING WIP:*\n` +
+      `• *Active Court WIP:* \`${uspaSnap.wipBar}\` *${uspaSnap.wipPct}%*\n` +
+      `• *Welded — Pending Coating/Galv:* *${uspaSnap.pendingCoatingCourts}* court(s)\n` +
+      `• *Top Bottleneck Sub-Assemblies:*\n${bottleneckLines}\n\n`;
+
     const weeklyBuiltLines = pieceTallies.size > 0
-      ? Array.from(pieceTallies.entries()).map(([k, v]) => `• *${k}:* +${v} built (7d)`).join('\n')
+      ? Array.from(pieceTallies.entries()).slice(0, 8).map(([k, v]) => `• *${k}:* +${v} built (7d)`).join('\n')
       : `• _No [FABRICATION PIECE LOG] entries recorded in the last 7 days._`;
 
     const qcBadgeLine = prePaintQcCleared7d > 0
@@ -2452,20 +3173,33 @@ async function buildFabricationAndBacklogReport(config, options = {}) {
              String(f['Notes'] || '').includes('[SHOP_EQUIPMENT_MAINTENANCE]');
     });
 
+    // Additive Shop Lane: 2.5-Court ER70S-6 MIG Wire & Ar/CO2 Shielding Gas Burn-Rate Restock Watch
+    const cumulativeCourtBurn = Math.max(
+      uspaWeightedCourtEq14d,
+      uspaSnap.totalCompletedCourts + (uspaSnap.wipPct / 100)
+    );
+    const hasOpenGasOrWireOrder = openSupplyReqs.some(r =>
+      /\b(?:mig|welding\s+wire|shielding\s+gas|argon|co2|gas\s+cylinder)\b/i.test(String(r.fields?.['Notes'] || ''))
+    );
+    const gasWireBurnWatchLine = (cumulativeCourtBurn >= 2.5 && !hasOpenGasOrWireOrder)
+      ? `\n🔥 *2.5-Court Gas/Wire Burn Watch:* ~${cumulativeCourtBurn.toFixed(1)} court-eq welded — verify Orillia *ER70S-6 MIG spools* & *75/25 Ar-CO2 cylinders* ahead of next batch.`
+      : '';
+
     const supplySection = openSupplyReqs.length > 0
       ? `\n🧰 *OPEN CONSUMABLE / TOOL REQUESTS (${openSupplyReqs.length}):*\n` +
-        openSupplyReqs.slice(0, 5).map(r => `• ${String(r.fields?.['Notes'] || '').split('| Raw:')[0].replace('[SUPPLY / CONSUMABLE REQUEST]', '').trim()}`).join('\n')
+        openSupplyReqs.slice(0, 5).map(r => `• ${sanitizeLogisticsUtf8(String(r.fields?.['Notes'] || '').split('| Raw:')[0].replace('[SUPPLY / CONSUMABLE REQUEST]', '').trim())}`).join('\n')
       : '';
 
     const shopEquipSection = openShopEquipIssues.length > 0
       ? `\n🔧 *OPEN ORILLIA SHOP EQUIPMENT HOLDS (${openShopEquipIssues.length}):*\n` +
-        openShopEquipIssues.slice(0, 4).map(r => `• ${String(r.fields?.['Notes'] || '').replace('[SHOP_EQUIPMENT_MAINTENANCE]', '').trim().slice(0, 140)}`).join('\n')
+        openShopEquipIssues.slice(0, 4).map(r => `• ${sanitizeLogisticsUtf8(String(r.fields?.['Notes'] || '').replace('[SHOP_EQUIPMENT_MAINTENANCE]', '').trim()).slice(0, 140)}`).join('\n')
       : '';
 
     return (
       `🏭 *TITAN OS | V1 FABRICATION & BPC BACKLOG REPORT*\n` +
       `──────────────────────────────\n` +
-      `🔨 *7-Day Shop Output:*\n${weeklyBuiltLines}${qcBadgeLine}\n` +
+      `${uspaWipSection}` +
+      `🔨 *7-Day Shop Output:*\n${weeklyBuiltLines}${qcBadgeLine}${gasWireBurnWatchLine}\n` +
       `📈 *Est. Court Run-Rate:* ~${fullCourtEquivalentThisWeek} court-eq/wk (~${annualizedPace}/yr)\n` +
       `${volumeSignal}\n\n` +
       `💰 *FUNDED BPC PIPELINE (${totalFundedBacklogCourts} Courts — Excludes 3rd-Party):*\n` +
@@ -2473,7 +3207,7 @@ async function buildFabricationAndBacklogReport(config, options = {}) {
       `• *Paid in Full:* ${paidInFullCourts} court(s)\n` +
       `• *Outdoor BPC (Require Galvanized Steel):* ${outdoorGalvanizedNeeded} court(s)\n` +
       `• *Backlog Clearance:* ${weeksAtCurrentPace}\n\n` +
-      `🏗️ *KEY FABRICATED STOCK ON HAND:*\n` +
+      `🏗️ *CORE COATED / YARD STOCK ON HAND:*\n` +
       `${shopStockLines.length > 0 ? shopStockLines.join('\n') : '• _Verify shop SKU titles in Inventory._'}` +
       `${supplySection}${shopEquipSection}\n` +
       `──────────────────────────────`
@@ -2529,7 +3263,7 @@ async function buildBookkeepingInventoryDigest(config) {
       }
     }
 
-    const todayLabel = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+    const todayLabel = getTorontoLogisticsDateIso();
     const categoryLines = Object.entries(bucketStats).map(([bucket, st]) => {
       const valSuffix = st.valuation > 0 ? ` | Est. Value: $${st.valuation.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '';
       return `• *${bucket}:* ${st.skuCount} SKUs (${st.totalUnits} total units on hand${valSuffix})`;
@@ -2560,6 +3294,12 @@ async function handleBookkeepingInventoryDigest(config, dispatchTarget, sendFn) 
 }
 
 module.exports = {
+  USPA_STANDARD_COURT_PIECE_RECIPE,
+  getTorontoLogisticsDateIso,
+  isOptionalBasePlateSku,
+  mapInventorySkuToUspaPieceCode,
+  forwardInterceptedUspaPiecesToAccumulator,
+  parseUspaPieceLedgerSnapshot,
   refreshInventoryCache,
   refreshEquipmentCache,
   evaluateInventoryWritePermissions,
@@ -2581,4 +3321,4 @@ module.exports = {
   buildBookkeepingInventoryDigest,
   handleBookkeepingInventoryDigest
 };
-// === END OF INVENTORY.JS CHUNK 2 OF 2 ===
+// === END OF INVENTORY.JS CHUNK 3 OF 3 ===
