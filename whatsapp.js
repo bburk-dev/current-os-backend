@@ -1,28 +1,20 @@
-// === START OF WHATSAPP.JS CHUNK 1 OF 3 ===
+// === START OF WHATSAPP.JS CHUNK 1 OF 4 ===
 const WA_RX_END = String.fromCharCode(36);
 /**
- * TITAN OS V6.5.4 — ENTERPRISE WHATSAPP TRANSPORT, 12S MEDIA BURST COALESCER,
- *                   DURABLE SUPABASE WORKER BINDINGS (PERSIST + CLEAR),
- *                   META PACING-SAFE UTILITY ALERTS, COLD PDF 131047 BOUNCE HOOK,
- *                   PROACTIVE /JOY MULTI-COURT DEDUP FAN-OUT & 5-LANGUAGE MIRROR
- * Module: whatsapp.js (CHUNK 1 OF 3)
+ * TITAN OS V6.5.7 — ENTERPRISE WHATSAPP TRANSPORT, CO-BRANDED PARTNER × BPC JOY CANNON,
+ *                   FOREGROUND-SPEECH vs. BACKGROUND-RADIO LANGUAGE GUARD (6-LANG MIRROR),
+ *                   MULTIMODAL BILLABLE SITE-VARIANCE CAPTURE, 780-CHAR COLD OPS PACKING,
+ *                   RAM-CACHED HERO BUFFER MEDIA-ID UPLOAD, 4-QUADRANT MAPEI 2K PU WHISPER,
+ *                   AMERICA/TORONTO FISCAL CLOCK LOCK & ZERO-LLM /CLINIC TELEMETRY HOOKS
+ * Module: whatsapp.js (CHUNK 1 OF 4)
  * Purpose: Webhooks, 12s Burst Debouncing, Flash-First NLP Intent Routing,
+ *          America/Toronto Fiscal Year-End Date & Clock Lock (Zero Post-7PM EST Rollover),
+ *          UTF-8 Mojibake Sanitizer, Zero-LLM /clinic Telemetry Counters (metrics.js),
  *          Supabase-Backed 24-Hour Customer Service Window State (whatsapp_window_state),
  *          Durable Worker Site Bindings (persistWorkerBindingToSupabase / persistDurableWorkerBinding /
  *          clearDurableWorkerBinding / recoverDurableWorkerBinding),
- *          Phone-Verified WABA Auto-Discovery & CommonJS Bridge-Aware Template Routing
- *          (court_status_update_v2, court_status_update, joy_cannon_update,
- *          maintenance_reminder, titan_ops_alert) with strict WABA locale locking,
- *          Geospatial Quebec (fr-CA) localization & mandatory Meta /media image-header upload,
- *          Meta Pacing-Safe Cold Teammate Rescue (<=165-char titan_ops_alert + Full Report Auto-Drop),
- *          Async 131047/131053/131026 Replay Queue + Cold PDF Auto-Drop Bounce Hook,
- *          Proactive /joy Multi-Court Deduplicated Broadcast Support in fanOutToSubscribers,
- *          Node.js v26 Native HTTPS Binary Vault Transport (Content-Length deterministic),
- *          Phase 1 Supply Chain Vision & Audio Gate (Shop -> JFab Paint -> Site),
- *          Verbatim Spoken Pre-Work Maintenance Lock ("Getting ready to clean and sand..."),
- *          Voice-Aware Multi-Court Selection, Zero-UI 3-Button Receipt Auto-Routing,
- *          Durable 3-Day Crew Pin Ledger, Adaptive 10-Min Pro->Flash Circuit Breaker,
- *          Indoor Weather Guard, Keyframe Splicer, and Thread-Aware Inbound Email Gatekeeper.
+ *          Direct RAM-Buffer + URL Meta /media Header Pre-Uploader (MAID-v25 aware),
+ *          Durable 3-Day Crew Pin Ledger, and Adaptive 10-Min Pro->Flash Circuit Breaker.
  */
 
 const crypto = require('crypto');
@@ -32,11 +24,63 @@ const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
 
+let metrics = null;
+try {
+  metrics = require('./metrics');
+} catch (e) {
+  metrics = null;
+}
+
 const ISO_DATE_RX = new RegExp('^\\d{4}-\\d{2}-\\d{2}' + WA_RX_END);
 const TRAILING_SLASH_RX = new RegExp('/+' + WA_RX_END);
 const JSON_FENCE_START_RX = new RegExp('^```json\\s*', 'i');
 const JSON_FENCE_END_RX = new RegExp('```\\s*' + WA_RX_END, 'i');
 const DEFAULT_FALLBACK_COURT_IMAGE_URL = 'https://images.unsplash.com/photo-1698246479704-aebc2fdfbc02?q=80&w=600&auto=format&fit=crop';
+
+/**
+ * Fiscal Year-End & Timezone-Safe `America/Toronto` Date Helper (V6.5.7 Section 1A):
+ * Prevents post-7:00 PM EST UTC rollover (`new Date().toISOString().split('T')[0]`) from
+ * shifting Dec 31 evening check-ins, Supabase media paths, or scheduled dates into `2027-01-01`.
+ */
+function getTorontoWaDateIso(epochOrDate = null) {
+  try {
+    const d = (epochOrDate !== null && epochOrDate !== undefined) ? new Date(epochOrDate) : new Date();
+    if (!Number.isFinite(d.getTime())) {
+      return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+    }
+    return d.toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+  } catch (e) {
+    return new Date().toISOString().split('T')[0];
+  }
+}
+
+/**
+ * UTF-8 Double-Encoding / Mojibake Sanitizer:
+ * Repairs Latin-1-misdecoded UTF-8 sequences (`Ã©` -> `é`, `Ã—` -> `×`, `â€”` -> `—`) while
+ * leaving valid Unicode emojis, box-drawing bars, and French/Spanish accents untouched.
+ */
+function sanitizeWaUtf8Text(rawInput = '') {
+  const s = String(rawInput ?? '');
+  if (!s) return '';
+  if (!/[\u00C2-\u00F4][\u0080-\u00BF]/.test(s)) {
+    return s;
+  }
+  try {
+    const repaired = Buffer.from(s, 'latin1').toString('utf8');
+    if (!repaired.includes('\uFFFD')) {
+      return repaired;
+    }
+  } catch (e) {}
+  return s;
+}
+
+function recordWaMetric(metricName, count = 1) {
+  try {
+    if (metrics && typeof metrics.incrementMetric === 'function') {
+      metrics.incrementMetric(metricName, count);
+    }
+  } catch (e) {}
+}
 
 function stripJsonCodeFences(raw) {
   return String(raw || '')
@@ -51,7 +95,7 @@ function stripJsonCodeFences(raw) {
  * never get clipped off when Meta enforces its 20-char interactive button title ceiling.
  */
 function formatSafeButtonTitle(rawTitle, maxLen = 20) {
-  const clean = String(rawTitle || 'Select').replace(/\s+/g, ' ').trim();
+  const clean = sanitizeWaUtf8Text(String(rawTitle || 'Select')).replace(/\s+/g, ' ').trim();
   if (!clean) return 'Select';
   if (clean.length <= maxLen) return clean;
 
@@ -89,6 +133,7 @@ function isProCircuitOpen() {
 
 function tripProCircuit(reason) {
   proCircuitOpenUntil = Date.now() + PRO_CIRCUIT_COOLDOWN_MS;
+  recordWaMetric('gemini_flash_failovers', 1);
   console.warn('[Gemini Circuit Breaker] Tripped gemini-2.5-pro cooldown for 10m (' + reason + '). Routing directly to gemini-2.5-flash.');
 }
 
@@ -186,19 +231,59 @@ function detectHeaderImageMimeFromMagicBytes(buf) {
 }
 
 const uploadedMetaHeaderMediaCache = new Map();
+const recentHeroBuffersByUrl = new Map(); // signedUrl -> { buffer, mimeType, cachedAtMs }
 const META_HEADER_MEDIA_TTL_MS = 15 * 60 * 1000;
 
-async function uploadRemoteImageToMetaMediaId(config, imageUrl) {
-  if (!imageUrl || !config?.meta?.phoneNumberId || !config?.meta?.accessToken) return null;
+/**
+ * Caches freshly spliced or uploaded JPEG/PNG hero buffers in RAM by their signed Vault URL
+ * (and registers them onto `config.registerSiteBatchHeroMedia` when available) so immediate
+ * Joy Cannon cold-template `media_id` uploads skip redundant HTTPS re-downloads from Supabase!
+ */
+function rememberHeroImageBufferForUrl(imageUrl, imgBuf, siteId = null, config = null) {
+  try {
+    if (!imageUrl || !Buffer.isBuffer(imgBuf)) return;
+    const mimeType = detectHeaderImageMimeFromMagicBytes(imgBuf);
+    if (!mimeType) return;
+
+    const now = Date.now();
+    for (const [u, entry] of recentHeroBuffersByUrl.entries()) {
+      if (now - (entry.cachedAtMs || 0) > META_HEADER_MEDIA_TTL_MS) {
+        recentHeroBuffersByUrl.delete(u);
+      }
+    }
+    recentHeroBuffersByUrl.set(String(imageUrl).trim(), {
+      buffer: imgBuf,
+      mimeType,
+      cachedAtMs: now
+    });
+
+    if (siteId && typeof config?.registerSiteBatchHeroMedia === 'function') {
+      config.registerSiteBatchHeroMedia(siteId, { jpegBuffer: imgBuf, imageUrl: String(imageUrl).trim() });
+    }
+  } catch (e) {}
+}
+
+async function uploadRemoteImageToMetaMediaId(config, imageUrl, explicitBuffer = null) {
+  if ((!imageUrl && !Buffer.isBuffer(explicitBuffer)) || !config?.meta?.phoneNumberId || !config?.meta?.accessToken) {
+    return null;
+  }
+
+  const cleanUrlKey = String(imageUrl || '').trim();
+  const ramHero = (!Buffer.isBuffer(explicitBuffer) && cleanUrlKey)
+    ? recentHeroBuffersByUrl.get(cleanUrlKey)
+    : null;
+  const preloadedBuf = Buffer.isBuffer(explicitBuffer)
+    ? explicitBuffer
+    : (ramHero && (Date.now() - ramHero.cachedAtMs < META_HEADER_MEDIA_TTL_MS) ? ramHero.buffer : null);
 
   if (typeof config.uploadBufferToMetaMediaId === 'function') {
     try {
       const viaServerBridge = await config.uploadBufferToMetaMediaId(
         config,
-        null,
+        preloadedBuf,
         'image/jpeg',
         'joy_cannon_header.jpg',
-        imageUrl,
+        cleanUrlKey || null,
         cleanWabaId(config) || null
       );
       if (viaServerBridge) return String(viaServerBridge);
@@ -209,21 +294,26 @@ async function uploadRemoteImageToMetaMediaId(config, imageUrl) {
   for (const [k, v] of uploadedMetaHeaderMediaCache.entries()) {
     if (now > v.expiresAtMs) uploadedMetaHeaderMediaCache.delete(k);
   }
-  const cacheKey = String(config.meta.phoneNumberId) + '|' + String(imageUrl);
-  const cached = uploadedMetaHeaderMediaCache.get(cacheKey);
-  if (cached && now < cached.expiresAtMs) {
-    return cached.mediaId;
+  const cacheKey = cleanUrlKey ? (String(config.meta.phoneNumberId) + '|' + cleanUrlKey) : null;
+  if (cacheKey) {
+    const cached = uploadedMetaHeaderMediaCache.get(cacheKey);
+    if (cached && now < cached.expiresAtMs) {
+      return cached.mediaId;
+    }
   }
 
   try {
-    const imgRes = await fetchWithExponentialBackoff(imageUrl, {
-      headers: { 'User-Agent': 'TitanOS/6.5.4', 'Accept': 'image/jpeg,image/png' }
-    }, 1, 15000);
-    if (!imgRes || !imgRes.ok) return null;
-    const imgBuf = Buffer.from(await imgRes.arrayBuffer());
+    let imgBuf = preloadedBuf;
+    if (!imgBuf && cleanUrlKey) {
+      const imgRes = await fetchWithExponentialBackoff(cleanUrlKey, {
+        headers: { 'User-Agent': 'TitanOS/6.5.7', 'Accept': 'image/jpeg,image/png' }
+      }, 1, 15000);
+      if (!imgRes || !imgRes.ok) return null;
+      imgBuf = Buffer.from(await imgRes.arrayBuffer());
+    }
     const mimeType = detectHeaderImageMimeFromMagicBytes(imgBuf);
     if (!mimeType) {
-      console.warn('[Template Header Media] Downloaded payload did not match JPEG/PNG magic bytes (' + imgBuf.length + 'B).');
+      console.warn('[Template Header Media] Payload did not match JPEG/PNG magic bytes (' + (imgBuf ? imgBuf.length : 0) + 'B).');
       return null;
     }
     const ext = mimeType === 'image/png' ? 'png' : 'jpg';
@@ -278,10 +368,12 @@ async function uploadRemoteImageToMetaMediaId(config, imageUrl) {
         const parsed = JSON.parse(upRes.bodyText || '{}');
         if (parsed?.id) {
           const mediaIdStr = String(parsed.id);
-          uploadedMetaHeaderMediaCache.set(cacheKey, {
-            mediaId: mediaIdStr,
-            expiresAtMs: Date.now() + META_HEADER_MEDIA_TTL_MS
-          });
+          if (cacheKey) {
+            uploadedMetaHeaderMediaCache.set(cacheKey, {
+              mediaId: mediaIdStr,
+              expiresAtMs: Date.now() + META_HEADER_MEDIA_TTL_MS
+            });
+          }
           console.log('[Template Header Media] Uploaded Joy Cannon header image -> mediaId=' + mediaIdStr);
           return mediaIdStr;
         }
@@ -295,17 +387,17 @@ async function uploadRemoteImageToMetaMediaId(config, imageUrl) {
 
 /**
  * Ensures an IMAGE-header template ALWAYS gets a valid pre-uploaded Meta `media_id`
- * before falling back to a raw link, cascading from the court keyframe URL to the
+ * before falling back to a raw link, cascading from the court keyframe URL/buffer to the
  * clean fallback court hero URL if the signed Vault URL fetch fails.
  */
-async function resolveGuaranteedHeaderMediaId(config, primaryImageUrl) {
+async function resolveGuaranteedHeaderMediaId(config, primaryImageUrl, explicitBuffer = null) {
   const defaultHero = config?.meta?.defaultHeroImageUrl || DEFAULT_FALLBACK_COURT_IMAGE_URL;
-  if (primaryImageUrl) {
-    const primaryId = await uploadRemoteImageToMetaMediaId(config, primaryImageUrl);
+  if (primaryImageUrl || Buffer.isBuffer(explicitBuffer)) {
+    const primaryId = await uploadRemoteImageToMetaMediaId(config, primaryImageUrl, explicitBuffer);
     if (primaryId) return primaryId;
   }
   if (defaultHero && defaultHero !== primaryImageUrl) {
-    const fallbackId = await uploadRemoteImageToMetaMediaId(config, defaultHero);
+    const fallbackId = await uploadRemoteImageToMetaMediaId(config, defaultHero, null);
     if (fallbackId) return fallbackId;
   }
   return null;
@@ -435,7 +527,7 @@ function normalizeE164Phone(raw) {
 // 1. IN-MEMORY DEBOUNCERS (12S BURST COALESCER), 24H WINDOW STATE, REPLAY QUEUE & PIN LEDGERS
 // ====================================================================
 const mediaDebounceQueues = new Map();
-const DEBOUNCE_DELAY_MS = 12000; // Upgraded from 3.5s -> 12s to coalesce multi-angle court video sweeps & 2-photo receipt bursts
+const DEBOUNCE_DELAY_MS = 12000; // 12s burst coalescer for multi-angle court video sweeps & 2-photo receipt bursts
 const lastDroppedCoordinates = new Map();
 const userActiveSiteMap = new Map();
 const dailyEasterEggTracker = new Map();
@@ -463,9 +555,9 @@ function registerOutboundWamidForReplay(wamid, toPhone, title, details, allowRep
   pruneRecentOutboundWamids();
   recentOutboundByWamid.set(String(wamid).trim(), {
     to: normalizeE164Phone(toPhone),
-    title: String(title || 'Operations Update').trim().slice(0, 100),
-    details: String(details || '').replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim().slice(0, 165),
-    fullTextForAutoDrop: fullTextForAutoDrop ? String(fullTextForAutoDrop).slice(0, 4000) : null,
+    title: sanitizeWaUtf8Text(String(title || 'Operations Update')).trim().slice(0, 100),
+    details: sanitizeWaUtf8Text(String(details || '')).replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim().slice(0, 780),
+    fullTextForAutoDrop: fullTextForAutoDrop ? sanitizeWaUtf8Text(String(fullTextForAutoDrop)).slice(0, 4000) : null,
     allowReplay: Boolean(allowReplay),
     replayed: false,
     deliveredOrRead: false,
@@ -605,7 +697,9 @@ const workerMaintenanceArrivalMap = new Map();
 const workerWeeklyMaintHoursMap = new Map();
 
 function getIsoWeekKey(dateObj = new Date()) {
-  const d = new Date(Date.UTC(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate()));
+  const torontoIso = getTorontoWaDateIso(dateObj);
+  const [yr, mo, dy] = torontoIso.split('-').map(Number);
+  const d = new Date(Date.UTC(yr, mo - 1, dy));
   const dayNum = d.getUTCDay() || 7;
   d.setUTCDate(d.getUTCDate() + 4 - dayNum);
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
@@ -807,7 +901,7 @@ function recordWorkerSitePinDay(site, workerId, isoDate = null) {
   if (!siteMap.has(workerId)) {
     siteMap.set(workerId, new Set());
   }
-  const today = isoDate || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+  const today = isoDate || getTorontoWaDateIso();
   siteMap.get(workerId).add(today);
   return siteMap.get(workerId).size;
 }
@@ -835,9 +929,10 @@ function addWorkerWeeklyMaintHours(workerId, hoursDelta) {
   workerWeeklyMaintHoursMap.set(key, updated);
   return updated;
 }
-
+// === END OF WHATSAPP.JS CHUNK 1 OF 4 ===
+// === START OF WHATSAPP.JS CHUNK 2 OF 4 ===
 // ====================================================================
-// 2. OUTBOUND MESSAGING, META PACING-SAFE TEMPLATE ROUTER & 131047/131053 AUTO-REPLAY
+// 2. OUTBOUND MESSAGING, 780-CHAR COLD OPS PACKING, PARTNER × BPC JOY CANNON & 131047/131053 AUTO-REPLAY
 // ====================================================================
 
 function cleanWabaId(config) {
@@ -849,6 +944,66 @@ function cleanWabaId(config) {
     process.env.WABA_ID ||
     ''
   ).replace(/\s+/g, '').trim();
+}
+
+/**
+ * Co-Branded Partner Joy Cannon Header & Attribution Resolver (V6.5.7 Section 1J):
+ * Checks Airtable `Sites -> Manufacturer` (or `vars.manufacturer` / `vars.partner`).
+ * - Empty or Bounce Padel (`BPC`, `Bounce`, `Bounce Padel`, `Bounce Padel Courts`):
+ *   Keeps classic `🎾 *BOUNCE PADEL | COURT STATUS UPDATE*` (FR: `MISE À JOUR DU TERRAIN`).
+ * - Third-party partner (e.g., `MejorSet`):
+ *   Renders compact single-line `🎾 *MEJORSET × BPC | COURT UPDATE*` (FR: `MEJORSET × BPC | MISE À JOUR`)
+ *   so mobile WhatsApp cards never wrap awkwardly, paired with `_Installed by Bounce Padel_`
+ *   (FR: `_Installé par Bounce Padel_`).
+ */
+function resolveJoyCannonPartnerBrand(siteRecord = null, vars = null) {
+  try {
+    const rawMfg = sanitizeWaUtf8Text(String(
+      siteRecord?.fields?.['Manufacturer'] ||
+      vars?.manufacturer ||
+      vars?.partner ||
+      ''
+    )).replace(/\s+/g, ' ').trim();
+
+    if (!rawMfg || /^(?:bpc|bounce(?:\s+padel(?:\s+courts?)?)?)$/i.test(rawMfg)) {
+      return {
+        isPartner: false,
+        headerBrand: 'BOUNCE PADEL',
+        displayName: 'Bounce Padel',
+        enStatusHeader: '🎾 *BOUNCE PADEL | COURT STATUS UPDATE*',
+        frStatusHeader: '🎾 *BOUNCE PADEL | MISE À JOUR DU TERRAIN*',
+        enProjectHeader: '🎾 *BOUNCE PADEL | PROJECT UPDATE*',
+        frProjectHeader: '🎾 *BOUNCE PADEL | MISE À JOUR DU PROJET*',
+        enFooter: '',
+        frFooter: ''
+      };
+    }
+
+    const compactBrand = rawMfg.toUpperCase().slice(0, 18).trim() || 'PARTNER';
+    return {
+      isPartner: true,
+      headerBrand: compactBrand,
+      displayName: rawMfg,
+      enStatusHeader: '🎾 *' + compactBrand + ' × BPC | COURT UPDATE*',
+      frStatusHeader: '🎾 *' + compactBrand + ' × BPC | MISE À JOUR*',
+      enProjectHeader: '🎾 *' + compactBrand + ' × BPC | PROJECT UPDATE*',
+      frProjectHeader: '🎾 *' + compactBrand + ' × BPC | MISE À JOUR*',
+      enFooter: '_Installed by Bounce Padel_',
+      frFooter: '_Installé par Bounce Padel_'
+    };
+  } catch (e) {
+    return {
+      isPartner: false,
+      headerBrand: 'BOUNCE PADEL',
+      displayName: 'Bounce Padel',
+      enStatusHeader: '🎾 *BOUNCE PADEL | COURT STATUS UPDATE*',
+      frStatusHeader: '🎾 *BOUNCE PADEL | MISE À JOUR DU TERRAIN*',
+      enProjectHeader: '🎾 *BOUNCE PADEL | PROJECT UPDATE*',
+      frProjectHeader: '🎾 *BOUNCE PADEL | MISE À JOUR DU PROJET*',
+      enFooter: '',
+      frFooter: ''
+    };
+  }
 }
 
 async function resolveWabaIdAutomatically(config, force = false) {
@@ -1065,8 +1220,8 @@ async function discoverApprovedWabaTemplates(config, force = false) {
   return wabaTemplateSchemaCache.templates;
 }
 
-function sanitizeMetaTemplateParamText(val, fallback = 'Bounce Padel', maxLen = 500) {
-  const cleaned = String(val || fallback)
+function sanitizeMetaTemplateParamText(val, fallback = 'Bounce Padel', maxLen = 780) {
+  const cleaned = sanitizeWaUtf8Text(String(val || fallback))
     .replace(/[\r\n\t]+/g, ' ')
     .replace(/\s{2,}/g, ' ')
     .trim()
@@ -1090,14 +1245,14 @@ function parseMetaErrorSummary(rawErrText) {
 
 function buildDynamicBodyParameters(paramCount, variablesObj, namedParams = []) {
   if (Array.isArray(variablesObj?.explicitParams) && variablesObj.explicitParams.length > 0 && (!Array.isArray(namedParams) || namedParams.length === 0)) {
-    const cleanExplicit = variablesObj.explicitParams.map(v => sanitizeMetaTemplateParamText(v, 'Bounce Padel'));
+    const cleanExplicit = variablesObj.explicitParams.map(v => sanitizeMetaTemplateParamText(v, 'Bounce Padel', 780));
     if (paramCount <= 0) return [];
     if (cleanExplicit.length === paramCount) {
       return cleanExplicit.map(t => ({ type: 'text', text: t }));
     }
     if (cleanExplicit.length > paramCount) {
       const head = cleanExplicit.slice(0, paramCount - 1);
-      const tailJoined = sanitizeMetaTemplateParamText(cleanExplicit.slice(paramCount - 1).join(' - '), 'Bounce Padel');
+      const tailJoined = sanitizeMetaTemplateParamText(cleanExplicit.slice(paramCount - 1).join(' - '), 'Bounce Padel', 780);
       return [...head, tailJoined].map(t => ({ type: 'text', text: t }));
     }
     const padded = [...cleanExplicit];
@@ -1127,7 +1282,7 @@ function buildDynamicBodyParameters(paramCount, variablesObj, namedParams = []) 
 
   if (paramCount <= 0) return [];
   if (paramCount === 1) {
-    return [{ type: 'text', text: (proj + ' - ' + mile + ': ' + summ).slice(0, 500) }];
+    return [{ type: 'text', text: (proj + ' - ' + mile + ': ' + summ).slice(0, 780) }];
   }
   if (paramCount === 2) {
     const firstParam = (mile && mile !== 'Court Update' && proj === 'Bounce Padel')
@@ -1158,7 +1313,7 @@ function buildDynamicBodyParameters(paramCount, variablesObj, namedParams = []) 
   return baseFour.slice(0, paramCount);
 }
 
-function getClientTemplateCascadeOrder(config, discoveredTemplates = [], allowHelloWorldWake = false, preferFrench = false) {
+function getClientTemplateCascadeOrder(config, discoveredTemplates = [], allowHelloWorldWake = false, preferFrench = false, isPartnerSite = false) {
   const configuredPrimary = String(
     (preferFrench ? config?.meta?.clientTemplateNameFr : null) ||
     config?.meta?.clientTemplateName ||
@@ -1173,6 +1328,7 @@ function getClientTemplateCascadeOrder(config, discoveredTemplates = [], allowHe
     .map(dt => dt.name);
 
   const preferredNames = [
+    ...(isPartnerSite ? ['partner_court_status_update_v1'] : []),
     configuredPrimary,
     ...(config?.meta?.clientTemplateName ? [String(config.meta.clientTemplateName).trim()] : []),
     'court_status_update_v2',
@@ -1217,13 +1373,14 @@ async function isInternalWorkerPhone(config, cleanDigits) {
 const DIVIDER_LINE_RX = new RegExp('^[─━\\-=\\s]+' + WA_RX_END);
 
 /**
- * Meta Pacing-Safe Utility Template Summarizer:
- * Caps `title` at <=100 chars and `details` at <=165 chars (preserving any https:// Vault URL intact)
- * so `titan_ops_alert` NEVER dumps an 820-char wall of emojis/pipes that triggers Meta's
- * `held_for_quality_assessment` pacing filter (or ugly Friday 4:01 PM duplicate blasts).
+ * Meta Utility Template Summarizer (V6.5.7 780-Char Packing Support):
+ * Strips markdown & decorative divider bars, preserves embedded Vault URLs intact, and packs up
+ * to `maxDetailChars` (default 320 for generic free-form fallbacks; up to 780 for structured
+ * ops alerts, settled T-7 bookkeeping digests, 11 AM roll calls, and `/clinic` digests).
  */
-function summarizeMessageForOpsTemplate(rawMessageBody, defaultTitle = 'Operations Update') {
-  const rawStr = String(rawMessageBody || '');
+function summarizeMessageForOpsTemplate(rawMessageBody, defaultTitle = 'Operations Update', maxDetailChars = 320) {
+  const rawStr = sanitizeWaUtf8Text(String(rawMessageBody || ''));
+  const detailBudget = Math.min(780, Math.max(150, Number(maxDetailChars) || 320));
   const urlMatch = rawStr.match(/https?:\/\/\S+/i);
   const embeddedUrl = urlMatch ? urlMatch[0].trim() : '';
 
@@ -1243,18 +1400,19 @@ function summarizeMessageForOpsTemplate(rawMessageBody, defaultTitle = 'Operatio
     .trim()
     .slice(0, 100) || defaultTitle;
 
-  const isTruncatedLongReport = rawStr.length > 240;
+  const isTruncatedLongReport = rawStr.length > detailBudget;
 
-  if (embeddedUrl && embeddedUrl.length <= 260) {
+  if (embeddedUrl && embeddedUrl.length <= 280) {
+    const leadBudget = Math.max(60, detailBudget - embeddedUrl.length - 6);
     const leadSnippet = lines
       .slice(1)
       .filter(l => !l.includes('http'))
       .join(' — ')
       .replace(/\s{2,}/g, ' ')
       .trim()
-      .slice(0, 75);
+      .slice(0, leadBudget);
     const urlDetails = leadSnippet ? (leadSnippet + ' | ' + embeddedUrl) : embeddedUrl;
-    return { title, details: urlDetails.slice(0, 340), isTruncatedLongReport };
+    return { title, details: urlDetails.slice(0, 780), isTruncatedLongReport };
   }
 
   const remaining = lines
@@ -1265,9 +1423,10 @@ function summarizeMessageForOpsTemplate(rawMessageBody, defaultTitle = 'Operatio
     .replace(/\s{2,}/g, ' ')
     .trim();
 
-  let details = (remaining || title).slice(0, 140);
+  let details = (remaining || title).slice(0, detailBudget);
   if (isTruncatedLongReport && !/reply/i.test(details)) {
-    details = (details.slice(0, 128).trim() + ' — Reply to view full card.').slice(0, 165);
+    const tailNote = ' — Reply to view full card.';
+    details = (details.slice(0, Math.max(80, detailBudget - tailNote.length)).trim() + tailNote).slice(0, detailBudget);
   }
 
   return { title, details, isTruncatedLongReport };
@@ -1566,13 +1725,13 @@ async function sendOpsAlertTemplate(config, toTarget, alertTitle, alertDetails, 
   const cleanDestination = normalizeE164Phone(toTarget);
   if (!cleanDestination) return { ok: false, reason: 'Invalid E.164 phone', templateUsed: null };
 
-  // Keep `titan_ops_alert` body parameters concise & transactional so Meta never flags `held_for_quality_assessment`
-  const hasUrlInDetails = /https?:\/\/\S+/i.test(String(alertDetails || ''));
+  // Support single-send 780-character `opsAlertMaxDetailChars` packing (Entry #190 / V6.5.7)
+  const maxOpsChars = Number(config?.meta?.opsAlertMaxDetailChars) || 780;
   const safeTitle = sanitizeMetaTemplateParamText(alertTitle, 'Operations Update', 100);
   const safeDetails = sanitizeMetaTemplateParamText(
     alertDetails,
     'New operational update available — reply to open.',
-    hasUrlInDetails ? 340 : 165
+    maxOpsChars
   );
 
   if (typeof config?.dispatchColdOpsAlertTemplate === 'function') {
@@ -1583,6 +1742,7 @@ async function sendOpsAlertTemplate(config, toTarget, alertTitle, alertDetails, 
       requestedBy: 'Titan OS'
     });
     if (viaBridge?.ok) {
+      recordWaMetric('cold_template_rescues', 1);
       return {
         ok: true,
         reason: null,
@@ -1617,6 +1777,7 @@ async function sendOpsAlertTemplate(config, toTarget, alertTitle, alertDetails, 
   );
 
   if (primaryRes.ok) {
+    recordWaMetric('cold_template_rescues', 1);
     return { ok: true, reason: null, templateUsed: opsTemplateName, wamid: primaryRes.wamid };
   }
 
@@ -1625,7 +1786,7 @@ async function sendOpsAlertTemplate(config, toTarget, alertTitle, alertDetails, 
     ? module.exports.dispatchPriorityTemplateCascade
     : dispatchPriorityTemplateCascade;
 
-  return await activeCascadeFn(
+  const fallbackRes = await activeCascadeFn(
     config,
     cleanDestination,
     {
@@ -1637,6 +1798,8 @@ async function sendOpsAlertTemplate(config, toTarget, alertTitle, alertDetails, 
     defaultImg,
     false
   );
+  if (fallbackRes?.ok) recordWaMetric('cold_template_rescues', 1);
+  return fallbackRes;
 }
 
 async function sendMaintenanceReminderSmart(config, toTarget, { courtName, scheduledLabel, scopeText, fullFallbackCard }) {
@@ -1651,7 +1814,7 @@ async function sendMaintenanceReminderSmart(config, toTarget, { courtName, sched
 
   const safeCourt = sanitizeMetaTemplateParamText(courtName, 'Scheduled Court', 90);
   const safeDate = sanitizeMetaTemplateParamText(scheduledLabel, 'Upcoming', 60);
-  const safeScope = sanitizeMetaTemplateParamText(scopeText, 'Scheduled court maintenance and readiness inspection', 140);
+  const safeScope = sanitizeMetaTemplateParamText(scopeText, 'Scheduled court maintenance and readiness inspection', 220);
 
   const discovered = await discoverApprovedWabaTemplates(config);
   const maintSchemas = discovered.filter(t => t.name === maintTemplateName);
@@ -1702,8 +1865,8 @@ async function sendMaintenanceReminderSmart(config, toTarget, { courtName, sched
  * Catches asynchronous Meta webhook `status: "failed"` callbacks for BOTH:
  * - Error `131047` / `131026` (cold 24-hour customer service window)
  * - Error `131053` / `131052` (asynchronous template header media download rejection on Meta CDN)
- * Marks any in-flight PDF voucher on that recipient as `needsAutoDropOnReply = true` via `finance.js`
- * and replays a concise `titan_ops_alert` (never replaying if `delivered`/`read` was already seen).
+ * Marks any in-flight PDF voucher on that recipient for auto-drop via `finance.js` and replays
+ * a `titan_ops_alert` Utility template (never replaying if `delivered`/`read` was already seen).
  */
 async function handleAsyncDeliveryFailureReplay(config, statusEvent) {
   try {
@@ -1748,16 +1911,22 @@ async function handleAsyncDeliveryFailureReplay(config, statusEvent) {
       try {
         const finance = require('./finance');
         if (finance && typeof finance.markQueuedPdfBouncedForAutoDrop === 'function') {
-          const bouncedPdf = finance.markQueuedPdfBouncedForAutoDrop(recipientDigits);
-          if (bouncedPdf && bouncedPdf.signedVaultUrl && (!cached || !cached.allowReplay)) {
+          const markedForAutoDrop = finance.markQueuedPdfBouncedForAutoDrop(recipientDigits, wamid || null);
+          let latestQueuedPdf = (typeof markedForAutoDrop === 'object' && markedForAutoDrop) ? markedForAutoDrop : null;
+          if (!latestQueuedPdf && markedForAutoDrop && finance.pendingColdPdfDeliveries instanceof Map) {
+            const pdfQueue = finance.pendingColdPdfDeliveries.get(recipientDigits) || [];
+            latestQueuedPdf = pdfQueue[pdfQueue.length - 1] || null;
+          }
+          const pdfVaultUrl = latestQueuedPdf?.signedVaultUrl || latestQueuedPdf?.signedBackupUrl || null;
+          if (pdfVaultUrl && (!cached || !cached.allowReplay)) {
             const activeOpsFn = (typeof module.exports?.sendOpsAlertTemplate === 'function')
               ? module.exports.sendOpsAlertTemplate
               : sendOpsAlertTemplate;
             const pdfRescue = await activeOpsFn(
               config,
               recipientDigits,
-              'Tax / Payment PDF Ready (' + (bouncedPdf.fileName || 'Voucher.pdf') + ')',
-              'Download PDF: ' + bouncedPdf.signedVaultUrl
+              'Tax / Payment PDF Ready (' + (latestQueuedPdf.fileName || 'Voucher.pdf') + ')',
+              'Download PDF: ' + pdfVaultUrl + ' (or reply "PDF" to receive file here)'
             );
             return {
               replayed: Boolean(pdfRescue?.ok),
@@ -1780,7 +1949,7 @@ async function handleAsyncDeliveryFailureReplay(config, statusEvent) {
       config.queueColdTextReportForAutoDrop(recipientDigits, cached.title || 'Operations Update', cached.fullTextForAutoDrop);
     }
 
-    console.warn('[Async Auto-Replay] Intercepted Meta async failure on ' + wamid + ' for +' + recipientDigits + '. Replaying concise Utility template in 1s...');
+    console.warn('[Async Auto-Replay] Intercepted Meta async failure on ' + wamid + ' for +' + recipientDigits + '. Replaying Utility template in 1s...');
 
     await new Promise(r => setTimeout(r, 1000));
     const activeOpsFn = (typeof module.exports?.sendOpsAlertTemplate === 'function')
@@ -1807,10 +1976,18 @@ async function handleAsyncDeliveryFailureReplay(config, statusEvent) {
   }
 }
 
-async function dispatchPriorityTemplateCascade(config, toTarget, variablesObj, headerImageUrl = null, allowHelloWorldWake = false) {
-  const preferFr = String(variablesObj?.preferredLocale || '').toLowerCase().startsWith('fr');
+async function dispatchPriorityTemplateCascade(config, toTarget, variablesObj, headerImageUrl = null, allowHelloWorldWakeOrOpts = false) {
+  const isOptsObj = Boolean(allowHelloWorldWakeOrOpts && typeof allowHelloWorldWakeOrOpts === 'object');
+  const allowHelloWorldWake = isOptsObj ? Boolean(allowHelloWorldWakeOrOpts.allowHelloWorldWake) : Boolean(allowHelloWorldWakeOrOpts);
+  const explicitSite = isOptsObj ? (allowHelloWorldWakeOrOpts.targetSite || null) : null;
+  const preferFr = Boolean(
+    (isOptsObj && allowHelloWorldWakeOrOpts.forceFrench === true) ||
+    String(variablesObj?.preferredLocale || '').toLowerCase().startsWith('fr')
+  );
+  const partnerBrand = resolveJoyCannonPartnerBrand(explicitSite, variablesObj);
+
   const discovered = await discoverApprovedWabaTemplates(config);
-  const candidates = getClientTemplateCascadeOrder(config, discovered, allowHelloWorldWake, preferFr);
+  const candidates = getClientTemplateCascadeOrder(config, discovered, allowHelloWorldWake, preferFr, partnerBrand.isPartner);
   const attemptNotes = [];
   let lastTemplateUsed = null;
 
@@ -1882,15 +2059,17 @@ async function sendWhatsAppMessage(config, toTarget, messageBody, retries = 2, a
     await hydrateWindowStatesFromSupabase(config).catch(() => {});
   }
 
-  const { title: opsTitle, details: opsDetails, isTruncatedLongReport } = summarizeMessageForOpsTemplate(messageBody, 'Operations Update');
+  const cleanBody = sanitizeWaUtf8Text(String(messageBody || ''));
+  const maxColdChars = Number(config?.meta?.opsAlertMaxDetailChars) || 780;
+  const { title: opsTitle, details: opsDetails, isTruncatedLongReport } = summarizeMessageForOpsTemplate(cleanBody, 'Operations Update', maxColdChars);
   const activeOpsFn = (typeof module.exports?.sendOpsAlertTemplate === 'function')
     ? module.exports.sendOpsAlertTemplate
     : sendOpsAlertTemplate;
 
   if (allowTemplateFallback && windowStateHydrated && !isWithin24hWindow(cleanDestination)) {
-    console.log('[24h Proactive Router] +' + cleanDestination + ' is outside 23h inbound window. Routing via concise Utility template...');
+    console.log('[24h Proactive Router] +' + cleanDestination + ' is outside 23h inbound window. Routing via Utility template...');
     if (isTruncatedLongReport && typeof config?.queueColdTextReportForAutoDrop === 'function') {
-      config.queueColdTextReportForAutoDrop(cleanDestination, opsTitle, messageBody);
+      config.queueColdTextReportForAutoDrop(cleanDestination, opsTitle, cleanBody);
     }
     const proactiveRes = await activeOpsFn(config, cleanDestination, opsTitle, opsDetails);
     if (proactiveRes.ok) {
@@ -1907,7 +2086,7 @@ async function sendWhatsAppMessage(config, toTarget, messageBody, retries = 2, a
     recipient_type: 'individual',
     to: cleanDestination,
     type: 'text',
-    text: { body: messageBody }
+    text: { body: cleanBody }
   };
 
   const graphBase = String(config.meta.graphApiUrl || 'https://graph.facebook.com/v21.0').replace(TRAILING_SLASH_RX, '');
@@ -1929,7 +2108,7 @@ async function sendWhatsAppMessage(config, toTarget, messageBody, retries = 2, a
       if (allowTemplateFallback && (errData.includes('131047') || errData.includes('131026'))) {
         console.warn('[Meta 24h Sync Guard] Window closed for ' + cleanDestination + '. Routing via sendOpsAlertTemplate...');
         if (isTruncatedLongReport && typeof config?.queueColdTextReportForAutoDrop === 'function') {
-          config.queueColdTextReportForAutoDrop(cleanDestination, opsTitle, messageBody);
+          config.queueColdTextReportForAutoDrop(cleanDestination, opsTitle, cleanBody);
         }
         const tplRes = await activeOpsFn(config, cleanDestination, opsTitle, opsDetails);
         return Boolean(tplRes && tplRes.ok);
@@ -1948,7 +2127,7 @@ async function sendWhatsAppMessage(config, toTarget, messageBody, retries = 2, a
         opsTitle,
         opsDetails,
         true,
-        isTruncatedLongReport ? messageBody : null
+        isTruncatedLongReport ? cleanBody : null
       );
     }
     return true;
@@ -1970,6 +2149,7 @@ async function sendWhatsAppImageDetailed(config, toTarget, imageUrl, captionText
     await hydrateWindowStatesFromSupabase(config).catch(() => {});
   }
 
+  const cleanCaption = sanitizeWaUtf8Text(String(captionText || ''));
   const activeOpsFn = (typeof module.exports?.sendOpsAlertTemplate === 'function')
     ? module.exports.sendOpsAlertTemplate
     : sendOpsAlertTemplate;
@@ -1979,8 +2159,9 @@ async function sendWhatsAppImageDetailed(config, toTarget, imageUrl, captionText
       return { ok: false, windowClosed: true, error: 'Recipient outside 23h inbound window (proactive guard)' };
     }
     const { title: opsTitle, details: opsDetails } = summarizeMessageForOpsTemplate(
-      String(captionText || '') + '\nPhoto: ' + imageUrl,
-      'Court Photo Update'
+      cleanCaption + '\nPhoto: ' + imageUrl,
+      'Court Photo Update',
+      Number(config?.meta?.opsAlertMaxDetailChars) || 780
     );
     const tplRes = await activeOpsFn(config, cleanDestination, opsTitle, opsDetails, imageUrl);
     return { ok: Boolean(tplRes?.ok), windowClosed: !tplRes?.ok, error: tplRes?.ok ? null : tplRes?.reason };
@@ -1993,7 +2174,7 @@ async function sendWhatsAppImageDetailed(config, toTarget, imageUrl, captionText
     type: 'image',
     image: {
       link: imageUrl,
-      caption: String(captionText || '').slice(0, 1020)
+      caption: cleanCaption.slice(0, 1020)
     }
   };
 
@@ -2014,7 +2195,7 @@ async function sendWhatsAppImageDetailed(config, toTarget, imageUrl, captionText
       const resData = await res.json().catch(() => ({}));
       const wamid = resData?.messages?.[0]?.id || null;
       if (wamid && allowTextFallback) {
-        const { title: opsTitle, details: opsDetails } = summarizeMessageForOpsTemplate(captionText, 'Photo Update');
+        const { title: opsTitle, details: opsDetails } = summarizeMessageForOpsTemplate(cleanCaption, 'Photo Update', 340);
         registerOutboundWamidForReplay(wamid, cleanDestination, opsTitle, opsDetails, true);
       }
       return { ok: true, windowClosed: false, error: null };
@@ -2028,7 +2209,7 @@ async function sendWhatsAppImageDetailed(config, toTarget, imageUrl, captionText
       return { ok: false, windowClosed: isWindowClosed, error: errData };
     }
 
-    const fallbackText = String(captionText || '') + '\n\n📸 *Asset Link:*\n' + imageUrl;
+    const fallbackText = cleanCaption + '\n\n📸 *Asset Link:*\n' + imageUrl;
     const textSent = await sendWhatsAppMessage(config, cleanDestination, fallbackText, retries, false);
     return { ok: textSent, windowClosed: false, error: textSent ? null : errData };
   } catch (err) {
@@ -2052,11 +2233,13 @@ async function sendWhatsAppButtons(config, toTarget, textBody, buttons = []) {
     await hydrateWindowStatesFromSupabase(config).catch(() => {});
   }
 
-  const safeBodyText = String(textBody || '').slice(0, 1020);
+  const safeBodyText = sanitizeWaUtf8Text(String(textBody || '')).slice(0, 1020);
   const buttonLabels = buttons.slice(0, 3).map(b => String(b.title || 'Select').trim()).join(' / ');
+  const maxColdChars = Number(config?.meta?.opsAlertMaxDetailChars) || 780;
   const { title: opsTitle, details: opsDetails } = summarizeMessageForOpsTemplate(
     safeBodyText + '\nReply to action: ' + buttonLabels,
-    'Actionable Dispatch'
+    'Actionable Dispatch',
+    maxColdChars
   );
 
   const activeOpsFn = (typeof module.exports?.sendOpsAlertTemplate === 'function')
@@ -2064,7 +2247,7 @@ async function sendWhatsAppButtons(config, toTarget, textBody, buttons = []) {
     : sendOpsAlertTemplate;
 
   if (windowStateHydrated && !isWithin24hWindow(cleanDestination)) {
-    console.log('[24h Proactive Buttons Router] +' + cleanDestination + ' is cold (>23h). Delivering concise Utility template + staging full card...');
+    console.log('[24h Proactive Buttons Router] +' + cleanDestination + ' is cold (>23h). Delivering Utility template + staging full card...');
     if (typeof config?.queueColdTextReportForAutoDrop === 'function') {
       config.queueColdTextReportForAutoDrop(cleanDestination, opsTitle, safeBodyText + '\n\nActions: ' + buttonLabels);
     }
@@ -2141,54 +2324,83 @@ async function sendWhatsAppTemplate(config, toTarget, templateName, variablesObj
 
 const MP4_URL_RX = new RegExp('\\.mp4(\\?|' + WA_RX_END + ')', 'i');
 
-function buildWarmJoyCannonCardText(vars = {}, isQuebecFrench = false, isHqPreview = false, options = {}) {
+/**
+ * Co-Branded Partner-Aware Warm Joy Cannon Card Builder (V6.5.7 Section 1J):
+ * Supports BOTH:
+ * - `buildWarmJoyCannonCardText(vars, isQuebecFrench, isHqPreview, siteRecord, options)`
+ * - `buildWarmJoyCannonCardText(vars, isQuebecFrench, isHqPreview, options)`
+ * Automatically switches header to `🎾 *<PARTNER> × BPC | COURT UPDATE*` (FR: `MISE À JOUR`)
+ * and appends `_Installed by Bounce Padel_` (FR: `_Installé par Bounce Padel_`) when
+ * `Sites -> Manufacturer` is a third-party partner (e.g., `MejorSet`).
+ */
+function buildWarmJoyCannonCardText(vars = {}, isQuebecFrench = false, isHqPreview = false, siteRecordOrOptions = null, maybeOptions = {}) {
+  const fourthIsSite = Boolean(
+    siteRecordOrOptions &&
+    typeof siteRecordOrOptions === 'object' &&
+    (siteRecordOrOptions.fields || (!('customCaption' in siteRecordOrOptions) && !('isProactiveBroadcast' in siteRecordOrOptions) && siteRecordOrOptions.id))
+  );
+  const siteRecord = fourthIsSite
+    ? siteRecordOrOptions
+    : (siteRecordOrOptions?.siteRecord || maybeOptions?.siteRecord || null);
+  const options = fourthIsSite ? (maybeOptions || {}) : (siteRecordOrOptions || {});
+
+  const brandResolver = (typeof module.exports?.resolveJoyCannonPartnerBrand === 'function')
+    ? module.exports.resolveJoyCannonPartnerBrand
+    : resolveJoyCannonPartnerBrand;
+  const brand = brandResolver(siteRecord, vars);
+
   if (options?.customCaption) {
     const previewPrefix = isHqPreview
       ? '👁️ *HQ INTERNAL PREVIEW (0 External Subscribers Linked)*\n'
       : '';
-    return previewPrefix + String(options.customCaption).trim();
+    return sanitizeWaUtf8Text(previewPrefix + String(options.customCaption).trim());
   }
 
-  const projectName = vars.projectName || 'Bounce Padel Court';
-  const milestoneTitle = vars.milestoneTitle || (isQuebecFrench ? 'Étape vérifiée' : 'Milestone Reached');
-  const progressStr = vars.progressStr || (isQuebecFrench ? '[██████████] Prêt à jouer' : '[██████████] Ready');
-  const summary = vars.summary || (isQuebecFrench
+  const projectName = sanitizeWaUtf8Text(vars.projectName || 'Bounce Padel Court');
+  const milestoneTitle = sanitizeWaUtf8Text(vars.milestoneTitle || (isQuebecFrench ? 'Étape vérifiée' : 'Milestone Reached'));
+  const progressStr = sanitizeWaUtf8Text(vars.progressStr || (isQuebecFrench ? '[██████████] Prêt à jouer' : '[██████████] Ready'));
+  const summary = sanitizeWaUtf8Text(vars.summary || (isQuebecFrench
     ? 'L’inspection du chantier est terminée et le terrain avance selon l’échéancier.'
-    : 'Court maintenance and inspection complete.');
+    : 'Court maintenance and inspection complete.'));
+
+  const isClientFr = Boolean(isQuebecFrench && !isHqPreview);
+  const footerLine = brand.isPartner
+    ? ('\n' + (isClientFr ? (brand.frFooter || '_Installé par Bounce Padel_') : (brand.enFooter || '_Installed by Bounce Padel_')))
+    : '';
 
   if (options?.isProactiveBroadcast) {
-    if (isQuebecFrench && !isHqPreview) {
+    if (isClientFr) {
       return [
-        '🎾 *BOUNCE PADEL | MISE À JOUR DU PROJET*',
+        brand.frProjectHeader || brand.frHeader || '🎾 *BOUNCE PADEL | MISE À JOUR DU PROJET*',
         '━━━━━━━━━━━━━━━━━━━━',
         '🏟️ *Projet :* ' + projectName,
         '📌 *Sujet :* ' + milestoneTitle,
         '━━━━━━━━━━━━━━━━━━━━',
-        summary
+        summary + footerLine
       ].join('\n');
     }
     const previewBannerProactive = isHqPreview
       ? '👁️ *HQ INTERNAL PREVIEW (0 External Subscribers Linked)*\n'
       : '';
     return previewBannerProactive + [
-      '🎾 *BOUNCE PADEL | PROJECT UPDATE*',
+      brand.enProjectHeader || brand.enHeader || '🎾 *BOUNCE PADEL | PROJECT UPDATE*',
       '━━━━━━━━━━━━━━━━━━━━',
       '🏟️ *Project:* ' + projectName,
       '📌 *Update:* ' + milestoneTitle,
       '━━━━━━━━━━━━━━━━━━━━',
-      summary
+      summary + footerLine
     ].join('\n');
   }
 
-  if (isQuebecFrench && !isHqPreview) {
+  if (isClientFr) {
     return [
-      '🎾 *BOUNCE PADEL | MISE À JOUR DU TERRAIN*',
+      brand.frStatusHeader || brand.frHeader || '🎾 *BOUNCE PADEL | MISE À JOUR DU TERRAIN*',
       '━━━━━━━━━━━━━━━━━━━━',
       '🏟️ *Projet :* ' + projectName,
       '🏁 *Étape :* ' + milestoneTitle,
       '📊 *Progression :* ' + progressStr,
       '━━━━━━━━━━━━━━━━━━━━',
-      summary
+      summary + footerLine
     ].join('\n');
   }
 
@@ -2197,13 +2409,13 @@ function buildWarmJoyCannonCardText(vars = {}, isQuebecFrench = false, isHqPrevi
     : '';
 
   return previewBanner + [
-    '🎾 *BOUNCE PADEL | COURT STATUS UPDATE*',
+    brand.enStatusHeader || brand.enHeader || '🎾 *BOUNCE PADEL | COURT STATUS UPDATE*',
     '━━━━━━━━━━━━━━━━━━━━',
     '🏟️ *Project:* ' + projectName,
     '🏁 *Milestone:* ' + milestoneTitle,
     '📊 *Progress:* ' + progressStr,
     '━━━━━━━━━━━━━━━━━━━━',
-    summary
+    summary + footerLine
   ].join('\n');
 }
 
@@ -2250,7 +2462,12 @@ async function fanOutToSubscribers(
     (siteRecord && typeof config?.isQuebecSite === 'function' && config.isQuebecSite(siteRecord))
   );
 
-  // Use CommonJS `module.exports` references so `server.js` V6.5.4 MAID-v25 + 131053 bridge is NEVER bypassed!
+  const brandResolver = (typeof module.exports?.resolveJoyCannonPartnerBrand === 'function')
+    ? module.exports.resolveJoyCannonPartnerBrand
+    : resolveJoyCannonPartnerBrand;
+  const partnerBrand = brandResolver(siteRecord, typeof variablesObjOrText === 'object' ? variablesObjOrText : null);
+
+  // Use CommonJS `module.exports` references so `server.js` V6.5.7 MAID-v25 + Partner × BPC + 131053 bridge is NEVER bypassed!
   const activeClientCascadeFn = (typeof module.exports?.dispatchPriorityTemplateCascade === 'function')
     ? module.exports.dispatchPriorityTemplateCascade
     : dispatchPriorityTemplateCascade;
@@ -2258,11 +2475,11 @@ async function fanOutToSubscribers(
     ? module.exports.sendOpsAlertTemplate
     : sendOpsAlertTemplate;
 
-  // Executive Zero-Subscriber Internal Joy Cannon Preview
+  // Executive Zero-Subscriber Internal Joy Cannon Preview (renders `<PARTNER> × BPC | COURT UPDATE` on partner builds!)
   if (uniqueTargets.length === 0) {
     if (adminPhone && typeof variablesObjOrText === 'object' && variablesObjOrText !== null) {
       console.log('[Joy Cannon] 0 external subscribers on "' + (variablesObjOrText.projectName || 'Court') + '" — dispatching internal HQ preview.');
-      const previewCaption = buildWarmJoyCannonCardText(variablesObjOrText, false, true, options);
+      const previewCaption = buildWarmJoyCannonCardText(variablesObjOrText, false, true, siteRecord, options);
       await sendWhatsAppImageDetailed(config, adminPhone, headerMedia, previewCaption, 1, true).catch(() => {});
       return { deliveredCount: 1, fallbackCount: 0, blockedCount: 0, uniqueTargetCount: 0, internalPreviewOnly: true };
     }
@@ -2277,17 +2494,22 @@ async function fanOutToSubscribers(
     return { deliveredCount: uniqueTargets.length, fallbackCount: 0, blockedCount: 0, uniqueTargetCount: uniqueTargets.length };
   }
 
-  let localizedClientVars = {
+  const baseVarsWithBrand = {
     ...variablesObjOrText,
+    ...(partnerBrand.isPartner ? { manufacturer: partnerBrand.displayName } : {})
+  };
+
+  let localizedClientVars = {
+    ...baseVarsWithBrand,
     preferredLocale: isQuebecFrench ? 'fr' : 'en'
   };
 
   if (isQuebecFrench && typeof config?.translateTextToTargetLanguage === 'function') {
     try {
       const [frMile, frProg, frSumm] = await Promise.all([
-        config.translateTextToTargetLanguage(variablesObjOrText.milestoneTitle || 'Milestone Reached', 'fr', 'fr-CA'),
-        config.translateTextToTargetLanguage(variablesObjOrText.progressStr || 'On Schedule', 'fr', 'fr-CA'),
-        config.translateTextToTargetLanguage(variablesObjOrText.summary || 'Construction progressing on schedule.', 'fr', 'fr-CA')
+        config.translateTextToTargetLanguage(baseVarsWithBrand.milestoneTitle || 'Milestone Reached', 'fr', 'fr-CA'),
+        config.translateTextToTargetLanguage(baseVarsWithBrand.progressStr || 'On Schedule', 'fr', 'fr-CA'),
+        config.translateTextToTargetLanguage(baseVarsWithBrand.summary || 'Construction progressing on schedule.', 'fr', 'fr-CA')
       ]);
       localizedClientVars = {
         ...localizedClientVars,
@@ -2300,10 +2522,17 @@ async function fanOutToSubscribers(
     }
   }
 
-  // Proactively pre-warm Meta `media_id` ONCE before looping subscribers so cold templates never pass raw signed URLs
-  await resolveGuaranteedHeaderMediaId(config, headerMedia).catch(() => null);
+  // Proactively pre-warm Meta `media_id` ONCE (using RAM-cached hero buffer when available) before looping subscribers
+  await resolveGuaranteedHeaderMediaId(config, headerMedia, options?.heroBuffer || null).catch(() => null);
 
-  console.log('[Joy Cannon] Broadcasting ' + (options?.isProactiveBroadcast ? 'PROACTIVE /JOY ' : 'milestone ') + '(' + (isQuebecFrench ? 'fr-CA' : 'en') + ') for "' + (variablesObjOrText.projectName || 'Court') + '" to ' + uniqueTargets.length + ' unique subscriber(s): [' + uniqueTargets.join(', ') + ']');
+  console.log(
+    '[Joy Cannon] Broadcasting ' +
+    (options?.isProactiveBroadcast ? 'PROACTIVE /JOY ' : 'milestone ') +
+    '(' + (isQuebecFrench ? 'fr-CA' : 'en') +
+    (partnerBrand.isPartner ? (' | ' + partnerBrand.headerBrand + ' × BPC') : '') +
+    ') for "' + (baseVarsWithBrand.projectName || 'Court') + '" to ' + uniqueTargets.length +
+    ' unique subscriber(s): [' + uniqueTargets.join(', ') + ']'
+  );
 
   const blockedDiagnostics = [];
   let deliveredCount = 0;
@@ -2313,10 +2542,11 @@ async function fanOutToSubscribers(
     try {
       const targetIsWarm = isWithin24hWindow(target);
       const isTeammate = await isInternalWorkerPhone(config, target);
+      const isFrenchTarget = Boolean(isQuebecFrench && target !== adminPhone && !isTeammate);
 
       // 1. Warm HQ or Warm Internal Teammate (Bob / Rob inside 23h inbound window):
       if ((target === adminPhone || isTeammate) && targetIsWarm) {
-        const teamCaption = buildWarmJoyCannonCardText(variablesObjOrText, false, false, options);
+        const teamCaption = buildWarmJoyCannonCardText(baseVarsWithBrand, false, false, siteRecord, options);
         const teamImgRes = await sendWhatsAppImageDetailed(config, target, headerMedia, teamCaption, 1, false);
         if (teamImgRes.ok) {
           console.log('[Joy Cannon] Delivered warm photo card directly to internal teammate +' + target);
@@ -2325,9 +2555,33 @@ async function fanOutToSubscribers(
         }
       }
 
-      // 2. Approved Utility/Client Template Cascade via live MAID-v25 + media_id bridge
-      const activeVarsForTarget = (target === adminPhone || isTeammate) ? variablesObjOrText : localizedClientVars;
-      const tplResult = await activeClientCascadeFn(config, target, activeVarsForTarget, headerMedia, false);
+      // 2. Warm External Client on Third-Party Partner Court (e.g. `MejorSet`):
+      // Deliver the co-branded `🎾 *MEJORSET × BPC | COURT UPDATE*` warm photo card directly whenever their 24h window is open,
+      // falling through cleanly to `court_status_update_v2` (with `(MEJORSET × BPC)` + `Installed by Bounce Padel` attribution) when cold!
+      if (partnerBrand.isPartner && targetIsWarm && target !== adminPhone && !isTeammate) {
+        const warmPartnerVars = isFrenchTarget ? localizedClientVars : baseVarsWithBrand;
+        const warmPartnerCaption = buildWarmJoyCannonCardText(warmPartnerVars, isFrenchTarget, false, siteRecord, options);
+        const warmPartnerRes = await sendWhatsAppImageDetailed(config, target, headerMedia, warmPartnerCaption, 1, false);
+        if (warmPartnerRes.ok) {
+          console.log('[Joy Cannon] Delivered warm co-branded ' + partnerBrand.headerBrand + ' × BPC photo card to +' + target);
+          deliveredCount++;
+          continue;
+        }
+      }
+
+      // 3. Approved Utility/Client Template Cascade via live MAID-v25 + media_id bridge (passes `targetSite: siteRecord`)
+      const activeVarsForTarget = (target === adminPhone || isTeammate) ? baseVarsWithBrand : localizedClientVars;
+      const tplResult = await activeClientCascadeFn(
+        config,
+        target,
+        activeVarsForTarget,
+        headerMedia,
+        {
+          targetSite: siteRecord || null,
+          forceFrench: isFrenchTarget,
+          allowHelloWorldWake: false
+        }
+      );
 
       if (tplResult && tplResult.ok) {
         deliveredCount++;
@@ -2338,15 +2592,15 @@ async function fanOutToSubscribers(
             tplResult.wamid,
             target,
             (activeVarsForTarget.projectName || 'Court') + ' — ' + (activeVarsForTarget.milestoneTitle || 'Update'),
-            (activeVarsForTarget.summary || 'Court milestone update.').slice(0, 155),
+            (activeVarsForTarget.summary || 'Court milestone update.').slice(0, 240),
             true
           );
         }
 
-        const shapeKey = (tplResult.templateUsed || '') + '::' + (isQuebecFrench && target !== adminPhone && !isTeammate ? 'fr' : 'en');
+        const shapeKey = (tplResult.templateUsed || '') + '::' + (isFrenchTarget ? 'fr' : 'en');
         const usedShape = tplResult.templateUsed ? resolvedTemplateShapeCache.get(shapeKey) : null;
         if (usedShape && !usedShape.includeImageHeader && isSafeImageUrl && targetIsWarm) {
-          const photoLabel = (isQuebecFrench && target !== adminPhone && !isTeammate)
+          const photoLabel = isFrenchTarget
             ? ('📸 *' + (activeVarsForTarget.projectName || 'Terrain') + ' — Dernière photo*')
             : ('📸 *' + (activeVarsForTarget.projectName || 'Court') + ' — Latest Photo*');
           sendWhatsAppImageDetailed(config, target, headerMedia, photoLabel, 0, false).catch(() => {});
@@ -2354,12 +2608,13 @@ async function fanOutToSubscribers(
         continue;
       }
 
-      // 3. Warm External Client Fallback (if template rejected while client is within 24h window)
+      // 4. Warm External Client Fallback (if template rejected while client is within 24h window)
       if (targetIsWarm) {
         const fallbackCaption = buildWarmJoyCannonCardText(
           activeVarsForTarget,
-          isQuebecFrench && target !== adminPhone && !isTeammate,
+          isFrenchTarget,
           false,
+          siteRecord,
           options
         );
 
@@ -2371,14 +2626,14 @@ async function fanOutToSubscribers(
         }
       }
 
-      // 4. Cold Internal Teammate Rescue (e.g., Rob +13435405666 outside 24h window if client image template rejected):
+      // 5. Cold Internal Teammate Rescue (e.g., Rob +13435405666 outside 24h window if client image template rejected):
       if (isTeammate) {
         console.warn('[Joy Cannon] Client template rejected for cold teammate +' + target + ' (' + (tplResult?.reason || 'unknown') + '). Rescuing via titan_ops_alert...');
         const opsRescue = await activeOpsTemplateFn(
           config,
           target,
-          (variablesObjOrText.projectName || 'Bounce Padel') + ' — ' + (variablesObjOrText.milestoneTitle || 'Court Update'),
-          (variablesObjOrText.summary || 'Court update logged.').slice(0, 155),
+          (baseVarsWithBrand.projectName || 'Bounce Padel') + ' — ' + (baseVarsWithBrand.milestoneTitle || 'Court Update'),
+          (baseVarsWithBrand.summary || 'Court update logged.').slice(0, 320),
           headerMedia
         );
         if (opsRescue && opsRescue.ok) {
@@ -2387,8 +2642,8 @@ async function fanOutToSubscribers(
             registerOutboundWamidForReplay(
               opsRescue.wamid,
               target,
-              (variablesObjOrText.projectName || 'Court') + ' — ' + (variablesObjOrText.milestoneTitle || 'Update'),
-              (variablesObjOrText.summary || 'Court update.').slice(0, 155),
+              (baseVarsWithBrand.projectName || 'Bounce Padel') + ' — ' + (baseVarsWithBrand.milestoneTitle || 'Update'),
+              (baseVarsWithBrand.summary || 'Court update.').slice(0, 320),
               false
             );
           }
@@ -2428,7 +2683,7 @@ async function fanOutToSubscribers(
       '• *' + d.phone + '*' + (d.isTeammate ? ' _(Team)_' : ' _(Client)_') + ' — Template Error: _' + d.templateReason + '_'
     );
     const diagMsg = [
-      '⚠️ *JOY CANNON DELIVERY DIAGNOSTIC (' + (variablesObjOrText.projectName || 'Court') + ')*',
+      '⚠️ *JOY CANNON DELIVERY DIAGNOSTIC (' + (baseVarsWithBrand.projectName || 'Court') + ')*',
       '──────────────────────────────',
       lines.join('\n')
     ].join('\n');
@@ -2436,7 +2691,7 @@ async function fanOutToSubscribers(
 
     if (!options?.isProactiveBroadcast && siteRecord?.id && typeof airtableWriteWithAutoDrop === 'function') {
       const prevNote = String(siteRecord.fields?.['Last Note'] || '').slice(0, 500);
-      const fbBreadcrumb = '[JOY_CANNON_DIAG ' + new Date().toISOString() + '] ' + blockedDiagnostics.map(d => d.phone + ':' + d.templateReason).join(', ');
+      const fbBreadcrumb = '[JOY_CANNON_DIAG ' + getTorontoWaDateIso() + '] ' + blockedDiagnostics.map(d => d.phone + ':' + d.templateReason).join(', ');
       airtableWriteWithAutoDrop('Sites', {
         'Last Intent': 'JOY_CANNON_FALLBACK',
         'Last Note': prevNote ? fbBreadcrumb + '\n' + prevNote : fbBreadcrumb
@@ -2451,10 +2706,10 @@ async function fanOutToSubscribers(
     uniqueTargetCount: uniqueTargets.length
   };
 }
-// === END OF WHATSAPP.JS CHUNK 1 OF 3 ===
-// === START OF WHATSAPP.JS CHUNK 2 OF 3 ===
+// === END OF WHATSAPP.JS CHUNK 2 OF 4 ===
+// === START OF WHATSAPP.JS CHUNK 3 OF 4 ===
 // ====================================================================
-// 3. GEOSPATIAL, METEOROLOGICAL & RETURNABLES TELEMETRY
+// 3. GEOSPATIAL, METEOROLOGICAL, 4-QUADRANT MAPEI 2K PU WHISPER & RETURNABLES TELEMETRY
 // ====================================================================
 
 function isIndoorSite(site) {
@@ -2485,6 +2740,66 @@ function isOperationalOrExecutiveSite(site) {
   return mode === 'EXECUTIVE' || readiness.includes('OPERATIONAL') || name === 'factory';
 }
 
+/**
+ * Checks whether an outdoor installation court is currently in or entering the
+ * Gate 4–7 Turf & 2K Polyurethane Adhesive seaming window (Glass installed / Silicone /
+ * Lighting / Turf unrolling) so check-in telemetry appends concise Mapei 2K PU coaching.
+ */
+function isOutdoorTurfAdhesiveWindowSite(site) {
+  if (!site || isIndoorSite(site) || isOperationalOrExecutiveSite(site)) return false;
+  const f = site.fields || site;
+  const mode = String(f['Workflow Mode'] || 'INSTALLATION').trim().toUpperCase();
+  if (mode === 'MAINTENANCE') return false;
+  const status = String(f['Site Status'] || '').trim().toUpperCase();
+  if (status === 'OPEN_FOR_PLAY' || status === 'WINTERIZED_CLOSED' || status === 'ARCHIVED') return false;
+
+  const gateBlob = (
+    String(f['Current Gate'] || '') + ' ' +
+    String(f['Cleared Milestones'] || '')
+  ).toLowerCase();
+
+  if (/ready\s+for\s+play|court\s+complete/i.test(gateBlob)) return false;
+  return /glass|silicone|light|turf|gate\s*[4567]\b/i.test(gateBlob);
+}
+
+/**
+ * 4-Quadrant Mapei Ultrabond Turf 2K PU Psychrometric Coaching Whisper (V6.5.7 Section 1I-B):
+ * Uses existing Open-Meteo `temp`, `humidity`, `dewPoint`, and `precip` telemetry with zero
+ * extra API calls to protect outdoor turf seam integrity across four field cure regimes:
+ *  - Hard Hold (< 10°C, active rain, or dew spread <= 2.5°C): Defers to primary HOLD banner.
+ *  - Q1 Cool & Damp (10°C–13.5°C & RH >= 70% or dew spread <= 3.5°C): Micro-foaming / gummy cure warning.
+ *  - Q2 Hot Slab (>= 28°C): Fast pot-life flash-off (<15 min) — mix half-batches in shade.
+ *  - Q3 Warm & Humid (18°C–27.9°C & RH >= 72%): Moisture-accelerated CO2 foaming — re-roll seams at 25m.
+ *  - Q4 Prime Cure Window (14°C–27.9°C & RH < 70% & dew spread > 3.5°C): Clean 30–35m open time.
+ */
+function computeMapei2kPuCureWhisper(weather, site = null) {
+  if (!weather) return '';
+  if (site && !isOutdoorTurfAdhesiveWindowSite(site)) return '';
+
+  const temp = Number(weather.temp || 0);
+  const rh = Number(weather.humidity || 0);
+  const dewDelta = temp - Number(weather.dewPoint || 0);
+
+  // When a hard rain/condensation/cold hold is already active, avoid contradictory "go glue" whispers
+  if (weather.isRainingOrStorm || Number(weather.precip || 0) > 0 || temp < 10 || dewDelta <= 2.5 || rh > 85) {
+    return '';
+  }
+
+  if (temp >= 10 && temp <= 13.5 && (rh >= 70 || dewDelta <= 3.5)) {
+    return '🧪 *Mapei 2K PU Coaching (Cool/Damp ' + temp + '°C, ' + rh + '% RH):* Slow gummy cure & micro-foaming risk — pre-wipe seam tape bone-dry, roll seams twice (20m & 45m), and weight edges before evening cooldown.';
+  }
+  if (temp >= 28) {
+    return '🧪 *Mapei 2K PU Coaching (Hot Slab ' + temp + '°C):* Rapid pot-life flash-off (~12–15 min) — keep pails in shade, mix half-batches if needed, and drop turf into ridges immediately before skinning.';
+  }
+  if (temp >= 18 && rh >= 72) {
+    return '🧪 *Mapei 2K PU Coaching (Humid ' + temp + '°C, ' + rh + '% RH):* Ambient moisture accelerates 2K PU foaming — keep Part A/B sealed until mix and re-roll seams at 25 min so ridges stay flat.';
+  }
+  if (temp >= 14 && temp < 28 && rh < 70 && dewDelta > 3.5) {
+    return '🧪 *Mapei 2K PU Coaching (Prime Window ' + temp + '°C, Δ' + dewDelta.toFixed(1) + '°C dew spread):* Optimal ~30–35 min open working time for full-length seam & line bonding.';
+  }
+  return '🧪 *Mapei 2K PU Coaching (Cool ' + temp + '°C):* Extended cure window — allow extra tack time before heavy roller passes or silica sand infill.';
+}
+
 function buildReturnablesTrackerCard(sites = []) {
   try {
     const safeSites = Array.isArray(sites) ? sites.filter(Boolean) : [];
@@ -2494,7 +2809,7 @@ function buildReturnablesTrackerCard(sites = []) {
     for (const site of safeSites) {
       if (isOperationalOrExecutiveSite(site)) continue;
       const f = site.fields || {};
-      const name = String(f['Site Name'] || 'Unnamed Court').trim();
+      const name = sanitizeWaUtf8Text(String(f['Site Name'] || 'Unnamed Court').trim());
       const hasAFrames = String(f['A-Frames On Site'] || '').trim().toLowerCase() === 'yes';
       const hasCrates = String(f['Steel Crates On Site'] || '').trim().toLowerCase() === 'yes';
 
@@ -2560,7 +2875,7 @@ async function executeReturnablesPickup(config, site, workerName, rawNotes, airt
     const itemDesc = mentionsOnlyAFrame ? 'A-Frame' : (mentionsOnlyCrates ? 'Steel Crates' : 'A-Frame & Steel Crates');
 
     const patch = {
-      'Last Note': '[RETURNABLES PICKUP] ' + (workerName || 'Crew') + ' retrieved ' + itemDesc + ' on ' + new Date().toLocaleDateString('en-CA') + '.'
+      'Last Note': '[RETURNABLES PICKUP] ' + (workerName || 'Crew') + ' retrieved ' + itemDesc + ' on ' + getTorontoWaDateIso() + '.'
     };
 
     if (!mentionsOnlyCrates) {
@@ -2647,12 +2962,13 @@ async function getHyperlocalWeather(lat, lon) {
   }
 }
 
-function evaluateWeatherTripwires(weather) {
+function evaluateWeatherTripwires(weather, site = null) {
   if (!weather) {
     return {
       criticalAlerts: [],
       holds: [],
       warnings: [],
+      adhesiveWhisper: '',
       nominal: true,
       fallbackUsed: true,
       summaryText: '\n⚠️ *WEATHER_TELEMETRY_FALLBACK:* Open-Meteo unavailable; verify site weather visually before adhesive/glass work.'
@@ -2698,6 +3014,7 @@ function evaluateWeatherTripwires(weather) {
     warnings.push('☀️ *HIGH HEAT ALERT (' + weather.temp + '°C):* Adhesive pot-life drops to <5 minutes. Mandatory crew shade rest cycles.');
   }
 
+  const adhesiveWhisper = site ? computeMapei2kPuCureWhisper(weather, site) : '';
   const isNominal = holds.length === 0 && criticalAlerts.length === 0 && warnings.length === 0;
   let summaryText = '';
 
@@ -2705,12 +3022,13 @@ function evaluateWeatherTripwires(weather) {
   if (holds.length > 0) summaryText += '\n' + holds.join('\n');
   if (warnings.length > 0) summaryText += '\n' + warnings.join('\n');
   if (isNominal) summaryText += '\n🟢 *Conditions Clear:* Wind (' + weather.windSpeed + ' km/h), Temp (' + weather.temp + '°C), and moisture clear for work.';
+  if (adhesiveWhisper) summaryText += '\n' + adhesiveWhisper;
 
-  return { criticalAlerts, holds, warnings, nominal: isNominal, fallbackUsed: false, summaryText };
+  return { criticalAlerts, holds, warnings, adhesiveWhisper, nominal: isNominal, fallbackUsed: false, summaryText };
 }
 
 // ====================================================================
-// 4. IDENTITY, VOICE-AWARE MULTI-COURT SELECTION & DURABLE PIN LEDGER
+// 4. IDENTITY, 6-LANGUAGE VOICE-AWARE MULTI-COURT SELECTION & DURABLE PIN LEDGER
 // ====================================================================
 
 function parseCoordinatePair(rawVal) {
@@ -2853,7 +3171,7 @@ function buildMultiCourtPrompt(candidates = [], radiusMeters = 800) {
     }
 
     const lines = safeCandidates.map((site, idx) => {
-      const name = String(site?.fields?.['Site Name'] || site?.siteName || site?.name || site?.id || ('Court ' + (idx + 1))).trim();
+      const name = sanitizeWaUtf8Text(String(site?.fields?.['Site Name'] || site?.siteName || site?.name || site?.id || ('Court ' + (idx + 1))).trim());
       const rawDist = site?.distanceMeters ?? (typeof site?.distanceKm === 'number' ? site.distanceKm * 1000 : null);
       const dist = Number.isFinite(Number(rawDist)) ? ' (' + Math.round(Number(rawDist)) + 'm)' : '';
       return String(idx + 1) + '. ' + name + dist;
@@ -2872,9 +3190,9 @@ function buildMultiCourtPrompt(candidates = [], radiusMeters = 800) {
 const DIRECT_COURT_NUM_RX = new RegExp('^(?:#|number\\s+|option\\s+|court\\s+|ct\\s+|cancha\\s+|pista\\s+|terrain\\s+)?(\\d{1,2})[.]?' + WA_RX_END, 'i');
 
 /**
- * 5-Language Conversational Multi-Court Selector (`en`, `es`, `fr-CA`, `sw`, `hi`).
+ * 6-Language Conversational Multi-Court Selector (`en`, `es`, `fr-CA`, `sw`, `hi`, `pa`).
  * Handles bare numbers ("4"), court phrases ("I'm working over on Fairgrounds Leaside Court 4 today"),
- * spoken "Paddle" -> "Padel" normalization, and multilingual spoken number words.
+ * spoken "Paddle" -> "Padel" normalization, and multilingual spoken number words (including Punjabi).
  */
 function resolveCourtSelection(replyText, candidates = []) {
   try {
@@ -2926,15 +3244,15 @@ function resolveCourtSelection(replyText, candidates = []) {
     if (partialMatches.length === 1) return partialMatches[0];
 
     const wordToNum = {
-      one: 1, first: 1, uno: 1, primera: 1, un: 1, une: 1, premier: 1, moja: 1, ek: 1,
-      two: 2, second: 2, dos: 2, segunda: 2, deux: 2, deuxieme: 2, mbili: 2, do: 2,
-      three: 3, third: 3, tres: 3, tercera: 3, trois: 3, tatu: 3, teen: 3,
-      four: 4, fourth: 4, cuatro: 4, cuarta: 4, quatre: 4, nne: 4, char: 4,
-      five: 5, fifth: 5, cinco: 5, cinq: 5, tano: 5, panch: 5,
-      six: 6, sixth: 6, seis: 6, sita: 6, chhe: 6,
-      seven: 7, seventh: 7, siete: 7, sept: 7, saba: 7, saat: 7,
-      eight: 8, eighth: 8, ocho: 8, huit: 8, nane: 8, aath: 8,
-      nine: 9, ninth: 9, nueve: 9, neuf: 9, tisa: 9, nau: 9,
+      one: 1, first: 1, uno: 1, primera: 1, un: 1, une: 1, premier: 1, moja: 1, ek: 1, ikk: 1, ik: 1,
+      two: 2, second: 2, dos: 2, segunda: 2, deux: 2, deuxieme: 2, mbili: 2, do: 2, duja: 2,
+      three: 3, third: 3, tres: 3, tercera: 3, trois: 3, tatu: 3, teen: 3, tinn: 3, tija: 3,
+      four: 4, fourth: 4, cuatro: 4, cuarta: 4, quatre: 4, nne: 4, char: 4, chaar: 4, chautha: 4,
+      five: 5, fifth: 5, cinco: 5, cinq: 5, tano: 5, panch: 5, panj: 5,
+      six: 6, sixth: 6, seis: 6, sita: 6, chhe: 6, chhey: 6,
+      seven: 7, seventh: 7, siete: 7, sept: 7, saba: 7, saat: 7, satt: 7,
+      eight: 8, eighth: 8, ocho: 8, huit: 8, nane: 8, aath: 8, atth: 8,
+      nine: 9, ninth: 9, nueve: 9, neuf: 9, tisa: 9, nau: 9, naun: 9,
       ten: 10, tenth: 10, diez: 10, dix: 10, kumi: 10, das: 10
     };
 
@@ -2977,13 +3295,18 @@ function resolveCourtSelection(replyText, candidates = []) {
 }
 
 async function bindSiteContext(config, site, worker, callerIdentity, dispatchTarget, fromPhone, distanceMeters, userLat, userLon, airtableWriteWithAutoDrop, generateMorningEasterEgg, overriddenWeatherStr = '') {
-  const workerName = worker?.fields?.['Full Name'] || callerIdentity?.name || 'Tech';
+  const workerName = sanitizeWaUtf8Text(worker?.fields?.['Full Name'] || callerIdentity?.name || 'Tech');
   const cleanDigits = normalizeE164Phone(fromPhone);
   if (cleanDigits) {
     userActiveSiteMap.set(cleanDigits, site.id);
     if (cleanDigits.length === 11 && cleanDigits.startsWith('1')) {
       userActiveSiteMap.set(cleanDigits.slice(1), site.id);
     }
+  }
+
+  const partnerBrand = resolveJoyCannonPartnerBrand(site);
+  if (partnerBrand.isPartner) {
+    recordWaMetric('partner_installations_supervised', 1);
   }
 
   let distinctPinDaysCount = 0;
@@ -3003,7 +3326,7 @@ async function bindSiteContext(config, site, worker, callerIdentity, dispatchTar
     try {
       await airtableWriteWithAutoDrop('Workers', { 'Current Site Bound': [site.id] }, worker.id);
     } catch (e) {
-      console.warn('[Airtable Auto-Healer] [' + new Date().toISOString() + '] Ignored missing Current Site Bound field for worker ' + worker.id);
+      console.warn('[Airtable Auto-Healer] Ignored missing Current Site Bound field for worker ' + worker.id);
     }
   }
 
@@ -3012,13 +3335,21 @@ async function bindSiteContext(config, site, worker, callerIdentity, dispatchTar
   let hasActiveOutdoorHold = Boolean(!indoor && overriddenWeatherStr && /HOLD|HAZARD|LIGHTNING/i.test(overriddenWeatherStr));
   let weatherFallbackUsed = false;
 
-  if (!indoor && userLat && userLon && !arrivalWeather) {
-    const weather = await getHyperlocalWeather(userLat, userLon);
-    const evaluated = evaluateWeatherTripwires(weather);
-    arrivalWeather = evaluated.summaryText;
-    weatherFallbackUsed = Boolean(evaluated.fallbackUsed);
-    if (evaluated.criticalAlerts.length > 0 || evaluated.holds.length > 0) {
-      hasActiveOutdoorHold = true;
+  if (!indoor && userLat && userLon) {
+    if (!arrivalWeather) {
+      const weather = await getHyperlocalWeather(userLat, userLon);
+      const evaluated = evaluateWeatherTripwires(weather, site);
+      arrivalWeather = evaluated.summaryText;
+      weatherFallbackUsed = Boolean(evaluated.fallbackUsed);
+      if (evaluated.criticalAlerts.length > 0 || evaluated.holds.length > 0) {
+        hasActiveOutdoorHold = true;
+      }
+    } else if (isOutdoorTurfAdhesiveWindowSite(site) && !arrivalWeather.includes('Mapei 2K PU Coaching')) {
+      const weather = await getHyperlocalWeather(userLat, userLon);
+      const puWhisper = computeMapei2kPuCureWhisper(weather, site);
+      if (puWhisper) {
+        arrivalWeather = arrivalWeather + '\n' + puWhisper;
+      }
     }
   }
 
@@ -3053,23 +3384,27 @@ async function bindSiteContext(config, site, worker, callerIdentity, dispatchTar
     ? '\n📅 *Crew Check-In Days Logged:* Day ' + distinctPinDaysCount
     : '';
 
+  const partnerBadge = partnerBrand.isPartner
+    ? '\n🤝 *Kit Manufacturer:* ' + partnerBrand.displayName + ' _(Installed by Bounce Padel)_'
+    : '';
+
   const environmentLine = indoor ? '\n🏢 *Environment:* Indoor Climate-Controlled (Weather Holds Bypassed)' : '';
 
   let checkinCard =
     '📍 *TITAN OS | SITE CONTEXT BOUND*\n' +
     '━━━━━━━━━━━━━━━━━━━━\n' +
-    '🏟️ *Court:* ' + String(site.fields['Site Name'] || '').trim() + '\n' +
+    '🏟️ *Court:* ' + sanitizeWaUtf8Text(String(site.fields['Site Name'] || '').trim()) + '\n' +
     '👤 *Technician:* ' + workerName + '\n' +
     '📏 *Distance:* ' + Math.round(distanceMeters) + 'm from court pin\n' +
     '━━━━━━━━━━━━━━━━━━━━\n' +
-    statusLine + pinDayBadge + environmentLine + '\n' +
+    statusLine + pinDayBadge + partnerBadge + environmentLine + '\n' +
     (arrivalWeather ? '\n🌤️ *Site Telemetry:*\n' + arrivalWeather + '\n' : '') +
     '\n👉 Ready for pre-work sweep, punch list updates, or supply requests.';
 
   const resolvedLang = typeof config?.resolveCallerReplyLanguage === 'function'
     ? config.resolveCallerReplyLanguage(cleanDigits || fromPhone, worker, null)
     : (worker?.fields?.['Language'] || 'English');
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getTorontoWaDateIso();
 
   if (dailyEasterEggTracker.get(fromPhone) !== todayStr && typeof generateMorningEasterEgg === 'function') {
     const egg = await generateMorningEasterEgg(config, resolvedLang);
@@ -3106,11 +3441,11 @@ function updateSessionContext(fromPhone, update) {
 }
 
 // ====================================================================
-// 5. NLP INTENT CLASSIFICATION (WITH PHASE 1 SUPPLIER PIPELINE, PARENT VENUE RESOLVER & COMMAND/AP GUARDS)
+// 5. NLP INTENT CLASSIFICATION (WITH V6.5.7 FOREGROUND SPEECH GUARD, PARENT VENUE RESOLVER & COMMAND/AP GUARDS)
 // ====================================================================
 
 const BARE_SLASHLESS_COMMAND_RX = new RegExp(
-  '^(?:deliveries|pending|templates|refresh|pulse|health|status|kits|installkit|install\\s+kit|bookkeeping|month-end|inoc|fab|field|report|returnables|inventory|equipment|help|checkout|joy)' + WA_RX_END,
+  '^(?:deliveries|pending|templates|waba|refresh|pulse|health|status|kits|installkit|install\\s+kit|bookkeeping|month-end|inoc|fab|field|report|returnables|inventory|equipment|help|checkout|checkin|joy|resync-qbo|qbo-resync|backfill-qbo|checkins|rollcall|roll-call|attendance|pins|clinic|titan-clinic|bot-clinic|healthcheck|pieces|piece|weld-pieces|uspa-pieces|weather-advisor|weather-forecast|outdoor-weather|remind-pin)' + WA_RX_END,
   'i'
 );
 
@@ -3186,6 +3521,8 @@ async function triageSpokenOrTextNLP(config, rawInput, activeSitesList, isAudio 
       return {
         intent: 'UNKNOWN',
         detected_language_iso: 'en',
+        has_intentional_foreground_speech: true,
+        is_background_music_or_ambient_chatter: false,
         referenced_site_name: null,
         scheduled_date: null,
         reported_hours: null,
@@ -3200,12 +3537,12 @@ async function triageSpokenOrTextNLP(config, rawInput, activeSitesList, isAudio 
   const boundSiteName = boundSite ? String(boundSite.fields?.['Site Name'] || 'Bound Site').trim() : 'None Bound';
   const boundSiteMode = boundSite ? (boundSite.fields?.['Workflow Mode'] || 'UNKNOWN') : 'NONE';
   const now = new Date();
-  const currentIsoDate = now.toISOString().split('T')[0];
-  const currentDayOfWeek = now.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'America/New_York' });
+  const currentIsoDate = getTorontoWaDateIso(now);
+  const currentDayOfWeek = now.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'America/Toronto' });
 
   const intentPrompt = [
     'You are the Titan OS Ambient Intelligence Scribe. Classify the intent of the message (supports English, Spanish, Canadian French, Swahili, Hindi, Punjabi, and multilingual voice notes).',
-    'Current Date: ' + currentIsoDate + ' (' + currentDayOfWeek + ')',
+    'Current Date (America/Toronto): ' + currentIsoDate + ' (' + currentDayOfWeek + ')',
     'Active Registry: [' + siteListStr + ']',
     'Currently Bound Site: ' + boundSiteName,
     'Currently Bound Site Mode: ' + boundSiteMode,
@@ -3215,28 +3552,30 @@ async function triageSpokenOrTextNLP(config, rawInput, activeSitesList, isAudio 
     'Respond STRICTLY with JSON:',
     '{',
     '  "intent": "WEEKLY_HOURS_LOG|SUPPLIER_STEEL_DISPATCH|SUPPLIER_CRATE_READY|BROKEN_TOOL_REPORT|CREATE_MAINTENANCE_TICKET|CREATE_ESTIMATE|CONVERT_ESTIMATE|CREATE_INVOICE|CHANGE_ORDER|AR_LOOKUP|ORACLE_QUERY|INVENTORY_QUERY|INVENTORY_UPDATE|EQUIPMENT_QUERY|EQUIPMENT_UPDATE|RETURNABLES_QUERY|RETURNABLES_PICKUP|READINESS_QUERY|NAVIGATION_QUERY|COURT_SPECS_QUERY|DYNAMIC_SITE_UPDATE|LOGISTICS_DISPATCH|LEDGER_QUERY|UNKNOWN",',
-    '  "detected_language_iso": "en|es|fr|sw|hi",',
+    '  "has_intentional_foreground_speech": boolean (true if a real speaker is intentionally talking or typed text; false if audio is only background radio/music lyrics, rotary-hammer/grinder shop noise, or pocket-dial static),',
+    '  "is_background_music_or_ambient_chatter": boolean (true ONLY if audio is background radio/music lyrics or shop tool noise without intentional foreground speech),',
+    '  "detected_language_iso": "en|es|fr|sw|hi|pa (detect STRICTLY from intentional foreground speech or typed text — NEVER from background radio lyrics or worker names!)",',
     '  "referenced_site_name": "string or null (MUST match a court name from Active Registry if mentioned — normalize spoken Paddle to Padel; if a multi-court parent club like The Pad, Trounce, or Courtside is named without a court number, pick its Court 1 entry — else null. NEVER invent phonetic court names like algheuser!)",',
     '  "scheduled_date": "YYYY-MM-DD or null (resolve relative dates like this coming Wednesday, tomorrow, or next Monday using Current Date)",',
     '  "reported_hours": number or null (extract numeric weekly/total hours worked if intent is WEEKLY_HOURS_LOG, else null),',
     '  "qbo_customer_name": "string (extract the client name ONLY for customer sales estimates/invoices/AR, else empty string)",',
-    '  "transcript_en": "string (the english translation of the text or audio)",',
+    '  "transcript_en": "string (the english translation of the intentional foreground speech or text; empty string if background noise only)",',
     '  "structured_payload": {}',
     '}',
     '',
     'Rules:',
     '- If the user sends a command without explicit update data, DO NOT extract null values inside structured_payload. Return an empty JSON object {} for structured_payload.',
     '- BARE COMMANDS, SUBSCRIBER ASSIGNMENTS & PAYROLL/AP BONUS GUARDRAILS:',
-    '  1. Single-word or slashless admin commands ("Deliveries", "Pending", "Templates", "Refresh", "Pulse", "Health", "Status", "Kits", "Bookkeeping", "Joy") MUST be classified as UNKNOWN.',
-    '  2. Contractor / crew payout requests, bonus vouchers, QBO Supplier Bills, e-transfer requests, or self-billing vouchers (e.g., "Can you create $1000 bonus voucher payment for Yeikol", "Payroll / AP bonus: log a $1,000 QBO Supplier Bill for Yeikol", "Send me installation payment for Trounce Court 3", "One turf install 800") MUST be classified as UNKNOWN (NEVER as AR_LOOKUP, CREATE_INVOICE, or CREATE_ESTIMATE!). AR_LOOKUP and CREATE_INVOICE are strictly for external customer sales invoices/receivables.',
+    '  1. Single-word or slashless admin commands ("Deliveries", "Pending", "Templates", "Refresh", "Pulse", "Health", "Status", "Kits", "Bookkeeping", "Joy", "Checkins", "Rollcall", "Clinic", "Pieces", "Resync-qbo", "Weather-advisor") MUST be classified as UNKNOWN.',
+    '  2. Contractor / crew payout requests, bonus vouchers, QBO Supplier Bills, e-transfer requests, or self-billing vouchers (e.g., "Can you create $1000 bonus voucher payment for Yeikol", "Pay Morris $2,000 for The Pad Court 3 — already sent e-transfer", "Send me installation payment for Trounce Court 3", "One turf install 800") MUST be classified as UNKNOWN (NEVER as AR_LOOKUP, CREATE_INVOICE, or CREATE_ESTIMATE!). AR_LOOKUP and CREATE_INVOICE are strictly for external customer sales invoices/receivables.',
     '  3. Assigning or adding WhatsApp contacts/subscribers to courts (e.g., "Can you assign Luis to Fairgrounds Court 1 Court 2 Court 3 and Court 4", "Please add to the pad sites 1 - 6") MUST be classified as UNKNOWN so the subscriber router handles multi-court linking (NEVER classify as DYNAMIC_SITE_UPDATE and NEVER put "Site Name" inside structured_payload!).',
     '  4. Ticket handoff or takeover notes (e.g., "Ranji has taken over ticket and will go trounce court 3 with items", "Hand off to Yeikol", "I spoke with Ranjit, he is taking the requested material") MUST be classified as UNKNOWN (NEVER spawn a duplicate LOGISTICS_DISPATCH).',
     '- RECEIPT & PAYMENT-QUESTION GUARDRAILS:',
     '  1. Explanations of a store receipt, return slip, refund slip, or small hardware purchase (e.g., "This one for a return slip for one bag of cement and a shovel", "Only the $45.19 for the shutter", "Is only the ticket from Canadian Tire", "No, no pay card, I need pay only this invoice") MUST be classified as UNKNOWN (NEVER as LOGISTICS_DISPATCH, CREATE_INVOICE, or WEEKLY_HOURS_LOG).',
     '  2. Payment-method questions or rate-math checks (e.g., "E-Transfer?", "I thought 960 dollars was right?") MUST be classified as UNKNOWN.',
     '- BROKEN_TOOL_REPORT: If a worker reports that a field power tool broke, burned out, or needs replacement (e.g., "Drill broke, we will buy new drill tomorrow", "Rotary hammer died"), classify strictly as BROKEN_TOOL_REPORT (NEVER as LOGISTICS_DISPATCH).',
-    '- SUPPLIER PIPELINE ("Be Water" Shop -> JFab Paint -> Site):',
-    '  1. SUPPLIER_STEEL_DISPATCH: If a driver/worker states they are loading, taking, hauling, or sending raw steel / a court kit to John, JFab, Bruce County, or the paint shop (e.g., "Taking Kit 14 to John for black paint", "Steel loaded and heading to JFab"), classify strictly as SUPPLIER_STEEL_DISPATCH. Extract any site/kit ID into referenced_site_name and put {"kit_label": "string", "paint_color": "string or Unspecified", "supplier": "JFab", "notes": "any missing/galvanizing notes"} into structured_payload.',
+    '- SUPPLIER PIPELINE ("Be Water" Shop -> JFab Paint / Galvanizing -> Site):',
+    '  1. SUPPLIER_STEEL_DISPATCH: If a driver/worker states they are loading, taking, hauling, or sending raw or galvanized steel / a court kit to John, JFab, Cambridge galvanizing, Bruce County, or the paint shop (e.g., "Taking Kit 14 to John for black paint", "Galvanized court is ready for painting"), classify strictly as SUPPLIER_STEEL_DISPATCH. Extract any explicit site/kit ID into referenced_site_name (NEVER inherit an unmentioned site!) and put {"kit_label": "string", "paint_color": "string or Unspecified", "supplier": "JFab", "notes": "any missing/galvanizing notes"} into structured_payload.',
     '  2. SUPPLIER_CRATE_READY: If the paint shop / fabricator (e.g., John / JFab) or worker reports that painted steel / a court crate is finished, painted, crated, or ready for pickup at the paint shop (e.g., "Black court Kit 14 is painted and crated, ready for pickup", "Court steel is done at JFab, still waiting on galvanized entrance plates"), classify strictly as SUPPLIER_CRATE_READY. Put {"kit_label": "string", "paint_color": "string", "missing_caveats": "string or None"} into structured_payload.',
     '- WEEKLY_HOURS_LOG ("Be Water" Crew Timesheets):',
     '  - If a worker reports their weekly or total hours worked via text or voice (e.g., "52 this week", "Evening total hours 56 Thankyou", "Hello boss...67 hrs this week", "I worked 44.5 hours"), MUST classify strictly as WEEKLY_HOURS_LOG, extract the numeric hours into reported_hours, and set structured_payload to {"reported_hours": number}.',
@@ -3297,6 +3636,18 @@ async function triageSpokenOrTextNLP(config, rawInput, activeSitesList, isAudio 
 
   const parsed = JSON.parse(stripJsonCodeFences(rawText));
 
+  // Section 1H Guard: If voice clip was only background radio/music or shop tool static, drop intent to UNKNOWN and preserve caller language!
+  if (isAudio && (parsed?.has_intentional_foreground_speech === false || parsed?.is_background_music_or_ambient_chatter === true)) {
+    console.log('[NLP Audio Noise Guard] Ignored background radio/shop noise clip from ' + (fromPhone || 'caller') + ' (language state preserved).');
+    return {
+      ...parsed,
+      intent: 'UNKNOWN',
+      referenced_site_name: null,
+      transcript_en: '',
+      structured_payload: {}
+    };
+  }
+
   // Hard post-parse guardrails:
   // 1. Strip any accidental "Site Name" mutation from structured_payload
   if (parsed?.structured_payload && typeof parsed.structured_payload === 'object') {
@@ -3308,6 +3659,7 @@ async function triageSpokenOrTextNLP(config, rawInput, activeSitesList, isAudio 
   }
 
   // 2. Post-resolve parent venue mentions ("The Pad" -> "The Pad Court 1") against activeSitesList
+  // Note: SUPPLIER_STEEL_DISPATCH / SUPPLIER_CRATE_READY strictly only keep `referenced_site_name` if explicitly named
   const utteranceForVenue = String(parsed?.transcript_en || (typeof rawInput === 'string' ? rawInput : '')).trim();
   if (
     parsed &&
@@ -3330,31 +3682,43 @@ async function triageSpokenOrTextNLP(config, rawInput, activeSitesList, isAudio 
   if (
     parsed &&
     ['AR_LOOKUP', 'CREATE_INVOICE', 'CREATE_ESTIMATE'].includes(parsed.intent) &&
-    /\b(?:bonus|voucher|supplier\s+bill|subcontractor\s+payroll|weekly\s+hours|e-?transfer\s+already\s+sent|pay\s+me|installation\s+payment|turf\s+install)\b/i.test(utteranceForVenue)
+    /\b(?:bonus|voucher|supplier\s+bill|subcontractor\s+payroll|weekly\s+hours|e-?transfer\s+already\s+sent|already\s+sent\s+e-?transfer|pay\s+me|installation\s+payment|turf\s+install)\b/i.test(utteranceForVenue)
   ) {
     parsed.intent = 'UNKNOWN';
     parsed.structured_payload = {};
   }
 
-  if (isAudio && fromPhone && parsed?.detected_language_iso && typeof config?.recordCallerSpokenLanguage === 'function') {
+  // Only update spoken language when intentional foreground speech is confirmed
+  if (
+    isAudio &&
+    fromPhone &&
+    parsed?.detected_language_iso &&
+    parsed?.has_intentional_foreground_speech !== false &&
+    parsed?.is_background_music_or_ambient_chatter !== true &&
+    utteranceForVenue.length >= 2 &&
+    typeof config?.recordCallerSpokenLanguage === 'function'
+  ) {
     config.recordCallerSpokenLanguage(fromPhone, parsed.detected_language_iso);
   }
   return parsed;
 }
-// === END OF WHATSAPP.JS CHUNK 2 OF 3 ===
-// === START OF WHATSAPP.JS CHUNK 3 OF 3 ===
+// === END OF WHATSAPP.JS CHUNK 3 OF 4 ===
+// === START OF WHATSAPP.JS CHUNK 4A OF 4 ===
 // ====================================================================
-// 6. BLIND VISUAL FORENSICS, 5-CHAPTER JOY CANNON CADENCE & CRATE GATE
+// 6. BLIND VISUAL FORENSICS, 5-CHAPTER JOY CANNON CADENCE, RADIO-NOISE GUARD,
+//    MULTIMODAL BILLABLE SITE-VARIANCE CAPTURE & CRATE GATE
 // ====================================================================
 
 const siteJoyCannonChapterMap = new Map(); // Key: site.id -> highest broadcast chapter (0..5)
+const recentSiteVarianceAlertCooldownMap = new Map(); // Key: site.id -> epoch ms (4h dedup cooldown)
+const SITE_VARIANCE_ALERT_COOLDOWN_MS = 4 * 60 * 60 * 1000;
 
 const INDUSTRIAL_10_GATE_PROMPT = [
   'You are the Lead Forensic Construction Auditor for Bounce Padel.',
   'Evaluate the attached field photos/videos and spoken audio narration against the 10-Gate Padel Court Installation Standard. Naming conventions use descriptive milestone titles for absolute clarity.',
   '',
   'Gate 0: Pre-Flight Delivery Audit & Material Inspection (Inspect offloaded freight. Verify steel bundles, wire mesh panels, 12mm tempered glass panes, turf rolls, silicone, center posts, and nets. Flag offloading damage, forklift cuts to turf, or cracked/chipped glass immediately as critical blockers).',
-  'Gate 1: Concrete Foundation & Sub-base Preparation (Includes bare cement foundations, indoor warehouse floors, or pre-existing sport courts. Flag large structural cracks, uneven curing, or pooling water as blockers).',
+  'Gate 1: Concrete Foundation & Sub-base Preparation (Includes bare cement foundations, indoor warehouse floors, or pre-existing sport courts. Flag large structural cracks, uneven curing, out-of-level slabs requiring shimming/grinding, or pooling water as blockers).',
   'Gate 2: Perimeter Steel Frame Erection & Anchoring (Super panoramic frames lack corner posts. Credit this gate ONLY when the 360-degree bottom steel perimeter and top steel perimeter loop are connected. Temporary 4x4 wooden supports holding top steel prior to glass are normal).',
   'Gate 3: Lower Perimeter Wire Mesh Installation (Credit ONLY when lower wire mesh panels, including integrated lower mesh entrance gates, are installed around the frame).',
   'Gate 4: Upper Perimeter Structural Wire Mesh Installation (Credit ONLY when upper wire mesh extension panels are installed around the full perimeter—do NOT credit Gate 4 if an entire wall/side is still missing upper mesh panels).',
@@ -3366,20 +3730,26 @@ const INDUSTRIAL_10_GATE_PROMPT = [
   'Gate 10: Worksite Stewardship & Ready-for-Play Handover (Credit Gate 10 and set "cleanliness_passed": true when the court structure, glass, turf, sand, and net are complete and the playing surface itself is clear of large ladders, heavy carts, or hazardous debris—even if minor perimeter staging or light sand-brushing swirls remain outside/around the apron. Set "cleanliness_passed": false ONLY if active ladders, heavy tools, open glue buckets, or large debris remain directly on the playing surface blocking play).',
   '',
   'CRITICAL RULES:',
-  '1. ADDITIVE INGESTION WITH STAGE-COMPLETION HONESTY: Credit every completed gate supported by visual evidence without punishing normal active-build staging during Gates 0-7. HOWEVER, transcribe all spoken audio into "spoken_transcript": if the speaker explicitly states they are still in the middle of installing a specific stage (e.g., "putting up the glass on the second side", "still have to put the top mesh up on this side", "laying turf now, sanding tomorrow"), do NOT include that unfinished gate number in "verified_gates"—credit the completed prior gates and note the active stage in "summary" and "blockers_detected".',
-  '2. SPOKEN SITE & LANGUAGE EXTRACTION: If the speaker explicitly states the court/site name they are standing at (e.g., "T10 Court 3", "Courtside 2", or "Carpell"), extract that court name into "spoken_site_name" and detect their actual spoken language ISO in "detected_language_iso" (en, es, fr, sw, or hi).',
-  '3. NO HALLUCINATION: Only output integers 0 through 10. Never credit Gate 7, 8, 9, or 10 if bare concrete/subfloor is visible inside the court cage.',
-  '4. CLIENT HERO KEYFRAME SELECTION: If a video is attached, identify "best_frame_timestamp_sec" (integer seconds) representing the widest, sharpest, most level view of the court suitable for a client milestone photo.',
-  '5. Return STRICTLY JSON:',
+  '1. ADDITIVE INGESTION WITH STAGE-COMPLETION HONESTY: Credit every completed gate supported by visual evidence without punishing normal active-build staging during Gates 0-7. HOWEVER, transcribe intentional foreground narration into "spoken_transcript": if the speaker explicitly states they are still in the middle of installing a specific stage (e.g., "putting up the glass on the second side", "still have to put the top mesh up on this side", "laying turf now, sanding tomorrow"), do NOT include that unfinished gate number in "verified_gates"—credit the completed prior gates and note the active stage in "summary" and "blockers_detected".',
+  '2. FOREGROUND SPEECH vs. BACKGROUND RADIO/MUSIC/TOOL NOISE GUARD: Set "has_intentional_foreground_speech": true ONLY when a technician is intentionally speaking/narrating to the camera. If the audio track is silent, background warehouse radio/music lyrics (e.g. Spanish/English songs playing in a venue), rotary-hammer/grinder noise, or distant indistinct chatter, set "has_intentional_foreground_speech": false, "is_background_music_or_ambient_chatter": true, and leave "spoken_transcript": "". NEVER infer "detected_language_iso" from background music or worker names!',
+  '3. SPOKEN SITE & 6-LANGUAGE EXTRACTION: If an intentional foreground speaker explicitly states the court/site name they are standing at (e.g., "T10 Court 3", "Courtside 2", or "Carpell"), extract that court name into "spoken_site_name" and detect their actual spoken language ISO in "detected_language_iso" (en, es, fr, sw, hi, or pa).',
+  '4. MULTIMODAL BILLABLE SITE-VARIANCE CAPTURE: Set "billable_site_variance_detected": true ONLY if the video/photo or foreground narration reveals an external GC/client-caused delay or out-of-scope site condition—such as an unpoured/uncured or out-of-level concrete slab requiring extra shimming/grinding, third-party trade scissor-lifts/scaffolding/materials blocking the court footprint, standing floodwater/ice on an indoor/covered bay, or missing client power/site access. Set false for normal Bounce Padel staging.',
+  '5. NO HALLUCINATION: Only output integers 0 through 10. Never credit Gate 7, 8, 9, or 10 if bare concrete/subfloor is visible inside the court cage.',
+  '6. CLIENT HERO KEYFRAME SELECTION: If a video is attached, identify "best_frame_timestamp_sec" (integer seconds) representing the widest, sharpest, most level view of the court suitable for a client milestone photo.',
+  '7. Return STRICTLY JSON:',
   '{',
   '  "highest_gate": number (0 to 10),',
   '  "verified_gates": [number] (ONLY integers between 0 and 10 that are substantially complete),',
   '  "lighting_fixtures_visible": boolean (true ONLY if overhead LED light fixtures or perimeter LED light bars are visibly mounted on the court frame),',
   '  "cleanliness_passed": boolean,',
-  '  "spoken_transcript": "string (verbatim transcript of what the speaker said in the video, or empty string if silent)",',
-  '  "detected_language_iso": "en|es|fr|sw|hi",',
-  '  "spoken_site_name": "string or null (ONLY if speaker/audio explicitly names a specific court/site such as T10 Court 3, else null)",',
+  '  "has_intentional_foreground_speech": boolean,',
+  '  "is_background_music_or_ambient_chatter": boolean,',
+  '  "spoken_transcript": "string (verbatim transcript of intentional foreground speaker narration ONLY, or empty string if silent/background music)",',
+  '  "detected_language_iso": "en|es|fr|sw|hi|pa",',
+  '  "spoken_site_name": "string or null (ONLY if intentional foreground speaker explicitly names a specific court/site such as T10 Court 3, else null)",',
   '  "is_turf_replacement_only": boolean (true ONLY if speaker/context indicates turf replacement on an already-built existing court),',
+  '  "billable_site_variance_detected": boolean,',
+  '  "billable_site_variance_summary": "string (concise 1-sentence commercial Change-Order scope summary if billable_site_variance_detected is true, else empty string)",',
   '  "best_frame_timestamp_sec": number (seconds into video for best wide still photo, default 2),',
   '  "blockers_detected": ["string (unfinished active-stage items, genuine defects, hazards, or follow-up touch-ups)"],',
   '  "field_observations": "string (concise material/hardware/friction notes for Dark Matter log)",',
@@ -3389,15 +3759,16 @@ const INDUSTRIAL_10_GATE_PROMPT = [
 
 const MAINTENANCE_TRIAGE_PROMPT = [
   'You are the Lead Maintenance Inspector for Bounce Padel.',
-  'Inspect the attached court photos/videos AND listen carefully to EVERY word of spoken audio narration for active maintenance work, pre-work arrival sweeps, ball fluff/debris cleanup, silica sand top-up/re-distribution, auto-broom turf grooming, seam conditioning, glass/mesh/net/lighting attention, or post-work court readiness.',
+  'Inspect the attached court photos/videos AND listen carefully to EVERY word of intentional foreground spoken audio narration for active maintenance work, pre-work arrival sweeps, ball fluff/debris cleanup, silica sand top-up/re-distribution, auto-broom turf grooming, seam conditioning, glass/mesh/net/lighting attention, or post-work court readiness.',
   '',
   'CRITICAL RULES:',
-  '1. VERBATIM AUDIO TRANSCRIPTION & PRE-WORK LOCK (HIGHEST PRIORITY): Transcribe what the speaker says in the video into "spoken_transcript".',
+  '1. VERBATIM AUDIO TRANSCRIPTION & PRE-WORK LOCK (HIGHEST PRIORITY): Transcribe what the foreground speaker says in the video into "spoken_transcript".',
   '   - If the speaker says they are GETTING READY TO, ABOUT TO, GOING TO, STARTING TO, BEGINNING TO, or HERE TO clean, sand, brush, groom, or do maintenance (e.g., "Getting ready to clean and sand Padel Park Court 1", "Starting maintenance on Court 2", "Before brushing"), you MUST set "is_pre_work_checkin": true AND "cleanliness_passed": false ("Maintenance in Progress") — EVEN IF the court turf already looks clean visually in the video!',
   '   - ONLY set "is_pre_work_checkin": false and "cleanliness_passed": true when either (a) the speaker states work is FINISHED / COMPLETED / DONE / READY FOR PLAY (e.g., "We finished maintenance on Padel Park Court 1, sand is down, clean and ready for play"), OR (b) there is no pre-work speech and the groomed court is clearly finished with no tools/debris on the surface.',
-  '2. SPOKEN SITE EXTRACTION: If the speaker names a specific court/site (note: speech often sounds like "Paddle Park Court 1" for "Padel Park Court 1"), extract that court name into "spoken_site_name" (normalize "Paddle" to "Padel") and detect their spoken language ISO in "detected_language_iso" (en, es, fr, sw, or hi).',
-  '3. NOMENCLATURE: Always use "maintenance" (never use the word "repair") in your summary and observations. When "is_pre_work_checkin" is true, write the summary in active/in-progress tense (e.g., "Pre-work maintenance check-in logged on Padel Park Court 1; surface cleaning and silica sand grooming are now underway.").',
-  '4. CLIENT HERO KEYFRAME SELECTION: Identify "best_frame_timestamp_sec" (integer seconds) representing the clearest, widest, most level view of the court.',
+  '2. FOREGROUND SPEECH vs. BACKGROUND CLUB MUSIC GUARD: Club speakers often play background music (Spanish/English pop or radio) during silent maintenance sweeps. If no technician is intentionally speaking to the camera, set "has_intentional_foreground_speech": false, "is_background_music_or_ambient_chatter": true, and "spoken_transcript": "". NEVER flip "detected_language_iso" based on club background music!',
+  '3. SPOKEN SITE EXTRACTION: If an intentional foreground speaker names a specific court/site (note: speech often sounds like "Paddle Park Court 1" for "Padel Park Court 1"), extract that court name into "spoken_site_name" (normalize "Paddle" to "Padel") and detect their spoken language ISO in "detected_language_iso" (en, es, fr, sw, hi, or pa).',
+  '4. NOMENCLATURE: Always use "maintenance" (never use the word "repair") in your summary and observations. When "is_pre_work_checkin" is true, write the summary in active/in-progress tense (e.g., "Pre-work maintenance check-in logged on Padel Park Court 1; surface cleaning and silica sand grooming are now underway.").',
+  '5. CLIENT HERO KEYFRAME SELECTION: Identify "best_frame_timestamp_sec" (integer seconds) representing the clearest, widest, most level view of the court.',
   '',
   'Return STRICTLY JSON:',
   '{',
@@ -3405,9 +3776,11 @@ const MAINTENANCE_TRIAGE_PROMPT = [
   '  "verified_gates": [10],',
   '  "is_pre_work_checkin": boolean,',
   '  "cleanliness_passed": boolean,',
-  '  "spoken_transcript": "string (verbatim transcript of what the speaker said in the video, or empty string if silent)",',
-  '  "detected_language_iso": "en|es|fr|sw|hi",',
-  '  "spoken_site_name": "string or null (ONLY if speaker/audio explicitly names a specific court/site such as Padel Park Court 1, else null)",',
+  '  "has_intentional_foreground_speech": boolean,',
+  '  "is_background_music_or_ambient_chatter": boolean,',
+  '  "spoken_transcript": "string (verbatim transcript of intentional foreground speaker narration ONLY, or empty string if silent/club music)",',
+  '  "detected_language_iso": "en|es|fr|sw|hi|pa",',
+  '  "spoken_site_name": "string or null (ONLY if intentional foreground speaker explicitly names a specific court/site such as Padel Park Court 1, else null)",',
   '  "is_turf_replacement_only": boolean,',
   '  "best_frame_timestamp_sec": number (seconds into video for best wide still photo, default 2),',
   '  "blockers_detected": ["string (concise items still in progress or pending before play)"],',
@@ -3417,7 +3790,7 @@ const MAINTENANCE_TRIAGE_PROMPT = [
 ].join('\n');
 
 const SUPPLIER_CRATE_GATE_PROMPT = [
-  'You are the Supply Chain Quality Auditor for Bounce Padel inspecting a painted padel court steel crate or loaded steel transport trailer (Shop -> JFab Paint -> Site).',
+  'You are the Supply Chain Quality Auditor for Bounce Padel inspecting a painted padel court steel crate or loaded steel transport trailer (Shop -> JFab Paint / Cambridge Galvanizing -> Site).',
   'Cross-reference BOTH the visual frames AND any spoken audio/narration in the video against Bounce Padel Standard Court Steel Kit BOM (and any attached Oracle engineering documents):',
   '- Major Steel Groups Expected in a Complete Standard Court Kit:',
   '  1. Structural Columns & Net Tensioning Posts (3m side HSS columns, 4m corner/tall HSS columns, 2x 1m net tensioning posts)',
@@ -3431,8 +3804,8 @@ const SUPPLIER_CRATE_GATE_PROMPT = [
   '',
   'Return STRICTLY JSON:',
   '{',
-  '  "kit_or_site_label": "string (any Kit ID, cardboard tag text, or site name spoken or visible, else Unspecified Kit)",',
-  '  "paint_color": "string (e.g., Black, White, Blue, Raw/Unpainted, or Unspecified)",',
+  '  "kit_or_site_label": "string (any EXPLICIT Kit ID, cardboard tag text, or site name spoken or visible, else Unspecified Kit)",',
+  '  "paint_color": "string (e.g., Black, White, Blue, Galvanized, Raw/Unpainted, or Unspecified)",',
   '  "visible_assemblies": ["string (e.g., HSS Structural Columns, Welded Wire Mesh Frames, Light Post Extensions, Steel Crate)"],',
   '  "spoken_transcript": "string (exact English summary of what the speaker said in the video, or No spoken audio)",',
   '  "missing_or_pending_items": ["string (ONLY items explicitly mentioned as missing/waiting on Cambridge galvanizing by speaker, or major assembly group clearly absent)"],',
@@ -3591,7 +3964,7 @@ function getPersistedJoyCannonChapter(site, persistedBeforeSweepSet = new Set())
 }
 
 function buildUpdatedSiteNotesWithChapterAndPins(existingNotesRaw, siteId, joyCannonChapter = 0) {
-  let cleaned = String(existingNotesRaw || '')
+  const cleaned = String(existingNotesRaw || '')
     .replace(/\[PIN_LEDGER:[^\]]*\]/g, '')
     .replace(/\[JC_CH:[0-5]\]/g, '')
     .trim();
@@ -3608,7 +3981,7 @@ function buildUpdatedSiteNotesWithChapterAndPins(existingNotesRaw, siteId, joyCa
 }
 
 async function translateSummaryToEnglishForClient(config, text, workerLang = 'English') {
-  const raw = String(text || '').trim();
+  const raw = sanitizeWaUtf8Text(String(text || '').trim());
   if (!raw || !config?.gemini?.apiKey) return raw;
 
   const langNorm = String(workerLang || 'english').trim().toLowerCase();
@@ -3636,7 +4009,7 @@ async function translateSummaryToEnglishForClient(config, text, workerLang = 'En
       }, candidate.retries, candidate.timeoutMs);
       if (res && res.ok) {
         const data = await res.json();
-        const translated = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+        const translated = sanitizeWaUtf8Text((data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim());
         if (translated) return translated;
       }
     } catch (err) {
@@ -3646,13 +4019,14 @@ async function translateSummaryToEnglishForClient(config, text, workerLang = 'En
   return raw;
 }
 
-async function uploadMediaToSupabaseVault(config, item) {
+async function uploadMediaToSupabaseVault(config, item, siteId = null) {
   if (!config?.supabase?.url || !config?.supabase?.serviceRoleKey || !item?.buffer) return null;
   try {
-    const now = new Date();
-    const yyyy = String(now.getUTCFullYear());
-    const mm = String(now.getUTCMonth() + 1).padStart(2, '0');
-    const ext = item.mimeType.includes('video') ? 'mp4' : (item.mimeType.includes('png') ? 'png' : 'jpg');
+    const torontoIso = getTorontoWaDateIso();
+    const yyyy = torontoIso.slice(0, 4);
+    const mm = torontoIso.slice(5, 7);
+    const mimeStr = String(item.mimeType || 'application/octet-stream');
+    const ext = mimeStr.includes('video') ? 'mp4' : (mimeStr.includes('png') ? 'png' : 'jpg');
     const filePath = yyyy + '/' + mm + '/' + crypto.randomUUID() + '.' + ext;
     const bucket = config.supabase.bucket || 'titan-private-media';
     const targetUploadUrl = config.supabase.url + '/storage/v1/object/' + bucket + '/' + filePath;
@@ -3665,7 +4039,7 @@ async function uploadMediaToSupabaseVault(config, item) {
           {
             'Authorization': 'Bearer ' + config.supabase.serviceRoleKey,
             'apikey': config.supabase.serviceRoleKey,
-            'Content-Type': item.mimeType || 'application/octet-stream'
+            'Content-Type': mimeStr
           },
           item.buffer,
           35000
@@ -3697,9 +4071,16 @@ async function uploadMediaToSupabaseVault(config, item) {
     const signData = await signRes.json();
     const rawSigned = signData?.signedURL || signData?.signedUrl || '';
     if (!rawSigned) return null;
-    return rawSigned.startsWith('http')
+    const finalSignedUrl = rawSigned.startsWith('http')
       ? rawSigned
       : (config.supabase.url + '/storage/v1' + (rawSigned.startsWith('/') ? '' : '/') + rawSigned);
+
+    // Warm RAM hero-buffer cache immediately on JPEG/PNG uploads so Meta `media_id` pre-upload skips HTTPS re-download
+    if (mimeStr.startsWith('image/') && Buffer.isBuffer(item.buffer)) {
+      rememberHeroImageBufferForUrl(finalSignedUrl, item.buffer, siteId, config);
+    }
+
+    return finalSignedUrl;
   } catch (err) {
     console.warn('[Supabase Vault] Exception:', err.message);
     return null;
@@ -3729,7 +4110,7 @@ function runFfmpegFrameExtract(ffmpegBin, seekSec, inputPath, outputPath) {
   });
 }
 
-async function spliceKeyFrameFromVideo(config, videoItem, preferredTimestampSec = 2.0) {
+async function spliceKeyFrameFromVideo(config, videoItem, preferredTimestampSec = 2.0, siteId = null) {
   if (!videoItem || !videoItem.buffer) return null;
 
   let ffmpegBin = 'ffmpeg';
@@ -3765,9 +4146,10 @@ async function spliceKeyFrameFromVideo(config, videoItem, preferredTimestampSec 
     const signedJpgUrl = await uploadMediaToSupabaseVault(config, {
       buffer: jpgBuffer,
       mimeType: 'image/jpeg'
-    });
+    }, siteId);
 
     if (signedJpgUrl) {
+      rememberHeroImageBufferForUrl(signedJpgUrl, jpgBuffer, siteId, config);
       console.log('[Joy Cannon Splicer] Extracted and archived keyframe (' + Math.round(jpgBuffer.length / 1024) + ' KB) at ' + targetSec + 's.');
     }
     return signedJpgUrl;
@@ -3804,6 +4186,127 @@ async function logToDarkMatterVault(config, siteName, workerName, category, rawT
   }
 }
 
+/**
+ * Multimodal `[BILLABLE_SITE_VARIANCE]` Margin-Recovery Helper (V6.5.7 Section 1I Lane A + Vision Additive Lane):
+ * Fires when a silent or narrated field photo/video sweep reveals external GC/client delays, out-of-level
+ * concrete shimming/grinding, third-party trade bay obstructions, or missing site power.
+ * Uses a 4-hour per-site cooldown so combined caption + visual sweeps never double-alert Sales/Executive.
+ */
+async function dispatchMultimodalBillableVarianceIfDetected(config, {
+  site,
+  worker,
+  workerName,
+  audit,
+  combinedCaptions,
+  heroImageUrl,
+  primaryMediaUrl,
+  airtableWriteWithAutoDrop
+} = {}) {
+  try {
+    if (!site?.id || !audit) return false;
+
+    const nowMs = Date.now();
+    const lastFiredMs = recentSiteVarianceAlertCooldownMap.get(site.id) || 0;
+    if (nowMs - lastFiredMs < SITE_VARIANCE_ALERT_COOLDOWN_MS) {
+      return false;
+    }
+
+    const foregroundTranscript = (audit.has_intentional_foreground_speech === true && audit.is_background_music_or_ambient_chatter !== true)
+      ? String(audit.spoken_transcript || '')
+      : '';
+    const textEvidenceBlob = (String(combinedCaptions || '') + ' ' + foregroundTranscript + ' ' + String(audit.billable_site_variance_summary || '')).trim();
+    const explicitVarianceRegexHit =
+      /\b(?:waiting\s+on\s+(?:the\s+)?(?:gc|client|contractor|electrician|concrete|slab)|slab\s+(?:is\s+)?(?:out\s+of\s+level|uneven|low|high|not\s+ready|wet|uncured)|shim(?:ming|med|s)?\s+(?:the\s+)?(?:low\s+)?(?:slab|corners?|columns?|plates?)|grind(?:ing)?\s+(?:down\s+)?(?:high\s+)?concrete|no\s+(?:site\s+)?power|other\s+trades?\s+blocking|scissor\s+lift\s+in\s+(?:the\s+)?way)\b/i.test(textEvidenceBlob);
+
+    if (audit.billable_site_variance_detected !== true && !explicitVarianceRegexHit) {
+      return false;
+    }
+
+    const varianceSummary = sanitizeWaUtf8Text(
+      String(audit.billable_site_variance_summary || foregroundTranscript || combinedCaptions || audit.field_observations || '').trim()
+    ).slice(0, 280);
+    if (!varianceSummary) return false;
+
+    recentSiteVarianceAlertCooldownMap.set(site.id, nowMs);
+    const siteName = sanitizeWaUtf8Text(String(site.fields?.['Site Name'] || 'Active Site').trim());
+    const mediaEvidenceUrl = heroImageUrl || primaryMediaUrl || '';
+
+    // Delegate to `server.js` Lane A bridge if exposed on `config`
+    if (typeof config?.handleAmbientBillableSiteVariance === 'function') {
+      const delegated = await config.handleAmbientBillableSiteVariance(config, {
+        site,
+        worker,
+        workerName,
+        rawText: varianceSummary,
+        mediaUrl: mediaEvidenceUrl,
+        source: 'MULTIMODAL_VISION_SWEEP'
+      });
+      if (delegated) return true;
+    }
+
+    // Self-contained fallback: write `[BILLABLE_SITE_VARIANCE]` to `Daily Assignments` + notify Sales & Executive Leadership
+    let daRecId = null;
+    if (typeof airtableWriteWithAutoDrop === 'function') {
+      const daPayload = {
+        'Date': getTorontoWaDateIso(),
+        'Assignment Type': 'Sales',
+        'Task Category': 'Logistics',
+        'Status': 'Open',
+        'Priority': 'High',
+        'Sites': [site.id],
+        'Notes': '[BILLABLE_SITE_VARIANCE] ' + siteName + ' (Captured via field sweep by ' + (workerName || 'Crew') + '): ' + varianceSummary + (mediaEvidenceUrl ? ('\nEvidence: ' + mediaEvidenceUrl) : '')
+      };
+      if (worker?.id) daPayload['Worker'] = [worker.id];
+      const daRes = await airtableWriteWithAutoDrop('Daily Assignments', daPayload).catch(() => null);
+      daRecId = daRes?.record?.id || daRes?.id || null;
+    }
+
+    const card =
+      '📝 *TITAN OS | BILLABLE SITE-VARIANCE CAPTURED*\n' +
+      '──────────────────────────────\n' +
+      '🏟️ *Court:* ' + siteName + '\n' +
+      '👤 *Logged By:* ' + (workerName || 'Field Crew') + '\n' +
+      '⚠️ *Site Variance:* ' + varianceSummary + '\n' +
+      (mediaEvidenceUrl ? ('📸 *Evidence:* ' + mediaEvidenceUrl + '\n') : '') +
+      '──────────────────────────────\n' +
+      '_Tap below (or reply "Change order for ' + siteName + ': ' + varianceSummary.slice(0, 70) + '") to draft a QBO Change-Order Estimate._';
+
+    const coButtonId = daRecId ? ('DRAFT_SITE_VAR_CO_' + daRecId) : ('DRAFT_SITE_VAR_CO_' + site.id);
+    const buttons = [{ id: coButtonId, title: '📝 Draft Change-Order' }];
+
+    let notifiedCount = 0;
+    if (typeof config?.getCachedWorkers === 'function') {
+      const allWorkers = (await config.getCachedWorkers()) || [];
+      const targetPhones = new Set();
+      for (const w of allWorkers) {
+        if (!w?.fields || w.fields['Active'] === false) continue;
+        const rawRoles = Array.isArray(w.fields['Role']) ? w.fields['Role'].join(',') : String(w.fields['Role'] || '');
+        if (/\b(?:sales|executive)\b/i.test(rawRoles)) {
+          const p = normalizeE164Phone(w.fields['WhatsApp Number'] || w.fields['Phone'] || '');
+          if (p) targetPhones.add(p);
+        }
+      }
+      if (config?.meta?.targetVerifiedPhone) {
+        const hq = normalizeE164Phone(config.meta.targetVerifiedPhone);
+        if (hq) targetPhones.add(hq);
+      }
+      for (const targetPhone of targetPhones) {
+        await sendWhatsAppButtons(config, targetPhone, card, buttons).catch(() => {});
+        notifiedCount++;
+      }
+    } else if (config?.meta?.targetVerifiedPhone) {
+      await sendWhatsAppButtons(config, config.meta.targetVerifiedPhone, card, buttons).catch(() => {});
+      notifiedCount = 1;
+    }
+
+    console.log('[Multimodal Site Variance] Logged [BILLABLE_SITE_VARIANCE] on "' + siteName + '" and notified ' + notifiedCount + ' Sales/Exec lead(s).');
+    return notifiedCount > 0;
+  } catch (err) {
+    console.warn('[Multimodal Site Variance Warning]:', err.message);
+    return false;
+  }
+}
+
 function buildGeminiMediaPart(item) {
   if (item?.uri) {
     return { file_data: { mime_type: item.mimeType, file_uri: item.uri } };
@@ -3815,16 +4318,20 @@ function buildGeminiMediaPart(item) {
 }
 
 async function evaluateSupplierCrateBatch(config, items, captionsText = '', oracleFileURIs = []) {
+  const isExplicitHurricane = /\bhurricane\b|\b160\s*mph\b/i.test(String(captionsText || ''));
   const contentParts = [
     {
-      text: 'Supplier / Transport Context: Evaluate this loaded steel trailer or painted padel court steel crate. Captions provided: "' + (captionsText || 'None') + '".'
+      text: 'Supplier / Transport Context: Evaluate this loaded steel trailer or painted padel court steel crate. Captions provided: "' + (captionsText || 'None') + '". Model Baseline: ' + (isExplicitHurricane ? 'Hurricane Padel Court' : 'Standard / USPA Panoramic Padel Court') + '.'
     }
   ];
 
   if (Array.isArray(oracleFileURIs) && oracleFileURIs.length > 0) {
-    const relevantDocs = oracleFileURIs.filter(d =>
-      d?.uri && /bom|standard|steel|court|engineering/i.test(String(d.name || d.title || 'standard'))
-    ).slice(0, 2);
+    const relevantDocs = oracleFileURIs.filter(d => {
+      if (!d?.uri) return false;
+      const titleLower = String(d.name || d.title || 'standard').toLowerCase();
+      if (!isExplicitHurricane && titleLower.includes('hurricane')) return false;
+      return /bom|standard|uspa|steel|court|engineering/i.test(titleLower);
+    }).slice(0, 2);
     for (const doc of relevantDocs) {
       contentParts.push({
         file_data: {
@@ -4120,11 +4627,12 @@ async function resolveExplicitlyNamedSite(config, hintText) {
   }
   return null;
 }
-
+// === END OF WHATSAPP.JS CHUNK 4A OF 4 ===
+// === START OF WHATSAPP.JS CHUNK 4B OF 4 ===
 async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop, oracleFileURIs) {
   let { items, site, worker, dispatchTarget, callerIdentity } = currentBatch;
   const speakerPhone = normalizeE164Phone(currentBatch.speakerPhone || callerIdentity?.phone || dispatchTarget);
-  const workerName = worker?.fields?.['Full Name'] || callerIdentity?.name || 'Field Tech';
+  const workerName = sanitizeWaUtf8Text(worker?.fields?.['Full Name'] || callerIdentity?.name || 'Field Tech');
   let workerLang = typeof config?.resolveCallerReplyLanguage === 'function'
     ? config.resolveCallerReplyLanguage(speakerPhone, worker, null)
     : (worker?.fields?.['Language'] || callerIdentity?.language || 'English');
@@ -4162,7 +4670,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 
       if (coldGroundTruth && coldGroundTruth.is_broken_tool_photo === true && items.length === 1) {
         console.log('[Broken Tool Guard] Close-up broken tool photo detected from ' + workerName + '. Logging equipment signal instead of court milestone.');
-        const toolPhotoUrl = await uploadMediaToSupabaseVault(config, firstVisual).catch(() => null);
+        const toolPhotoUrl = await uploadMediaToSupabaseVault(config, firstVisual, site?.id || null).catch(() => null);
         if (typeof config?.recordBrokenToolFieldSignal === 'function') {
           await config.recordBrokenToolFieldSignal(config, {
             summary: combinedCaptions || coldGroundTruth.detected_scene || 'Broken field tool photo uploaded',
@@ -4183,7 +4691,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
           coldGroundTruth,
           combinedCaptions,
           oracleFileURIs,
-          uploadMediaToSupabaseVault: (item) => uploadMediaToSupabaseVault(config, item),
+          uploadMediaToSupabaseVault: (item) => uploadMediaToSupabaseVault(config, item, site?.id || null),
           evaluateSupplierCrateBatch: (batchItems, caps, uris) => evaluateSupplierCrateBatch(config, batchItems, caps, uris)
         });
         if (handledBySupplierPipeline === true) {
@@ -4226,7 +4734,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       return;
     }
 
-    let siteName = String(site.fields['Site Name'] || 'Active Court').trim();
+    let siteName = sanitizeWaUtf8Text(String(site.fields['Site Name'] || 'Active Court').trim());
     let workflowMode = site.fields['Workflow Mode'] || 'INSTALLATION';
     let siteStatus = site.fields['Site Status'] || 'ACTIVE';
     let hasLights = site.fields['Lights'] || site.fields['Light'] || 'Unknown';
@@ -4234,7 +4742,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
     let modelType = site.fields['Model Type'] || 'Standard';
 
     const uploadPromises = items.map(async (item) => {
-      const signedUrl = await uploadMediaToSupabaseVault(config, item);
+      const signedUrl = await uploadMediaToSupabaseVault(config, item, site?.id || null);
       return { type: item.type, mimeType: item.mimeType, signedUrl, item };
     });
     const evalPromise = evaluateCourtMediaBatch(config, items, {
@@ -4282,20 +4790,40 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       return;
     }
 
-    if (audit?.detected_language_iso && speakerPhone && typeof config?.recordCallerSpokenLanguage === 'function') {
+    // Section 1H Foreground-Speech vs. Background-Radio/Music/Shop-Noise Guard:
+    // Only flip caller language state when intentional foreground narration OR a typed caption is confirmed!
+    const isBackgroundNoiseOnly = Boolean(audit?.is_background_music_or_ambient_chatter === true);
+    const hasIntentionalForegroundSpeech = Boolean(
+      !isBackgroundNoiseOnly &&
+      audit?.has_intentional_foreground_speech === true &&
+      String(audit?.spoken_transcript || '').trim().length >= 3
+    );
+
+    if (
+      (hasIntentionalForegroundSpeech || (combinedCaptions && combinedCaptions.trim().length >= 3)) &&
+      audit?.detected_language_iso &&
+      speakerPhone &&
+      typeof config?.recordCallerSpokenLanguage === 'function'
+    ) {
       config.recordCallerSpokenLanguage(speakerPhone, audit.detected_language_iso);
       workerLang = typeof config?.resolveCallerReplyLanguage === 'function'
         ? config.resolveCallerReplyLanguage(speakerPhone, worker, null)
         : audit.detected_language_iso;
+    } else if (isBackgroundNoiseOnly) {
+      console.log('[Sweep Audio Noise Guard] Ignored background radio/music or tool noise on "' + siteName + '" (preserved workerLang=' + workerLang + ').');
     }
 
-    const spokenSiteCandidate = audit?.spoken_site_name || audit?.spoken_transcript || '';
+    const sanitizedForegroundTranscript = isBackgroundNoiseOnly ? '' : String(audit?.spoken_transcript || '').trim();
+    const spokenSiteCandidate = isBackgroundNoiseOnly
+      ? ''
+      : (audit?.spoken_site_name || (hasIntentionalForegroundSpeech ? sanitizedForegroundTranscript : ''));
+
     if (spokenSiteCandidate) {
       const spokenMatchedSite = await resolveExplicitlyNamedSite(config, spokenSiteCandidate);
       if (spokenMatchedSite && spokenMatchedSite.id !== site.id) {
         console.log('[Spoken Site Auto-Heal] Video audio named "' + spokenMatchedSite.fields['Site Name'] + '" vs stale bound "' + siteName + '". Re-binding session!');
         site = spokenMatchedSite;
-        siteName = String(site.fields['Site Name'] || 'Active Court').trim();
+        siteName = sanitizeWaUtf8Text(String(site.fields['Site Name'] || 'Active Court').trim());
         workflowMode = site.fields['Workflow Mode'] || 'INSTALLATION';
         siteStatus = site.fields['Site Status'] || 'ACTIVE';
         hasLights = site.fields['Lights'] || site.fields['Light'] || 'Unknown';
@@ -4314,6 +4842,14 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       }
     }
 
+    // Record empirical Titan Leverage telemetry on completed visual audit
+    recordWaMetric('photos_processed', items.length);
+    recordWaMetric('remote_audits_completed', 1);
+    recordWaMetric('sites_updated', 1);
+    if (resolveJoyCannonPartnerBrand(site).isPartner) {
+      recordWaMetric('partner_installations_supervised', 1);
+    }
+
     // Capture pre-sweep snapshot AFTER any spoken site auto-switch so Wrong-Court Switch & Chapter High-Water-Mark reflect the target site!
     const previousSiteSnapshot = {
       lastNote: site.fields?.['Last Note'] || '',
@@ -4328,16 +4864,22 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
     const primarySiteMediaUrl = validAssets.find(a => a.type === 'video')?.signedUrl || validLinks[0] || null;
     const vaultFallbackUsed = items.length > 0 && validLinks.length < items.length;
 
-    let joyCannonStillImageUrl = validAssets.find(a => a.type === 'image')?.signedUrl || null;
+    const firstImageAsset = validAssets.find(a => a.type === 'image') || null;
+    let joyCannonStillImageUrl = firstImageAsset?.signedUrl || null;
+    let joyCannonHeroBuffer = Buffer.isBuffer(firstImageAsset?.item?.buffer) ? firstImageAsset.item.buffer : null;
+
     if (!joyCannonStillImageUrl) {
       const videoEntry = uploadedAssets.find(a => a.type === 'video');
       if (videoEntry && videoEntry.item?.buffer) {
         const bestSec = Number(audit.best_frame_timestamp_sec) || 2.0;
-        joyCannonStillImageUrl = await spliceKeyFrameFromVideo(config, videoEntry.item, bestSec);
+        joyCannonStillImageUrl = await spliceKeyFrameFromVideo(config, videoEntry.item, bestSec, site.id);
         if (joyCannonStillImageUrl) {
           validLinks.unshift(joyCannonStillImageUrl);
+          joyCannonHeroBuffer = recentHeroBuffersByUrl.get(joyCannonStillImageUrl)?.buffer || null;
         }
       }
+    } else if (joyCannonStillImageUrl && joyCannonHeroBuffer) {
+      rememberHeroImageBufferForUrl(joyCannonStillImageUrl, joyCannonHeroBuffer, site.id, config);
     }
 
     let verifiedGates = Array.isArray(audit.verified_gates)
@@ -4349,7 +4891,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
     const minorSandOrPerimeterPattern = /\b(sand\s*(?:swirl|clump|mound|brushing|infill|distribution|uneven)|minor\s*debris|packaging|apron|perimeter)\b/i;
 
     const seriousDefects = rawBlockers.filter(b => seriousHazardPattern.test(String(b || '')));
-    const verbatimTranscriptAndCaption = (combinedCaptions + ' ' + (audit.spoken_transcript || '')).trim();
+    const verbatimTranscriptAndCaption = (combinedCaptions + ' ' + sanitizedForegroundTranscript).trim();
     const speechCheckBlob = (verbatimTranscriptAndCaption + ' ' + (audit.summary || '') + ' ' + (audit.field_observations || '')).trim();
 
     // Deterministic Spoken Active-Stage Guard on INSTALLATION sweeps:
@@ -4556,7 +5098,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
     const ledgerTrailTags = [pinLedgerTag, jcChapterTag].filter(Boolean).join(' ');
     const vaultFallbackTag = vaultFallbackUsed ? '\n[VAULT_FALLBACK: ' + validLinks.length + '/' + items.length + ' media signed]' : '';
     const auditNote =
-      '[FORENSIC SWEEP] ' + workerName + ': ' + gateLabel + '. ' + (audit.summary || '') +
+      '[FORENSIC SWEEP] ' + workerName + ': ' + gateLabel + '. ' + sanitizeWaUtf8Text(audit.summary || '') +
       (validLinks.length > 0 ? '\nVault: ' + validLinks.join(', ') : '') +
       vaultFallbackTag +
       (ledgerTrailTags ? '\n' + ledgerTrailTags : '');
@@ -4567,6 +5109,18 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
         ? 'INSTALLATION_COMPLETE_MAINTENANCE_FLIP'
         : (vaultFallbackUsed ? 'VAULT_FALLBACK_SWEEP' : (workflowMode === 'MAINTENANCE' ? 'MAINTENANCE_SWEEP' : 'FORENSIC_GATE_AUDIT'))
     };
+
+    // Type-matched `Blocker Active` auto-healing on clean sweeps (zero HTTP 422 risk)
+    const existingBlockerVal = site.fields?.['Blocker Active'];
+    if (seriousDefects.length === 0) {
+      if (existingBlockerVal === true) {
+        sitePatch['Blocker Active'] = false;
+      } else if (typeof existingBlockerVal === 'string' && existingBlockerVal.trim().toLowerCase() === 'yes') {
+        sitePatch['Blocker Active'] = 'No';
+      }
+    } else if (existingBlockerVal !== undefined) {
+      sitePatch['Blocker Active'] = typeof existingBlockerVal === 'boolean' ? true : 'Yes';
+    }
 
     if (workflowMode === 'INSTALLATION' && effectivePersistedChapter > 0) {
       sitePatch['Notes'] = buildUpdatedSiteNotesWithChapterAndPins(site.fields?.['Notes'], site.id, effectivePersistedChapter);
@@ -4595,7 +5149,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 
     if (workflowMode === 'INSTALLATION') {
       if (!site.fields['Install Started'] && verifiedGates.some(g => g >= 1)) {
-        sitePatch['Install Started'] = new Date().toISOString();
+        sitePatch['Install Started'] = getTorontoWaDateIso();
       }
 
       if (canonicalProgress) {
@@ -4627,7 +5181,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
         sitePatch['Workflow Mode'] = 'MAINTENANCE';
         sitePatch['Completion %'] = 1;
         if (!site.fields['Install Completed']) {
-          sitePatch['Install Completed'] = new Date().toISOString();
+          sitePatch['Install Completed'] = getTorontoWaDateIso();
         }
       } else if (verifiedGates.length > 0 || canonicalGates.length > 0) {
         sitePatch['Current Gate'] = gateLabel;
@@ -4637,6 +5191,20 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
     await airtableWriteWithAutoDrop('Sites', sitePatch, site.id);
     if (site.fields) {
       Object.assign(site.fields, sitePatch);
+    }
+
+    // Fire Multimodal `[BILLABLE_SITE_VARIANCE]` Margin Capture asynchronously without slowing down crew punch card
+    if (workflowMode === 'INSTALLATION') {
+      dispatchMultimodalBillableVarianceIfDetected(config, {
+        site,
+        worker,
+        workerName,
+        audit,
+        combinedCaptions,
+        heroImageUrl: joyCannonStillImageUrl,
+        primaryMediaUrl: primarySiteMediaUrl,
+        airtableWriteWithAutoDrop
+      }).catch(vErr => console.warn('[Multimodal Variance Hook Warning]:', vErr.message));
     }
 
     let maintenanceTransition = null;
@@ -4664,7 +5232,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 
         const nowMs = Date.now();
         const nowIso = new Date(nowMs).toISOString();
-        const todayIso = new Date(nowMs).toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+        const todayIso = getTorontoWaDateIso(nowMs);
         const arrivalKey = worker?.id ? (worker.id + '_' + site.id) : null;
         const pinArrivalMs = arrivalKey ? workerMaintenanceArrivalMap.get(arrivalKey) : null;
 
@@ -4804,7 +5372,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
 
     const blockersHeading = practicalCleanPassed ? '📝 *Follow-Up Notes:*' : '⚠️ *Pending Adjustments:*';
     const blockersBlock = filteredBlockers.length > 0
-      ? '\n' + blockersHeading + '\n' + filteredBlockers.map(b => '• ' + b).join('\n') + '\n'
+      ? '\n' + blockersHeading + '\n' + filteredBlockers.map(b => '• ' + sanitizeWaUtf8Text(b)).join('\n') + '\n'
       : '';
 
     const showCleanWarning =
@@ -4851,7 +5419,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
         '🔧 *Status:* ' + maintStatus + '\n' +
         '📊 *Readiness:* ' + maintBar + '\n' +
         '──────────────────────────────\n' +
-        (audit.summary || 'Maintenance sweep logged to digital twin.') +
+        sanitizeWaUtf8Text(audit.summary || 'Maintenance sweep logged to digital twin.') +
         maintSpanLine + blockersBlock + cleanWarning + returnablesClearedNotice;
     } else {
       punchCard =
@@ -4862,7 +5430,7 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
         '🏁 *Milestone:* ' + latestMilestoneTitle + '\n' +
         '📊 *Build Progress:* ' + progressBar + '\n' +
         '──────────────────────────────\n' +
-        (audit.summary || 'Progress logged to digital twin.') +
+        sanitizeWaUtf8Text(audit.summary || 'Progress logged to digital twin.') +
         joyCannonCadenceNotice + blockersBlock + cleanWarning + completionNotice + returnablesClearedNotice;
     }
 
@@ -4911,7 +5479,8 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
         projectName: siteName,
         milestoneTitle: newJoyCannonInfo.title,
         progressStr: isInstallationComplete ? '[██████████] 100% — Ready for Play' : progressBar,
-        summary: englishJoySummary
+        summary: englishJoySummary,
+        manufacturer
       };
 
       console.log('[Joy Cannon 5-Chapter Gate] "' + siteName + '" unlocked Chapter ' + newJoyCannonInfo.chapter + '/5 ("' + newJoyCannonInfo.title + '", was Ch.' + previousJoyCannonChapter + '). Broadcasting...');
@@ -4919,7 +5488,15 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
       const activeFanOutFn = (typeof module.exports?.fanOutToSubscribers === 'function')
         ? module.exports.fanOutToSubscribers
         : fanOutToSubscribers;
-      const fanRes = await activeFanOutFn(config, subscriberPhones, templateVars, joyCannonStillImageUrl, site, airtableWriteWithAutoDrop);
+      const fanRes = await activeFanOutFn(
+        config,
+        subscriberPhones,
+        templateVars,
+        joyCannonStillImageUrl,
+        site,
+        airtableWriteWithAutoDrop,
+        { heroBuffer: joyCannonHeroBuffer }
+      );
 
       if (fanRes && (fanRes.deliveredCount + fanRes.fallbackCount) === 0 && fanRes.blockedCount > 0) {
         // Roll back RAM high-water mark if 100% of subscriber deliveries were blocked so a retry sweep can re-fire
@@ -4959,18 +5536,27 @@ async function processMediaBatch(config, currentBatch, airtableWriteWithAutoDrop
         projectName: siteName,
         milestoneTitle: 'Maintenance Complete',
         progressStr: '[██████████] Ready for Play',
-        summary: englishJoySummary
+        summary: englishJoySummary,
+        manufacturer
       };
 
       const activeFanOutFn = (typeof module.exports?.fanOutToSubscribers === 'function')
         ? module.exports.fanOutToSubscribers
         : fanOutToSubscribers;
-      await activeFanOutFn(config, targetList, templateVars, joyCannonStillImageUrl, site, airtableWriteWithAutoDrop);
+      await activeFanOutFn(
+        config,
+        targetList,
+        templateVars,
+        joyCannonStillImageUrl,
+        site,
+        airtableWriteWithAutoDrop,
+        { heroBuffer: joyCannonHeroBuffer }
+      );
     }
   } catch (err) {
     console.error('[processMediaBatch Runtime Error]:', err.message);
     if (site?.id && typeof airtableWriteWithAutoDrop === 'function') {
-      const errStamp = '[MEDIA_BATCH_ERROR ' + new Date().toISOString() + '] ' + workerName + ': ' + String(err.message).slice(0, 180);
+      const errStamp = '[MEDIA_BATCH_ERROR ' + getTorontoWaDateIso() + '] ' + workerName + ': ' + String(err.message).slice(0, 180);
       const prev = String(site.fields?.['Last Note'] || '').slice(0, 500);
       airtableWriteWithAutoDrop('Sites', {
         'Last Intent': 'MEDIA_BATCH_ERROR',
@@ -5032,7 +5618,7 @@ async function handleInboundEmail(config, emailPayload, getCachedContacts) {
       return;
     }
 
-    const subjectLine = String(emailPayload?.subject || '(No Subject)').trim();
+    const subjectLine = sanitizeWaUtf8Text(String(emailPayload?.subject || '(No Subject)').trim());
 
     if (isAutomatedNoiseEmail(primaryReplyEmail, subjectLine)) {
       console.log('[Email Gatekeeper] Fast-filtered automated system receipt from ' + primaryReplyEmail + ': "' + subjectLine + '"');
@@ -5106,7 +5692,7 @@ async function handleInboundEmail(config, emailPayload, getCachedContacts) {
       .replace(/&gt;/gi, '>')
       .trim();
 
-    const fullBodyText = (rawPlain || rawHtml).substring(0, 4000);
+    const fullBodyText = sanitizeWaUtf8Text((rawPlain || rawHtml).substring(0, 4000));
     const cleanExcerpt = cleanEmailPreviewText(fullBodyText);
     const isForwarded = /-{2,}\s*Forwarded message\s*-{2,}|^Fwd:/i.test(subjectLine + '\n' + fullBodyText);
 
@@ -5169,7 +5755,7 @@ async function handleInboundEmail(config, emailPayload, getCachedContacts) {
       return;
     }
 
-    const draftText = String(triage.draft_reply || '').trim().slice(0, 340);
+    const draftText = sanitizeWaUtf8Text(String(triage.draft_reply || '').trim()).slice(0, 340);
 
     if (typeof config.registerCriticalEmailSession === 'function') {
       config.registerCriticalEmailSession({
@@ -5204,7 +5790,7 @@ async function handleInboundEmail(config, emailPayload, getCachedContacts) {
       ? '\n👥 *CC (' + ccRecipients.length + '):* ' + ccRecipients.join(', ').slice(0, 140)
       : '';
 
-    const contextBlock = '💬 *Summary:* ' + String(summaryLine).slice(0, 320);
+    const contextBlock = '💬 *Summary:* ' + sanitizeWaUtf8Text(String(summaryLine)).slice(0, 320);
 
     const formattedDispatch =
       '📬 *TITAN OS | INBOUND EMAIL*\n' +
@@ -5241,6 +5827,7 @@ async function handleInboundEmail(config, emailPayload, getCachedContacts) {
       try {
         const ccNotePart = ccRecipients.length > 0 ? ' (CC: ' + ccRecipients.join(', ') + ')' : '';
         const assignmentFields = {
+          'Date': getTorontoWaDateIso(),
           'Assignment Type': triage.category === 'MAINTENANCE_REQUEST' ? 'Service' : 'Sales',
           'Status': 'Open',
           'Priority': 'High',
@@ -5274,7 +5861,7 @@ async function handleInboundEmail(config, emailPayload, getCachedContacts) {
 }
 
 // ====================================================================
-// 8. SCHEMA NORMALIZATION ENGINE (DROPDOWN & ACRONYM SAFE)
+// 8. SCHEMA NORMALIZATION ENGINE (DROPDOWN, PARTNER & ACRONYM SAFE)
 // ====================================================================
 
 function normalizeSitePayload(rawPayload, cachedSiteRecord) {
@@ -5299,16 +5886,18 @@ function normalizeSitePayload(rawPayload, cachedSiteRecord) {
     'Court Classification'
   ])];
 
-  // Preserve uppercase acronyms & canonical select tokens so "BPC" never becomes "Bpc"
+  // Preserve uppercase acronyms & canonical partner tokens so "BPC" / "MejorSet" never lose casing
   const exactAcronymMap = {
     bpc: 'BPC',
     jfab: 'JFab',
+    mejorset: 'MejorSet',
     uspa: 'USPA',
     fip: 'FIP',
     led: 'LED'
   };
 
   for (const [key, value] of Object.entries(rawPayload)) {
+    if (key === '__allowSiteRename') continue;
     let actualKey = knownKeys.find(k => k.toLowerCase() === key.toLowerCase());
 
     if (!actualKey) {
@@ -5320,7 +5909,7 @@ function normalizeSitePayload(rawPayload, cachedSiteRecord) {
     }
 
     if (!actualKey) {
-      console.warn('[Schema Normalizer] [' + new Date().toISOString() + '] Dropping unknown field: "' + key + '"');
+      console.warn('[Schema Normalizer] Dropping unknown field: "' + key + '"');
       continue;
     }
 
@@ -5393,11 +5982,16 @@ function normalizeSitePayload(rawPayload, cachedSiteRecord) {
 
 module.exports = {
   DEBOUNCE_DELAY_MS,
+  getTorontoWaDateIso,
+  sanitizeWaUtf8Text,
   normalizeE164Phone,
   formatSafeButtonTitle,
   postRawHttpsBuffer,
+  rememberHeroImageBufferForUrl,
   uploadRemoteImageToMetaMediaId,
   resolveGuaranteedHeaderMediaId,
+  resolveJoyCannonPartnerBrand,
+  buildWarmJoyCannonCardText,
   mediaDebounceQueues,
   lastDroppedCoordinates,
   userActiveSiteMap,
@@ -5414,6 +6008,8 @@ module.exports = {
   summarizeMessageForOpsTemplate,
   hydrateWindowStatesFromSupabase,
   recordInboundWindowOpen,
+  markWindowOpen: recordInboundWindowOpen,
+  recordInboundWindowActivity: recordInboundWindowOpen,
   getLastInboundTimestampMs,
   isWithin24hWindow,
   handleAsyncDeliveryFailureReplay,
@@ -5442,6 +6038,8 @@ module.exports = {
   fanOutToSubscribers,
   isIndoorSite,
   isOperationalOrExecutiveSite,
+  isOutdoorTurfAdhesiveWindowSite,
+  computeMapei2kPuCureWhisper,
   buildReturnablesTrackerCard,
   executeReturnablesPickup,
   resolveCoordinates,
@@ -5456,8 +6054,10 @@ module.exports = {
   inspectBlindVisualGroundTruth,
   spliceKeyFrameFromVideo,
   evaluateCourtMediaBatch,
+  dispatchMultimodalBillableVarianceIfDetected,
   processMediaBatch,
   handleInboundEmail,
   normalizeSitePayload
 };
-// === END OF WHATSAPP.JS CHUNK 3 OF 3 ===
+// === END OF WHATSAPP.JS CHUNK 4B OF 4 ===
+
