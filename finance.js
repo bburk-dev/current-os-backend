@@ -22,11 +22,23 @@ try {
   metrics = null;
 }
 
+let lazyWhatsappSingleton = null;
+function getLazyWhatsappSingleton() {
+  if (!lazyWhatsappSingleton) {
+    try {
+      lazyWhatsappSingleton = require('./whatsapp');
+    } catch (e) {
+      lazyWhatsappSingleton = null;
+    }
+  }
+  return lazyWhatsappSingleton;
+}
+
 const QBO_REQUEST_TIMEOUT_MS = 28000;
 const GEMINI_TIMEOUT_MS = 35000;
 const PAYOUT_BATCH_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days for weekly payout & receipt cycle
 const RECEIPT_HOLD_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days hold window for weekly receipts
-const RENT_CLAIM_HOLD_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days hold window for staged rent claims
+const RENT_CLAIM_HOLD_TTL_MS = 14 * 24 * 60 * 60 * 14 * 1000 / 14; // 14 days hold window for staged rent claims
 const COLD_PDF_QUEUE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days auto-drop window once installer replies
 const RECEIPT_DEDUP_WINDOW_MS = 24 * 60 * 60 * 1000; // 24h duplicate receipt upload guard
 const QBO_ROTATION_GRACE_MS = 15 * 1000; // 15s grace window so sibling 401s reuse freshly rotated token
@@ -187,8 +199,41 @@ Object.defineProperty(pendingReceiptTriages, 'size', {
 let lastKnownFinanceConfig = null;
 let bootHydrationTriggered = false;
 
+/**
+ * Captures `CONFIG` from `server.js` and guarantees `config.sendWhatsAppMessage` and
+ * `config.sendWhatsAppButtons` are always bound (polymorphic 2-arg/3-arg and 3-arg/4-arg)
+ * via `./whatsapp` so 4-argument `server.js` delegations (like `executeImmediateReceiptReimbursement`)
+ * never drop WhatsApp progress or voucher replies.
+ */
 function captureFinanceConfig(config) {
   if (config && typeof config === 'object' && (config.airtable || config.qbo || config.meta || config.supabase)) {
+    if (typeof config.sendWhatsAppMessage !== 'function') {
+      config.sendWhatsAppMessage = async function financeBoundSendWhatsAppMessage(arg1, arg2, arg3) {
+        const hasCfgFirst = Boolean(arg1 && typeof arg1 === 'object');
+        const active = hasCfgFirst ? arg1 : config;
+        const target = hasCfgFirst ? arg2 : arg1;
+        const body = hasCfgFirst ? arg3 : arg2;
+        const wa = getLazyWhatsappSingleton();
+        if (wa && typeof wa.sendWhatsAppMessage === 'function') {
+          return await wa.sendWhatsAppMessage(active, target, body);
+        }
+        return false;
+      };
+    }
+    if (typeof config.sendWhatsAppButtons !== 'function') {
+      config.sendWhatsAppButtons = async function financeBoundSendWhatsAppButtons(arg1, arg2, arg3, arg4) {
+        const hasCfgFirst = Boolean(arg1 && typeof arg1 === 'object');
+        const active = hasCfgFirst ? arg1 : config;
+        const target = hasCfgFirst ? arg2 : arg1;
+        const body = hasCfgFirst ? arg3 : arg2;
+        const btns = hasCfgFirst ? arg4 : arg3;
+        const wa = getLazyWhatsappSingleton();
+        if (wa && typeof wa.sendWhatsAppButtons === 'function') {
+          return await wa.sendWhatsAppButtons(active, target, body, btns);
+        }
+        return false;
+      };
+    }
     lastKnownFinanceConfig = config;
   }
   return lastKnownFinanceConfig;
@@ -673,19 +718,29 @@ function buildSubcontractorVoucherPdfBuffer({
   amountCad
 }) {
   const ops = [];
+  const num = (v, fb = 0) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fb;
+  };
   const txt = (x, y, fontKey, size, r, g, b, str) => {
+    let blue = b;
+    let textVal = str;
+    if (textVal === undefined && typeof blue === 'string') {
+      textVal = blue;
+      blue = 0.18;
+    }
     ops.push(
-      `BT /${fontKey} ${size} Tf ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg 1 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)} Tm (${sanitizePdfWinAnsiText(str)}) Tj ET`
+      `BT /${fontKey} ${num(size, 9)} Tf ${num(r).toFixed(3)} ${num(g).toFixed(3)} ${num(blue).toFixed(3)} rg 1 0 0 1 ${num(x).toFixed(1)} ${num(y).toFixed(1)} Tm (${sanitizePdfWinAnsiText(textVal)}) Tj ET`
     );
   };
   const rectFill = (x, y, w, h, r, g, b) => {
-    ops.push(`${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg ${x.toFixed(1)} ${y.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re f`);
+    ops.push(`${num(r).toFixed(3)} ${num(g).toFixed(3)} ${num(b).toFixed(3)} rg ${num(x).toFixed(1)} ${num(y).toFixed(1)} ${num(w).toFixed(1)} ${num(h).toFixed(1)} re f`);
   };
   const rectStroke = (x, y, w, h, lineW, r, g, b) => {
-    ops.push(`${lineW.toFixed(2)} w ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${x.toFixed(1)} ${y.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re S`);
+    ops.push(`${num(lineW, 0.75).toFixed(2)} w ${num(r).toFixed(3)} ${num(g).toFixed(3)} ${num(b).toFixed(3)} RG ${num(x).toFixed(1)} ${num(y).toFixed(1)} ${num(w).toFixed(1)} ${num(h).toFixed(1)} re S`);
   };
   const hLine = (x1, x2, y, lineW, r, g, b) => {
-    ops.push(`${lineW.toFixed(2)} w ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${x1.toFixed(1)} ${y.toFixed(1)} m ${x2.toFixed(1)} ${y.toFixed(1)} l S`);
+    ops.push(`${num(lineW, 0.5).toFixed(2)} w ${num(r).toFixed(3)} ${num(g).toFixed(3)} ${num(b).toFixed(3)} RG ${num(x1).toFixed(1)} ${num(y).toFixed(1)} m ${num(x2).toFixed(1)} ${num(y).toFixed(1)} l S`);
   };
 
   const cleanHst = normalizeHstNumber(hstNumber);
@@ -822,11 +877,11 @@ function buildSubcontractorVoucherPdfBuffer({
     txt(476, summaryTopY - 54, 'F1', 9, 0.15, 0.20, 0.28, `$${reimbVal.toFixed(2)}`);
     hLine(328, 552, summaryTopY - 64, 0.6, 0.72, 0.84, 0.76);
     txt(330, summaryTopY - 84, 'F2', 11, 0.06, 0.38, 0.18, 'TOTAL APPROVED:');
-    txt(448, summaryTopY - 84, 'F2', 11.5, 0.06, 0.38, formattedTotal);
+    txt(448, summaryTopY - 84, 'F2', 11.5, 0.06, 0.38, 0.18, formattedTotal);
   } else {
     hLine(328, 552, summaryTopY - 50, 0.6, 0.72, 0.84, 0.76);
     txt(330, summaryTopY - 70, 'F2', 11, 0.06, 0.38, 0.18, 'TOTAL APPROVED:');
-    txt(448, summaryTopY - 70, 'F2', 11.5, 0.06, 0.38, formattedTotal);
+    txt(448, summaryTopY - 70, 'F2', 11.5, 0.06, 0.38, 0.18, formattedTotal);
   }
 
   const noteBoxY = 124;
@@ -871,19 +926,29 @@ function buildRentReceiptVoucherPdfBuffer({
   notes = ''
 }) {
   const ops = [];
+  const num = (v, fb = 0) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fb;
+  };
   const txt = (x, y, fontKey, size, r, g, b, str) => {
+    let blue = b;
+    let textVal = str;
+    if (textVal === undefined && typeof blue === 'string') {
+      textVal = blue;
+      blue = 0.18;
+    }
     ops.push(
-      `BT /${fontKey} ${size} Tf ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg 1 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)} Tm (${sanitizePdfWinAnsiText(str)}) Tj ET`
+      `BT /${fontKey} ${num(size, 9)} Tf ${num(r).toFixed(3)} ${num(g).toFixed(3)} ${num(blue).toFixed(3)} rg 1 0 0 1 ${num(x).toFixed(1)} ${num(y).toFixed(1)} Tm (${sanitizePdfWinAnsiText(textVal)}) Tj ET`
     );
   };
   const rectFill = (x, y, w, h, r, g, b) => {
-    ops.push(`${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg ${x.toFixed(1)} ${y.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re f`);
+    ops.push(`${num(r).toFixed(3)} ${num(g).toFixed(3)} ${num(b).toFixed(3)} rg ${num(x).toFixed(1)} ${num(y).toFixed(1)} ${num(w).toFixed(1)} ${num(h).toFixed(1)} re f`);
   };
   const rectStroke = (x, y, w, h, lineW, r, g, b) => {
-    ops.push(`${lineW.toFixed(2)} w ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${x.toFixed(1)} ${y.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re S`);
+    ops.push(`${num(lineW, 0.75).toFixed(2)} w ${num(r).toFixed(3)} ${num(g).toFixed(3)} ${num(b).toFixed(3)} RG ${num(x).toFixed(1)} ${num(y).toFixed(1)} ${num(w).toFixed(1)} ${num(h).toFixed(1)} re S`);
   };
   const hLine = (x1, x2, y, lineW, r, g, b) => {
-    ops.push(`${lineW.toFixed(2)} w ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${x1.toFixed(1)} ${y.toFixed(1)} m ${x2.toFixed(1)} ${y.toFixed(1)} l S`);
+    ops.push(`${num(lineW, 0.5).toFixed(2)} w ${num(r).toFixed(3)} ${num(g).toFixed(3)} ${num(b).toFixed(3)} RG ${num(x1).toFixed(1)} ${num(y).toFixed(1)} m ${num(x2).toFixed(1)} ${num(y).toFixed(1)} l S`);
   };
 
   const totalVal = Number(Math.max(0, parseFloat(amountCad || DEFAULT_MONTHLY_RENT_CAD)).toFixed(2));
@@ -964,7 +1029,7 @@ function buildRentReceiptVoucherPdfBuffer({
   txt(476, 407, 'F1', 9, 0.35, 0.40, 0.48, '$0.00');
   hLine(328, 552, 396, 0.6, 0.72, 0.84, 0.76);
   txt(330, 378, 'F2', 11, 0.06, 0.38, 0.18, 'TOTAL PAID:');
-  txt(448, 378, 'F2', 11.5, 0.06, 0.38, formattedTotal);
+  txt(448, 378, 'F2', 11.5, 0.06, 0.38, 0.18, formattedTotal);
 
   const noteBoxY = 124;
   rectFill(48, noteBoxY, 516, 74, 0.975, 0.978, 0.985);
