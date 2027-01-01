@@ -1115,8 +1115,8 @@ CONFIG.generateValidBouncePadelBannerPngBuffer = generateValidBouncePadelBannerP
 // === START OF CHUNK 2 OF 24 ===
 // ====================================================================
 // 2. STATE MACHINES, `/PAUSE` ROLL-CALL REGISTRY, NATIVE VIDEO REQUEST & SWEEP LEDGERS,
-//    `/HEAL-OUTLIERS` GEO GUARD, CLINIC TELEMETRY, CRON LOCK, MODEL-ISOLATED ORACLE &
-//    260MS AIRTABLE PACER + RECURSIVE HTTP 422 AUTO-HEALER
+//    `/HEAL-OUTLIERS` GEO GUARD, 131026 REPLAY KILL-SWITCH & WAMID PILL TAGGING,
+//    CLINIC TELEMETRY, CRON LOCK, MODEL-ISOLATED ORACLE & 260MS AIRTABLE PACER + 422 HEALER
 // ====================================================================
 let oracleFileURIs = [];
 let lastOracleSyncAtMs = 0;
@@ -1166,6 +1166,11 @@ const activeInstallKitBatches = new Map();
 const pendingPayrollSubmissions = new Map();
 const outboundMessagePayloadsByWamid = new Map();
 const replayed131047Wamids = new Set();
+const dispatchedTemplateWamids = new Map();           // wamid -> { templateName, recipient, tag, createdAtMs }
+const undeliverable131026CooldownByPhone = new Map(); // phoneDigits -> { count, lastFailedAtMs, quarantinedUntilMs }
+const outboundWamidChannelTagByWamid = new Map();     // wamid -> { tag, title, timestamp }
+const pendingTemplateTagByRecipient = new Map();      // phoneDigits -> { tag, title, isInternalOps, updatedAtMs }
+const UNDELIVERABLE_131026_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 const processedMessageIds = new Map();
 const processedGmailIds = new Set();
 const DEDUP_TTL_MS = 300 * 1000;
@@ -1484,8 +1489,18 @@ CONFIG.setWorkerRollCallPauseState = setWorkerRollCallPauseState;
 
 /**
  * Records a zero-LLM runtime self-healing or exception signal for the Monday 7:00 AM EST
- * Weekly Titan Clinic (`/clinic`). Mirrors to `metrics.recordClinicSignal` when loaded.
+ * Weekly Titan Clinic (`/clinic`). Bridges directly into `metrics.recordClinicEvent` &
+ * `metrics.getClinic7dSnapshot` (`V6.5.9`) across all 6 cluster modules.
  */
+const CLINIC_SIGNAL_TO_METRICS_KEY = {
+  gemini_flash_failovers: 'gemini_flash_failovers',
+  airtable_422_autodrops: 'http_422_auto_drops',
+  qbo_sync_skips_or_timeouts: 'qbo_sync_skips',
+  zero_dollar_ocr_slips: 'thermal_fade_zero_ocr',
+  whatsapp_cold_template_rescues: 'cold_template_rescues',
+  wrong_court_sweep_relocations: 'wrong_court_relocations'
+};
+
 function recordTitanClinicRuntimeSignal(signalKey, detail = null, count = 1) {
   try {
     const safeDelta = Number.isFinite(Number(count)) ? Number(count) : 1;
@@ -1502,50 +1517,51 @@ function recordTitanClinicRuntimeSignal(signalKey, detail = null, count = 1) {
           (localClinicRuntimeCounters.droppedAirtableFields[cleanField] || 0) + 1;
       }
     }
-    if (metrics && typeof metrics.recordClinicSignal === 'function') {
+    const mappedMetricKey = CLINIC_SIGNAL_TO_METRICS_KEY[signalKey] || signalKey;
+    if (metrics && typeof metrics.recordClinicEvent === 'function') {
+      metrics.recordClinicEvent(mappedMetricKey, detail || '', safeDelta);
+    } else if (metrics && typeof metrics.recordClinicSignal === 'function') {
       metrics.recordClinicSignal(signalKey, detail, safeDelta);
+    } else if (metrics && typeof metrics.incrementMetric === 'function') {
+      metrics.incrementMetric(mappedMetricKey, safeDelta, detail || '');
     }
   } catch (e) {}
 }
 
 function getTitanClinicRuntimeSnapshot(resetAfterRead = false) {
-  if (metrics && typeof metrics.getClinicRuntimeSnapshot === 'function') {
-    const ext = metrics.getClinicRuntimeSnapshot(resetAfterRead);
-    if (resetAfterRead) {
-      localClinicRuntimeCounters.windowStartedAtMs = Date.now();
-      localClinicRuntimeCounters.gemini_flash_failovers = 0;
-      localClinicRuntimeCounters.airtable_422_autodrops = 0;
-      localClinicRuntimeCounters.qbo_sync_skips_or_timeouts = 0;
-      localClinicRuntimeCounters.zero_dollar_ocr_slips = 0;
-      localClinicRuntimeCounters.whatsapp_cold_template_rescues = 0;
-      localClinicRuntimeCounters.wrong_court_sweep_relocations = 0;
-      localClinicRuntimeCounters.droppedAirtableFields = {};
+  let extCounts = null;
+  let extDetails = null;
+  try {
+    if (metrics && typeof metrics.getClinic7dSnapshot === 'function') {
+      const snap7d = metrics.getClinic7dSnapshot(7);
+      extCounts = snap7d?.counts || null;
+      extDetails = snap7d?.recentDetails || null;
+    } else if (metrics && typeof metrics.getClinicRuntimeSnapshot === 'function') {
+      const extLegacy = metrics.getClinicRuntimeSnapshot(resetAfterRead);
+      extCounts = extLegacy || null;
     }
-    return {
-      windowStartedAtMs: ext.windowStartedAtMs || localClinicRuntimeCounters.windowStartedAtMs,
-      uptimeHours: Number(((Date.now() - (CONFIG.bootedAtMs || Date.now())) / 3600000).toFixed(1)),
-      gemini_flash_failovers: Math.max(ext.gemini_flash_failovers || 0, localClinicRuntimeCounters.gemini_flash_failovers),
-      airtable_422_autodrops: Math.max(ext.airtable_422_autodrops || 0, localClinicRuntimeCounters.airtable_422_autodrops),
-      qbo_sync_skips_or_timeouts: Math.max(ext.qbo_sync_skips_or_timeouts || 0, localClinicRuntimeCounters.qbo_sync_skips_or_timeouts),
-      zero_dollar_ocr_slips: Math.max(ext.zero_dollar_ocr_slips || 0, localClinicRuntimeCounters.zero_dollar_ocr_slips),
-      whatsapp_cold_template_rescues: Math.max(ext.whatsapp_cold_template_rescues || 0, localClinicRuntimeCounters.whatsapp_cold_template_rescues),
-      wrong_court_sweep_relocations: Math.max(ext.wrong_court_sweep_relocations || 0, localClinicRuntimeCounters.wrong_court_sweep_relocations),
-      droppedAirtableFields: Object.keys(ext.droppedAirtableFields || {}).length > 0
-        ? { ...ext.droppedAirtableFields }
-        : { ...localClinicRuntimeCounters.droppedAirtableFields }
-    };
+  } catch (e) {}
+
+  const mergedDroppedFields = { ...localClinicRuntimeCounters.droppedAirtableFields };
+  if (Array.isArray(extDetails?.http_422_auto_drops)) {
+    for (const d of extDetails.http_422_auto_drops) {
+      const cleanD = String(d || '').trim().slice(0, 64);
+      if (cleanD && !mergedDroppedFields[cleanD]) {
+        mergedDroppedFields[cleanD] = 1;
+      }
+    }
   }
 
   const snap = {
     windowStartedAtMs: localClinicRuntimeCounters.windowStartedAtMs,
     uptimeHours: Number(((Date.now() - (CONFIG.bootedAtMs || Date.now())) / 3600000).toFixed(1)),
-    gemini_flash_failovers: localClinicRuntimeCounters.gemini_flash_failovers,
-    airtable_422_autodrops: localClinicRuntimeCounters.airtable_422_autodrops,
-    qbo_sync_skips_or_timeouts: localClinicRuntimeCounters.qbo_sync_skips_or_timeouts,
-    zero_dollar_ocr_slips: localClinicRuntimeCounters.zero_dollar_ocr_slips,
-    whatsapp_cold_template_rescues: localClinicRuntimeCounters.whatsapp_cold_template_rescues,
-    wrong_court_sweep_relocations: localClinicRuntimeCounters.wrong_court_sweep_relocations,
-    droppedAirtableFields: { ...localClinicRuntimeCounters.droppedAirtableFields }
+    gemini_flash_failovers: Math.max(Number(extCounts?.gemini_flash_failovers || 0), localClinicRuntimeCounters.gemini_flash_failovers),
+    airtable_422_autodrops: Math.max(Number(extCounts?.http_422_auto_drops || extCounts?.airtable_422_autodrops || 0), localClinicRuntimeCounters.airtable_422_autodrops),
+    qbo_sync_skips_or_timeouts: Math.max(Number(extCounts?.qbo_sync_skips || extCounts?.qbo_sync_skips_or_timeouts || 0), localClinicRuntimeCounters.qbo_sync_skips_or_timeouts),
+    zero_dollar_ocr_slips: Math.max(Number(extCounts?.thermal_fade_zero_ocr || extCounts?.zero_dollar_ocr_slips || 0), localClinicRuntimeCounters.zero_dollar_ocr_slips),
+    whatsapp_cold_template_rescues: Math.max(Number(extCounts?.cold_template_rescues || extCounts?.whatsapp_cold_template_rescues || 0), localClinicRuntimeCounters.whatsapp_cold_template_rescues),
+    wrong_court_sweep_relocations: Math.max(Number(extCounts?.wrong_court_relocations || extCounts?.wrong_court_sweep_relocations || 0), localClinicRuntimeCounters.wrong_court_sweep_relocations),
+    droppedAirtableFields: mergedDroppedFields
   };
 
   if (resetAfterRead) {
@@ -1804,6 +1820,111 @@ async function flushQueuedColdDeliveriesOnInboundReply(config, speakerPhone) {
   return { pdfCount, textCount };
 }
 
+function classifyOutboundDeliveryChannelTag(titleText = '', bodyText = '', templateName = '', isInternalOps = null) {
+  const blob = (String(titleText || '') + ' ' + String(bodyText || '')).toLowerCase();
+  const tpl = String(templateName || '').toLowerCase();
+
+  if (tpl && (tpl.includes('court_status_update') || tpl.includes('joy_cannon') || isInternalOps === false)) {
+    return '[JOY CANNON]';
+  }
+  if (/bookkeeping\s+digest|bookkeeping\s+inventory|month[-\s]*end\s+inventory|qbo\s+ap\s+bills\s*\(/i.test(blob)) {
+    return '[BOOKKEEPING]';
+  }
+  if (/friday\s+executive|weekly\s+executive\s+briefing|v1\s+fabrication\s*&\s*bpc\s+backlog/i.test(blob)) {
+    return '[EXEC BRIEF]';
+  }
+  if (/rent\s+payment|rent\s+posted|rent\s+voucher|#rnt-/i.test(blob)) {
+    return '[RENT]';
+  }
+  if (/payroll|receipt\s+triage|supplier\s+bill|tax\s*\/\s*payment\s+pdf|0%\s+advance|crew\s+advance|reimburse|pay[0-9a-f]{4}/i.test(blob)) {
+    return '[PAYROLL]';
+  }
+  if (/weather\s+advisor|weather\s+heads[-\s]*up|weather\s+&\s+adhesive|2k\s+pu\s+turf\s+adhesive/i.test(blob)) {
+    return '[WEATHER]';
+  }
+  if (/daily\s+court\s+check[-\s]*in|roll\s+call|drop\s+a\s+pin|gps\s+pin\s+reminder/i.test(blob)) {
+    return '[ROLL CALL]';
+  }
+  if (/architect\s+clinic|weekly\s+titan\s+clinic/i.test(blob)) {
+    return '[CLINIC]';
+  }
+  if (/build\s+milestone\s+update|court\s+status\s+update|mise\s+à\s+jour|×\s*bpc\s*\|\s*court\s+update|proactive\s+\/joy/i.test(blob)) {
+    return '[JOY CANNON]';
+  }
+  if (/technical\s+oracle|active\s+engineering\s+blueprints|technical\s+blueprint/i.test(blob)) {
+    return '[ORACLE]';
+  }
+  if (/requested\s+court\s+sweep|video\s+sweep\s+requested|court\s+video|venue\s+recap/i.test(blob)) {
+    return '[VIDEO]';
+  }
+  if (/supply\s+request|low\s*\/\s*zero\s+stock|bom\s+reorder|pre[-\s]*paint|shop\s+equipment|install\s+kit|kit-\d+|claim\s+ticket/i.test(blob)) {
+    return '[LOGISTICS]';
+  }
+  if (tpl.includes('titan_ops_alert')) {
+    return '[OPS ALERT]';
+  }
+  return '';
+}
+
+function pruneWamidTrackingMaps(now = Date.now()) {
+  for (const [k, v] of outboundMessagePayloadsByWamid.entries()) {
+    if (now - (v?.timestamp || 0) > OUTBOUND_WAMID_CACHE_TTL_MS) {
+      outboundMessagePayloadsByWamid.delete(k);
+    }
+  }
+  for (const [k, v] of dispatchedTemplateWamids.entries()) {
+    if (now - (v?.createdAtMs || 0) > OUTBOUND_WAMID_CACHE_TTL_MS) {
+      dispatchedTemplateWamids.delete(k);
+    }
+  }
+  for (const [k, v] of outboundWamidChannelTagByWamid.entries()) {
+    if (now - (v?.timestamp || 0) > (2 * 60 * 60 * 1000)) {
+      outboundWamidChannelTagByWamid.delete(k);
+    }
+  }
+  for (const [k, v] of pendingTemplateTagByRecipient.entries()) {
+    if (now - (v?.updatedAtMs || 0) > 60000) {
+      pendingTemplateTagByRecipient.delete(k);
+    }
+  }
+  for (const [p, q] of undeliverable131026CooldownByPhone.entries()) {
+    if (now > (q?.quarantinedUntilMs || 0)) {
+      undeliverable131026CooldownByPhone.delete(p);
+    }
+  }
+  if (replayed131047Wamids.size > 2000) {
+    replayed131047Wamids.clear();
+  }
+}
+
+function isPhoneQuarantinedFor131026(rawPhone) {
+  const cleanPhone = normalizePhoneLookupKey(rawPhone);
+  if (!cleanPhone) return false;
+  const entry = undeliverable131026CooldownByPhone.get(cleanPhone);
+  if (!entry) return false;
+  if (Date.now() > (entry.quarantinedUntilMs || 0)) {
+    undeliverable131026CooldownByPhone.delete(cleanPhone);
+    return false;
+  }
+  return true;
+}
+
+function isVerifiedInternalOpsPhone(rawPhone) {
+  const cleanPhone = normalizePhoneLookupKey(rawPhone);
+  if (!cleanPhone || cleanPhone.length < 10) return false;
+  const hqPhone = normalizePhoneLookupKey(CONFIG?.meta?.targetVerifiedPhone || '');
+  if (hqPhone && (cleanPhone === hqPhone || cleanPhone.slice(-10) === hqPhone.slice(-10))) {
+    return true;
+  }
+  const workersPool = Array.isArray(memoryCache?.workers) ? memoryCache.workers : [];
+  const tail10 = cleanPhone.slice(-10);
+  return workersPool.some(w => {
+    if (!w?.fields || w.fields['Active'] === false) return false;
+    const wp = normalizePhoneLookupKey(w.fields['WhatsApp Number'] || w.fields['Phone E164'] || w.fields['Phone'] || w.fields['Mobile'] || '');
+    return wp && (wp === cleanPhone || wp.slice(-10) === tail10);
+  });
+}
+
 function rememberOutboundMessageFor131047Replay(wamid, recipientPhone, replayContext = {}) {
   try {
     const cleanId = String(wamid || '').trim();
@@ -1811,11 +1932,7 @@ function rememberOutboundMessageFor131047Replay(wamid, recipientPhone, replayCon
     if (!cleanId || !cleanPhone) return;
 
     const now = Date.now();
-    for (const [k, v] of outboundMessagePayloadsByWamid.entries()) {
-      if (now - (v.timestamp || 0) > OUTBOUND_WAMID_CACHE_TTL_MS) {
-        outboundMessagePayloadsByWamid.delete(k);
-      }
-    }
+    pruneWamidTrackingMaps(now);
 
     const maxDetailLen = Number(CONFIG.meta?.opsAlertMaxDetailChars) || 780;
     const rawText = String(replayContext.text || replayContext.alertDetails || '').trim();
@@ -1830,12 +1947,20 @@ function rememberOutboundMessageFor131047Replay(wamid, recipientPhone, replayCon
       conciseDetails = summarized.details;
     }
 
+    const channelTag = replayContext.channelTag || classifyOutboundDeliveryChannelTag(conciseTitle, rawText, '', true);
+    if (channelTag) {
+      outboundWamidChannelTagByWamid.set(cleanId, { tag: channelTag, title: conciseTitle, timestamp: now });
+    }
+
     outboundMessagePayloadsByWamid.set(cleanId, {
       recipientPhone: cleanPhone,
       alertTitle: conciseTitle,
       alertDetails: conciseDetails,
+      channelTag,
       fullText: rawText.length > 240 ? rawText.slice(0, 4000) : null,
       requestedBy: String(replayContext.requestedBy || 'Titan OS').slice(0, 80),
+      isTemplateWamid: false,
+      blockedReplay: false,
       timestamp: now
     });
   } catch (e) {}
@@ -1872,26 +1997,104 @@ function getContactRawPhone(contactFields = {}) {
 function recordMetaDeliveryStatus(statusObj) {
   try {
     if (!statusObj) return;
+    const now = Date.now();
     const recipient = normalizePhoneLookupKey(statusObj.recipient_id || '') || 'unknown';
     const status = String(statusObj.status || 'unknown').toLowerCase();
     const msgId = String(statusObj.id || '').trim();
     const errorsArr = Array.isArray(statusObj.errors) ? statusObj.errors : [];
-    const has131047 = errorsArr.some(e => {
+
+    // 1. Track every accepted WABA template WAMID (`accepted:titan_ops_alert`, `accepted:court_status_update_v2`)
+    //    so a failed template can NEVER recursively trigger another `titan_ops_alert` auto-replay.
+    if (status.startsWith('accepted:') && msgId) {
+      const tplName = status.slice('accepted:'.length).trim();
+      const pendingCtx = recipient !== 'unknown' ? pendingTemplateTagByRecipient.get(recipient) : null;
+      const resolvedTag = pendingCtx?.tag || classifyOutboundDeliveryChannelTag(pendingCtx?.title || '', '', tplName, pendingCtx?.isInternalOps);
+      dispatchedTemplateWamids.set(msgId, {
+        templateName: tplName,
+        recipient,
+        tag: resolvedTag,
+        createdAtMs: now
+      });
+      if (resolvedTag) {
+        outboundWamidChannelTagByWamid.set(msgId, {
+          tag: resolvedTag,
+          title: pendingCtx?.title || tplName,
+          timestamp: now
+        });
+      }
+      if (recipient !== 'unknown') {
+        pendingTemplateTagByRecipient.delete(recipient);
+      }
+    }
+
+    // 2. Strictly separate genuine 24h-window expiry (`131047`) from undeliverable/non-WhatsApp numbers (`131026`)
+    //    and media header upload errors (`131053` / `131052`).
+    const has131026 = errorsArr.some(e => {
       const code = Number(e?.code || 0);
-      return code === 131047 || code === 131026 || String(e?.code || '').includes('131047');
+      const detailBlob = String(e?.error_data?.details || e?.title || e?.message || '');
+      return code === 131026 || code === 131049 || code === 131051 || /message\s+undeliverable/i.test(detailBlob);
+    });
+    const has131053 = errorsArr.some(e => {
+      const code = Number(e?.code || 0);
+      const detailBlob = String(e?.error_data?.details || e?.title || e?.message || '');
+      return code === 131053 || code === 131052 || /131053|131052|media\s*upload|header/i.test(detailBlob);
+    });
+    const hasGenuine131047 = !has131026 && !has131053 && errorsArr.some(e => {
+      const code = Number(e?.code || 0);
+      const detailBlob = String(e?.error_data?.details || e?.title || e?.message || '');
+      return code === 131047 || String(e?.code || '') === '131047' || /re-engagement|24\s*hour/i.test(detailBlob);
     });
 
-    if ((status === 'delivered' || status === 'read') && msgId && whatsapp && typeof whatsapp.markOutboundWamidDeliveredOrRead === 'function') {
-      whatsapp.markOutboundWamidDeliveredOrRead(msgId);
+    if ((status === 'delivered' || status === 'read') && msgId) {
+      if (recipient !== 'unknown') {
+        undeliverable131026CooldownByPhone.delete(recipient);
+      }
+      if (whatsapp && typeof whatsapp.markOutboundWamidDeliveredOrRead === 'function') {
+        whatsapp.markOutboundWamidDeliveredOrRead(msgId);
+      }
     }
 
     let errSummary = errorsArr.length > 0
       ? errorsArr.map(e => ('' + (e.code) + ': ' + (e.error_data?.details || e.title || e.message || 'Unknown error'))).join(' | ')
       : null;
 
-    if (status === 'failed' && has131047 && recipient !== 'unknown' && msgId && !replayed131047Wamids.has(msgId)) {
+    // 3. Hard 131026 Quarantine & Chunk-23 Fallthrough Tombstone (stops in-flight +16478949161 chains immediately on deploy)
+    if (status === 'failed' && has131026) {
+      if (recipient !== 'unknown') {
+        const prevQ = undeliverable131026CooldownByPhone.get(recipient);
+        const nextCount = (prevQ?.count || 0) + 1;
+        undeliverable131026CooldownByPhone.set(recipient, {
+          count: nextCount,
+          lastFailedAtMs: now,
+          quarantinedUntilMs: now + UNDELIVERABLE_131026_COOLDOWN_MS
+        });
+        if (nextCount <= 4) {
+          console.warn('[131026 Replay Guard] Quarantined undeliverable recipient +' + recipient + ' for 6h on WAMID ' + (msgId || 'unknown') + ' (Utility template auto-replay suppressed).');
+        }
+      }
+      if (msgId && !has131053) {
+        replayed131047Wamids.add(msgId);
+        // Set non-replayable tombstone so Chunk 23 `!outboundMessagePayloadsByWamid.has(stId)` evaluates FALSE and never delegates 131026 to whatsapp.js
+        const prevCached = outboundMessagePayloadsByWamid.get(msgId);
+        outboundMessagePayloadsByWamid.set(msgId, {
+          ...(prevCached || {}),
+          recipientPhone: recipient,
+          blockedReplay: true,
+          errorCode: 131026,
+          timestamp: now
+        });
+      }
+      errSummary = (errSummary ? (errSummary + ' [Replay Suppressed — Not on WhatsApp]') : '131026: Message Undeliverable [Replay Suppressed]');
+    } else if (
+      status === 'failed' &&
+      hasGenuine131047 &&
+      recipient !== 'unknown' &&
+      msgId &&
+      !replayed131047Wamids.has(msgId)
+    ) {
       replayed131047Wamids.add(msgId);
-      recordTitanClinicRuntimeSignal('whatsapp_cold_template_rescues');
+      const wasAlreadyTemplate = dispatchedTemplateWamids.has(msgId) || /^sync_fail_/i.test(msgId);
+      const cachedPayload = outboundMessagePayloadsByWamid.get(msgId) || null;
 
       // Mark any in-flight native PDF voucher as bounced so it auto-drops on next worker reply
       let bouncedPdfMeta = null;
@@ -1913,39 +2116,62 @@ function recordMetaDeliveryStatus(statusObj) {
         }
       } catch (e) {}
 
-      const cachedPayload = outboundMessagePayloadsByWamid.get(msgId) || null;
-      if (cachedPayload?.fullText) {
-        queueColdTextReportForAutoDrop(recipient, cachedPayload.alertTitle, cachedPayload.fullText);
-      }
+      const hasKnownSessionOrigin = Boolean((cachedPayload && !cachedPayload.blockedReplay) || bouncedPdfMeta);
+      const isInternalRecipient = isVerifiedInternalOpsPhone(recipient);
+      const isQuarantined = isPhoneQuarantinedFor131026(recipient);
 
-      const replayTitle = bouncedPdfMeta?.fileName
-        ? ('Tax / Payment PDF Ready (' + bouncedPdfMeta.fileName + ')')
-        : (cachedPayload?.alertTitle || 'Bounce Padel Operations');
-      const replayDetails = bouncedPdfMeta?.signedVaultUrl
-        ? ('Download PDF: ' + bouncedPdfMeta.signedVaultUrl + ' (or reply "PDF" for file)')
-        : (cachedPayload?.alertDetails || 'New Bounce Padel update waiting — reply to open.');
-
-      if (typeof CONFIG.dispatchColdOpsAlertTemplate === 'function') {
-        CONFIG.dispatchColdOpsAlertTemplate(CONFIG, recipient, {
-          alertOrSite: replayTitle,
-          details: replayDetails,
-          requestedBy: cachedPayload?.requestedBy || 'Titan OS'
-        }).then(repRes => {
-          if (repRes && repRes.ok) {
-            console.log('[131047 Async Auto-Replay] Replayed concise Utility template to +' + recipient + ' for failed wamid ' + msgId);
-          }
-        }).catch(repErr => {
-          console.warn('[131047 Async Auto-Replay Warning]:', repErr.message);
+      if (wasAlreadyTemplate || !hasKnownSessionOrigin || !isInternalRecipient || isQuarantined) {
+        outboundMessagePayloadsByWamid.set(msgId, {
+          ...(cachedPayload || {}),
+          recipientPhone: recipient,
+          blockedReplay: true,
+          timestamp: now
         });
-        errSummary = (errSummary ? (errSummary + ' [Auto-Replayed via Utility Template]') : '131047 [Auto-Replayed via Utility Template]');
+        errSummary = (errSummary ? (errSummary + ' [No Ops Replay]') : '131047 [No Ops Replay]');
+      } else {
+        recordTitanClinicRuntimeSignal('whatsapp_cold_template_rescues');
+
+        if (cachedPayload?.fullText) {
+          queueColdTextReportForAutoDrop(recipient, cachedPayload.alertTitle, cachedPayload.fullText);
+        }
+
+        const replayTitle = bouncedPdfMeta?.fileName
+          ? ('Tax / Payment PDF Ready (' + bouncedPdfMeta.fileName + ')')
+          : (cachedPayload?.alertTitle || 'Bounce Padel Operations');
+        const replayDetails = bouncedPdfMeta?.signedVaultUrl
+          ? ('Download PDF: ' + bouncedPdfMeta.signedVaultUrl + ' (or reply "PDF" for file)')
+          : (cachedPayload?.alertDetails || 'New Bounce Padel update waiting — reply to open.');
+
+        if (typeof CONFIG.dispatchColdOpsAlertTemplate === 'function') {
+          CONFIG.dispatchColdOpsAlertTemplate(CONFIG, recipient, {
+            alertOrSite: replayTitle,
+            details: replayDetails,
+            requestedBy: cachedPayload?.requestedBy || 'Titan OS'
+          }).then(repRes => {
+            if (repRes && repRes.ok) {
+              console.log('[131047 Async Auto-Replay] Replayed concise Utility template to +' + recipient + ' for failed session wamid ' + msgId);
+            }
+          }).catch(repErr => {
+            console.warn('[131047 Async Auto-Replay Warning]:', repErr.message);
+          });
+          errSummary = (errSummary ? (errSummary + ' [Auto-Replayed via Utility Template]') : '131047 [Auto-Replayed via Utility Template]');
+        }
       }
     }
 
     const existingIdx = msgId ? recentMetaDeliveries.findIndex(d => d.msgId === msgId) : -1;
+    const prevEntry = existingIdx >= 0 ? recentMetaDeliveries[existingIdx] : null;
+    const tagMeta = (msgId && outboundWamidChannelTagByWamid.get(msgId)) || null;
+    const resolvedChannelTag =
+      tagMeta?.tag ||
+      prevEntry?.channelTag ||
+      (status.startsWith('accepted:') ? classifyOutboundDeliveryChannelTag('', '', status.slice(9), null) : '');
+
     const entry = {
       msgId,
       recipient,
       status,
+      channelTag: resolvedChannelTag || '',
       error: errSummary,
       updatedAt: new Date().toLocaleTimeString('en-CA', { timeZone: 'America/Toronto', hour: '2-digit', minute: '2-digit', second: '2-digit' })
     };
@@ -1994,20 +2220,133 @@ function buildMetaDeliveriesCard(workers = [], contacts = []) {
       ('+' + (normRecip || d.recipient));
     const isHeld = d.status.includes('held');
     const icon = d.status === 'failed' ? '❌' : (d.status === 'read' ? '👀' : (d.status === 'delivered' ? '✅' : (isHeld ? '⏸️' : '📤')));
+    const tagBadge = d.channelTag ? (' `' + d.channelTag + '`') : '';
     const errPart = d.error ? (' — _' + (d.error.slice(0, 95)) + '_') : '';
-    return ('' + (icon) + ' *' + (label) + '* (' + (d.updatedAt) + '): ' + (d.status.toUpperCase()) + (errPart));
+    return ('' + (icon) + ' *' + (label) + '*' + (tagBadge) + ' (' + (d.updatedAt) + '): ' + (d.status.toUpperCase()) + (errPart));
   });
 
   const failCount = recentMetaDeliveries.filter(d => d.status === 'failed').length;
+  const quarantinedCount = undeliverable131026CooldownByPhone.size;
+  const quarantineFooter = quarantinedCount > 0
+    ? ('\n🛡️ _131026 Quarantine Active: ' + quarantinedCount + ' non-WhatsApp number(s) muted for 6h (0 auto-replays)._')
+    : '';
+
   return (
     '📡 *TITAN OS | META DELIVERY RECEIPTS*\n' +
     '──────────────────────────────\n' +
     ('Showing latest *' + (lines.length) + '* (' + (failCount) + ' failed since boot):\n\n') +
     (lines.join('\n') + '\n') +
     '──────────────────────────────\n' +
-    '_Error 131047 = outside 24h window (auto-replayed via concise Utility template + auto-drop on reply)._'
+    '_131047 (internal 24h cold window) = 1x Utility template rescue • 131026 (undeliverable) = replay suppressed._' +
+    quarantineFooter
   ).slice(0, 4000);
 }
+
+// Post-definition WABA Cold-Template Wrapper: attaches report/pill tags (`[EXEC BRIEF]`, `[BOOKKEEPING]`,
+// `[PAYROLL]`, `[WEATHER]`, `[JOY CANNON]`) onto cold template WAMIDs and enforces the 6h `131026` quarantine
+// across `CONFIG.dispatchColdOpsAlertTemplate`, `CONFIG.dispatchColdClientTemplate`, and `whatsapp.handleAsyncDeliveryFailureReplay`.
+setImmediate(() => {
+  try {
+    if (typeof CONFIG.dispatchColdOpsAlertTemplate === 'function' && !CONFIG.__v659OpsTemplateTagAnd131026Wrapped) {
+      const baseDispatchOps = CONFIG.dispatchColdOpsAlertTemplate;
+      CONFIG.dispatchColdOpsAlertTemplate = async function guardedDispatchColdOpsAlertTemplate(cfg, recipientPhone, opts = {}) {
+        const cleanDest = normalizePhoneLookupKey(recipientPhone);
+        if (cleanDest && isPhoneQuarantinedFor131026(cleanDest)) {
+          return { ok: false, quarantined131026: true, reason: '131026 undeliverable cooldown active for +' + cleanDest };
+        }
+        const tag = opts.channelTag || classifyOutboundDeliveryChannelTag(opts.alertOrSite || '', opts.details || '', opts.templateName || 'titan_ops_alert', true);
+        if (cleanDest) {
+          pendingTemplateTagByRecipient.set(cleanDest, {
+            tag,
+            title: String(opts.alertOrSite || 'Operations Alert').slice(0, 100),
+            isInternalOps: true,
+            updatedAtMs: Date.now()
+          });
+        }
+        const out = await baseDispatchOps(cfg, recipientPhone, opts);
+        if (out?.wamid) {
+          dispatchedTemplateWamids.set(out.wamid, {
+            templateName: out.templateName || 'titan_ops_alert',
+            recipient: cleanDest,
+            tag,
+            createdAtMs: Date.now()
+          });
+          if (tag) {
+            outboundWamidChannelTagByWamid.set(out.wamid, {
+              tag,
+              title: String(opts.alertOrSite || '').slice(0, 100),
+              timestamp: Date.now()
+            });
+          }
+        }
+        return out;
+      };
+      CONFIG.__v659OpsTemplateTagAnd131026Wrapped = true;
+    }
+
+    if (typeof CONFIG.dispatchColdClientTemplate === 'function' && !CONFIG.__v659ClientTemplateTagAnd131026Wrapped) {
+      const baseDispatchClient = CONFIG.dispatchColdClientTemplate;
+      const guardedClientFn = async function guardedDispatchColdClientTemplate(cfg, recipientPhone, opts = {}) {
+        const cleanDest = normalizePhoneLookupKey(recipientPhone);
+        if (cleanDest && isPhoneQuarantinedFor131026(cleanDest)) {
+          return { ok: false, quarantined131026: true, reason: '131026 undeliverable cooldown active for +' + cleanDest };
+        }
+        if (cleanDest) {
+          pendingTemplateTagByRecipient.set(cleanDest, {
+            tag: '[JOY CANNON]',
+            title: String(opts.courtName || 'Joy Cannon').slice(0, 100),
+            isInternalOps: false,
+            updatedAtMs: Date.now()
+          });
+        }
+        const out = await baseDispatchClient(cfg, recipientPhone, opts);
+        if (out?.wamid) {
+          dispatchedTemplateWamids.set(out.wamid, {
+            templateName: out.templateName || 'court_status_update_v2',
+            recipient: cleanDest,
+            tag: '[JOY CANNON]',
+            createdAtMs: Date.now()
+          });
+          outboundWamidChannelTagByWamid.set(out.wamid, {
+            tag: '[JOY CANNON]',
+            title: String(opts.courtName || '').slice(0, 100),
+            timestamp: Date.now()
+          });
+        }
+        return out;
+      };
+      CONFIG.dispatchColdClientTemplate = guardedClientFn;
+      CONFIG.dispatchColdJoyCannonTemplate = guardedClientFn;
+      CONFIG.__v659ClientTemplateTagAnd131026Wrapped = true;
+    }
+
+    if (whatsapp && typeof whatsapp.handleAsyncDeliveryFailureReplay === 'function' && !whatsapp.__v659Block131026ReplayWrapped) {
+      const prevAsyncFailureReplay = whatsapp.handleAsyncDeliveryFailureReplay.bind(whatsapp);
+      whatsapp.handleAsyncDeliveryFailureReplay = async function guardedAsyncDeliveryFailureReplay(cfg, statusObj) {
+        const errs = Array.isArray(statusObj?.errors) ? statusObj.errors : [];
+        const isUndeliverable131026 = errs.some(e => {
+          const c = Number(e?.code || 0);
+          return c === 131026 || c === 131049 || c === 131051 || /message\s+undeliverable/i.test(String(e?.error_data?.details || e?.title || e?.message || ''));
+        });
+        const failedId = String(statusObj?.id || '').trim();
+        const is131053MediaErr = errs.some(e => {
+          const c = Number(e?.code || 0);
+          return c === 131053 || c === 131052 || /131053|131052|media\s*upload|header/i.test(String(e?.title || e?.message || ''));
+        });
+        if (isUndeliverable131026) {
+          return null;
+        }
+        if (!is131053MediaErr && failedId && dispatchedTemplateWamids.has(failedId)) {
+          return null;
+        }
+        return await prevAsyncFailureReplay(cfg, statusObj);
+      };
+      whatsapp.__v659Block131026ReplayWrapped = true;
+    }
+  } catch (hookErr) {
+    console.warn('[WABA 131026 & Tag Guard Hook Warning]:', hookErr.message);
+  }
+});
 
 const airtableSchemaCache = {
   discovered: false,
@@ -2205,7 +2544,10 @@ async function syncOracleDocs(forceRefresh = false) {
       }
     };
 
-    const synced = await oracle.syncOracleDocs(CONFIG, setterCallback, effectiveForce);
+    const synced = await oracle.syncOracleDocs(CONFIG, effectiveForce ? true : setterCallback);
+    if (Array.isArray(synced) && synced.length > 0) {
+      setterCallback(synced);
+    }
     if (Array.isArray(synced) && synced.length > 0) {
       oracleFileURIs = deduplicateOracleFileUris(synced);
       lastOracleSyncAtMs = Date.now();
@@ -2966,6 +3308,9 @@ CONFIG.buildBoundCourtOracleContext = buildBoundCourtOracleContext;
 CONFIG.airtableWriteWithAutoDrop = airtableWriteWithAutoDrop;
 CONFIG.storePassiveDarkMatterNote = storePassiveDarkMatterNote;
 CONFIG.rememberOutboundMessageFor131047Replay = rememberOutboundMessageFor131047Replay;
+CONFIG.classifyOutboundDeliveryChannelTag = classifyOutboundDeliveryChannelTag;
+CONFIG.isPhoneQuarantinedFor131026 = isPhoneQuarantinedFor131026;
+CONFIG.isVerifiedInternalOpsPhone = isVerifiedInternalOpsPhone;
 CONFIG.allocateNextInstallKitCode = allocateNextInstallKitCode;
 CONFIG.activeInstallKitBatches = activeInstallKitBatches;
 CONFIG.pendingPayrollSubmissions = pendingPayrollSubmissions;
