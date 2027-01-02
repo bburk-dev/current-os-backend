@@ -1,10 +1,11 @@
 /**
- * TITAN OS V6.1.9 — GMAIL TRANSPORT, THREADING & INBOUND POLLER
+ * TITAN OS V6.5.9 — GMAIL TRANSPORT, THREADING & INBOUND POLLER
  * Module: gmail.js
  * Purpose: Headless outbound email dispatch with CC & RFC-2822 thread
- *          continuity (threadId, In-Reply-To, References), RAM-cached OAuth2
- *          token rotation, startup scope verification, and resilient 2-minute
- *          inbound commercial email polling via Gmail REST API.
+ *          continuity (threadId, In-Reply-To, References), sanitized env
+ *          resolution, RAM-cached OAuth2 token rotation, startup scope
+ *          verification, and resilient inbound commercial email polling
+ *          (gated by CONFIG.gmail.autoPollEnabled).
  */
 
 const DEFAULT_SELF_EMAIL = 'bburk@bouncepadelcourts.com';
@@ -13,8 +14,43 @@ const GMAIL_HTTP_TIMEOUT_MS = 15000;
 // In-memory OAuth2 access token cache (avoids 720 redundant token refreshes/day)
 const tokenState = {
   accessToken: null,
-  expiresAt: 0
+  expiresAt: 0,
+  fingerprint: ''
 };
+
+function cleanGmailEnv(val, fallback = '') {
+  if (val === undefined || val === null) return fallback;
+  const cleaned = String(val)
+    .replace(/[\r\n\t]/g, '')
+    .trim()
+    .replace(/^["']+|["']+$/g, '')
+    .trim();
+  return cleaned || fallback;
+}
+
+function resolveGmailCredentials(config) {
+  const clientId = cleanGmailEnv(
+    config?.gmail?.clientId || process.env.GMAIL_CLIENT_ID || process.env.GOOGLE_CLIENT_ID
+  );
+  const clientSecret = cleanGmailEnv(
+    config?.gmail?.clientSecret || process.env.GMAIL_CLIENT_SECRET || process.env.GOOGLE_CLIENT_SECRET
+  );
+  const refreshToken = cleanGmailEnv(
+    config?.gmail?.refreshToken || process.env.GMAIL_REFRESH_TOKEN || process.env.GOOGLE_REFRESH_TOKEN
+  );
+  const authenticatedEmail = cleanGmailEnv(
+    config?.gmail?.authenticatedEmail || process.env.GMAIL_ADDRESS || process.env.GMAIL_USER,
+    DEFAULT_SELF_EMAIL
+  ).toLowerCase();
+
+  return { clientId, clientSecret, refreshToken, authenticatedEmail };
+}
+
+function invalidateGmailTokenCache() {
+  tokenState.accessToken = null;
+  tokenState.expiresAt = 0;
+  tokenState.fingerprint = '';
+}
 
 /**
  * Defensive fetch wrapper with AbortController timeout so a stalled Google
@@ -35,14 +71,17 @@ async function gmailFetchWithTimeout(url, options = {}, timeoutMs = GMAIL_HTTP_T
  * long-lived refresh token stored in Render environment variables.
  */
 async function refreshGmailToken(config, forceRefresh = false) {
+  const { clientId, clientSecret, refreshToken } = resolveGmailCredentials(config);
+  const fingerprint = `${clientId}::${refreshToken.slice(-12)}`;
+
+  if (tokenState.fingerprint && tokenState.fingerprint !== fingerprint) {
+    invalidateGmailTokenCache();
+  }
+
   const now = Date.now();
   if (!forceRefresh && tokenState.accessToken && now < tokenState.expiresAt - 60000) {
     return tokenState.accessToken;
   }
-
-  const clientId = String(config?.gmail?.clientId || process.env.GMAIL_CLIENT_ID || '').trim();
-  const clientSecret = String(config?.gmail?.clientSecret || process.env.GMAIL_CLIENT_SECRET || '').trim();
-  const refreshToken = String(config?.gmail?.refreshToken || process.env.GMAIL_REFRESH_TOKEN || '').trim();
 
   if (!clientId || !clientSecret || !refreshToken) {
     console.warn('[Gmail Transport] Missing GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, or GMAIL_REFRESH_TOKEN in Render.');
@@ -63,21 +102,23 @@ async function refreshGmailToken(config, forceRefresh = false) {
 
     if (!res.ok) {
       const errText = await res.text().catch(() => 'Unknown error');
-      tokenState.accessToken = null;
-      tokenState.expiresAt = 0;
+      invalidateGmailTokenCache();
       throw new Error(`Gmail token refresh failed (${res.status}): ${errText}`);
     }
 
     const data = await res.json();
     if (!data || !data.access_token) {
+      invalidateGmailTokenCache();
       return null;
     }
 
     const ttlSec = Number(data.expires_in) || 3500;
     tokenState.accessToken = data.access_token;
     tokenState.expiresAt = Date.now() + ttlSec * 1000;
+    tokenState.fingerprint = fingerprint;
     return tokenState.accessToken;
   } catch (err) {
+    invalidateGmailTokenCache();
     console.error('[Gmail Transport] Auth Error:', err.message);
     return null;
   }
@@ -102,7 +143,7 @@ async function verifyGmailConnection(config) {
     if (!profileRes.ok) {
       const errText = await profileRes.text().catch(() => '');
       if (profileRes.status === 403) {
-        console.error(`❌ [Gmail Diagnostic] HTTP 403 INSUFFICIENT SCOPE. Your GMAIL_REFRESH_TOKEN only has send scope. Regenerate it with "https://www.googleapis.com/auth/gmail.modify" in Google OAuth Playground.`);
+        console.error('❌ [Gmail Diagnostic] HTTP 403 INSUFFICIENT SCOPE. Your GMAIL_REFRESH_TOKEN only has send scope. Regenerate it with "https://www.googleapis.com/auth/gmail.modify" in Google OAuth Playground for polling.');
       } else {
         console.error(`❌ [Gmail Diagnostic] Profile check failed (${profileRes.status}): ${errText}`);
       }
@@ -188,7 +229,6 @@ function extractEmailBodies(payload) {
   let plainText = findPart(payload.parts, 'text/plain');
   let htmlText = findPart(payload.parts, 'text/html');
 
-  // Top-level single-part message fallback
   if (!plainText && !htmlText && payload.body?.data) {
     const rootDecoded = decodeB64Url(payload.body.data);
     if (String(payload.mimeType || '').toLowerCase().includes('html')) {
@@ -198,7 +238,6 @@ function extractEmailBodies(payload) {
     }
   }
 
-  // Fallback plain-text stripping if email is HTML-only
   if (!plainText && htmlText) {
     plainText = htmlText
       .replace(/<style[\s\S]*?<\/style>/gi, ' ')
@@ -230,6 +269,9 @@ function extractEmailBody(payload) {
  * Titan OS's semantic gatekeeper callback with full CC & thread metadata.
  */
 async function pollUnreadInboundEmails(config, onEmailCallback, processedGmailIds) {
+  if (config?.gmail?.autoPollEnabled === false) {
+    return { skipped: true, reason: 'autoPollEnabled is false' };
+  }
   if (typeof onEmailCallback !== 'function') return;
 
   let accessToken = await refreshGmailToken(config, false);
@@ -241,7 +283,6 @@ async function pollUnreadInboundEmails(config, onEmailCallback, processedGmailId
       { headers: { 'Authorization': `Bearer ${accessToken}` } }
     );
 
-    // Self-heal expired cached token on HTTP 401
     if (listRes.status === 401) {
       accessToken = await refreshGmailToken(config, true);
       if (!accessToken) return;
@@ -254,7 +295,7 @@ async function pollUnreadInboundEmails(config, onEmailCallback, processedGmailId
     if (!listRes.ok) {
       const errText = await listRes.text().catch(() => '');
       if (listRes.status === 403) {
-        console.error(`❌ [Gmail Poller] HTTP 403 INSUFFICIENT SCOPE: Regenerate GMAIL_REFRESH_TOKEN with "https://www.googleapis.com/auth/gmail.modify".`);
+        console.error('❌ [Gmail Poller] HTTP 403 INSUFFICIENT SCOPE: Regenerate GMAIL_REFRESH_TOKEN with "https://www.googleapis.com/auth/gmail.modify".');
       } else {
         console.error(`❌ [Gmail Poller] List messages failed (${listRes.status}): ${errText}`);
       }
@@ -323,7 +364,6 @@ async function pollUnreadInboundEmails(config, onEmailCallback, processedGmailId
           referencesHeader: referencesHeader || null
         });
 
-        // Mark as read only after routing callback completes cleanly
         await gmailFetchWithTimeout(
           `https://gmail.googleapis.com/gmail/v1/users/me/messages/${msg.id}/modify`,
           {
@@ -362,7 +402,7 @@ async function sendOutboundEmail(config, toEmail, subject, bodyText, options = {
     return false;
   }
 
-  const selfEmail = String(config?.gmail?.authenticatedEmail || DEFAULT_SELF_EMAIL).toLowerCase().trim();
+  const { authenticatedEmail: selfEmail } = resolveGmailCredentials(config);
   const cleanCcList = parseEmailAddressList(options?.cc).filter(
     addr => addr && addr !== primaryTo.toLowerCase() && addr !== selfEmail
   );
@@ -420,14 +460,12 @@ async function sendOutboundEmail(config, toEmail, subject, bodyText, options = {
   try {
     let res = await dispatchRequest(accessToken, Boolean(options?.threadId));
 
-    // Self-heal expired cached token on HTTP 401
     if (res.status === 401) {
       accessToken = await refreshGmailToken(config, true);
       if (!accessToken) return false;
       res = await dispatchRequest(accessToken, Boolean(options?.threadId));
     }
 
-    // Self-heal if Gmail rejects a stale or cross-account threadId (HTTP 400 / 404)
     if (!res.ok && options?.threadId && (res.status === 400 || res.status === 404)) {
       console.warn(`[Gmail Transport] threadId ${options.threadId} rejected (${res.status}). Retrying standalone send...`);
       res = await dispatchRequest(accessToken, false);
